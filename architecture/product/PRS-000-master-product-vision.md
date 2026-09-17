@@ -1,5 +1,16 @@
 # OPEN-EQMS — MASTER PRODUCT VISION, NORTH STAR AND ENGINEERING PRINCIPLES
 
+**Document version:** 1.1 (2026-09-17)
+
+**Version history:**
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0 | 2026-08-22 | Initial ratified master product vision (41 sections). Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.0.md`. |
+| 1.1 | 2026-09-17 | Added Section 41, "Enterprise, Product, Plant & Operations Foundation (Appendix A)," incorporating by reference `architecture/product/PRS-000-APPENDIX-A-enterprise-product-plant-operations-foundation.md`. North-Star Statement renumbered from Section 41 to Section 42. |
+
+Each substantive revision of this document preserves the prior version intact under `architecture/product/versions/` before editing, so the ratified state that Runtime and governance decisions were actually made against remains available and diffable, independent of git history.
+
 ## 0. PURPOSE OF THIS DOCUMENT
 
 This document defines the long-term product direction of Open-EQMS.
@@ -1415,7 +1426,28 @@ This section must be periodically re-verified against current regulatory text �
 
 ---
 
-# 41. NORTH-STAR STATEMENT
+# 41. ENTERPRISE, PRODUCT, PLANT & OPERATIONS FOUNDATION (APPENDIX A)
+
+Open-EQMS must not assume a predefined company structure, manufacturing system, plant maturity, production type, supply-chain model, or existing Quality infrastructure.
+
+The same fundamental platform must be able to support an unbroken organizational maturity ladder — Individual/Entrepreneur → Startup → Product Developer → Vendor without manufacturing → Virtual Manufacturer → Empty/New Plant → Existing Plant → Multi-Plant Manufacturer → Global Enterprise/Supply Network — as configurations and evolving organizational states, never as separate Open-EQMS products.
+
+This requires, at minimum:
+
+* separating Product ownership from Manufacturing ownership from Process ownership from Plant ownership, so a vendor may own a product without ever owning a plant;
+* treating greenfield (structure not yet defined) and brownfield (structure already exists and must be ingested/reconstructed) as equal, equally-valid starting points;
+* modeling Production Strategy and Supply Chain as independent, multidimensional descriptions (topology, order strategy, flow control, volume/variety, sourcing tier, distribution model) rather than a single label;
+* explicitly distinguishing Product Characteristics from Process Characteristics, and Product Control Plans from Process Control Plans, with Control/Detection Methods as structured, extensible objects rather than free text;
+* keeping Calibration and measurement-system validity traceable to the Characteristic and Control Method that depend on it, so a questioned measurement can identify potentially affected evidence, products, and decisions;
+* extending the "Can It Run DOOM?" principle (Section 14) across organizational, plant, and Quality-Planning dimensions, not only hardware and deployment.
+
+Full detail, diagrams, and the extended "Can It Run DOOM?" enterprise/plant checklist are maintained in the companion document `architecture/product/PRS-000-APPENDIX-A-enterprise-product-plant-operations-foundation.md`, which this section incorporates by reference.
+
+Per Section 0 and Section 36 of this document, this appendix is North-Star input only. It does not create new Runtime components, override ADR-0004/ADR-0005, or authorize implementation. Concepts introduced here — Plant, BOM-as-engineering-object, Characteristic, Control Plan, Calibration-to-characteristic linkage, and related objects — require the normal requirements → architecture → ADR/SPEC → review → approval → implementation path before any code change.
+
+---
+
+# 42. NORTH-STAR STATEMENT
 
 Open-EQMS should become:
 
