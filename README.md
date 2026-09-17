@@ -10,6 +10,8 @@ The active implementation target is a native Runtime that executes declarative C
 
 The authoritative architecture is maintained in `architecture/Open-EQMS_Architecture_Baseline_v1.0.md`.
 
+The mandatory product north star is maintained in `architecture/product/PRS-000-master-product-vision.md`. It defines required product direction and decision principles, but it does not authorize implementation by itself; implementation remains governed by the Architecture Baseline, approved ADRs, approved SPECs, and repository reality.
+
 ## Historical Prototype
 
 The previous Python/Kivy/Lua-era prototype is preserved under `legacy/python-kivy-prototype/` for history and reference.
