@@ -11,7 +11,9 @@ use crate::ids::{
     DeterministicAppendSequences, DeterministicEventIds, DeterministicObjectIds,
     DeterministicTransactionIds,
 };
+use crate::authorization::demo_query_security_engine;
 use crate::outcome::{ConsistencyStatus, StepId};
+use crate::query_adapter::ObjectRuntimeQuerySource;
 use crate::scenario::{DemoApp, RecordCalibrationInput, RegisterAssetInput};
 use crate::storage::{DemoEventStore, DemoObjectAndTransactionStore};
 use open_eqms_event_engine::errors::{
@@ -33,6 +35,11 @@ use open_eqms_object_runtime::types::{
     PermissionScopeRef, PropertyChange, Version,
 };
 use open_eqms_object_runtime::{CreateObjectRequest, ObjectChanges, ObjectRuntime};
+use open_eqms_query_engine::{
+    CallerPermissionContext as QueryCallerPermissionContext, Pagination, PartialResultPolicy,
+    Predicate, PresentationType, QueryDefinition, QueryEngine, QueryExecutionRequest,
+    QueryResultId, QuerySourceRef, TemporalScope,
+};
 use open_eqms_runtime_contracts::{ObjectId, PropertyValue, UnitOfWork};
 use open_eqms_transaction_engine::crypto::CryptographicProvider;
 use open_eqms_transaction_engine::storage::TransactionIdGenerator;
@@ -857,15 +864,99 @@ fn run_demo_output_is_byte_identical_for_fixed_inputs() {
 }
 
 #[test]
+fn query_assets_executes_authorized_one_shot_query_over_registered_object_runtime_data() {
+    let mut app = DemoApp::new();
+    register_demo_asset(&mut app);
+
+    let report = app.query_assets().unwrap();
+
+    assert!(report.contains("items (1):"));
+    assert!(report.contains("asset-0001"));
+    assert!(report.contains("identity_label: Scale A-100"));
+    assert!(report.contains("completeness: incomplete (component-api-not-available)"));
+}
+
+#[test]
+fn query_assets_on_a_fresh_app_returns_no_items() {
+    // With nothing registered yet, the authorization policy grants no rules,
+    // so the default-deny policy excludes everything the Object Runtime holds
+    // (which is itself empty here too).
+    let mut app = DemoApp::new();
+
+    let report = app.query_assets().unwrap();
+
+    assert!(report.contains("items (0):"));
+}
+
+#[test]
+fn object_runtime_query_source_excludes_records_denied_by_security_policy() {
+    let store = DemoObjectAndTransactionStore::default();
+    let object_runtime = ObjectRuntime::new(store, DeterministicObjectIds::new("asset"));
+    register_object_metadata(&object_runtime).unwrap();
+    let allowed = object_runtime
+        .create_object(test_asset_create_request())
+        .unwrap();
+    let denied = object_runtime
+        .create_object(test_asset_create_request())
+        .unwrap();
+    assert_eq!(allowed.object_id.as_str(), "asset-0001");
+    assert_eq!(denied.object_id.as_str(), "asset-0002");
+
+    let source = QuerySourceRef::new("object-runtime.asset");
+    let provider = ObjectRuntimeQuerySource::new(
+        source.clone(),
+        asset_object_type_ref(),
+        object_runtime,
+    );
+    let authorization_provider = demo_query_security_engine(
+        source.as_str(),
+        ASSET_OBJECT_TYPE_NAME,
+        [allowed.object_id.as_str().to_owned()],
+    )
+    .unwrap();
+
+    let query = QueryDefinition::new(
+        source,
+        TemporalScope::Current,
+        None,
+        PartialResultPolicy::AllowIncomplete,
+        PresentationType::RecordSet,
+    )
+    .with_predicate(Predicate::AlwaysTrue);
+    let request = QueryExecutionRequest {
+        query,
+        caller_context: QueryCallerPermissionContext::new("demo-operator"),
+        result_id: QueryResultId::new("test-query"),
+        pagination: Pagination::unpaginated(),
+    };
+
+    let result = QueryEngine::new()
+        .execute_one_shot(&provider, &authorization_provider, request)
+        .unwrap();
+
+    assert_eq!(result.items.len(), 1);
+    assert!(result.items[0]
+        .provenance
+        .source_record_ids
+        .contains(allowed.object_id.as_str()));
+    assert!(!result.items[0]
+        .provenance
+        .source_record_ids
+        .contains(denied.object_id.as_str()));
+}
+
+#[test]
 fn application_layers_do_not_bypass_runtime_engine_apis() {
     let app_layer_sources = [
         ("asset_model.rs", include_str!("asset_model.rs")),
+        ("authorization.rs", include_str!("authorization.rs")),
         ("clock.rs", include_str!("clock.rs")),
         ("crypto.rs", include_str!("crypto.rs")),
         ("ids.rs", include_str!("ids.rs")),
         ("main.rs", include_str!("main.rs")),
         ("outcome.rs", include_str!("outcome.rs")),
         ("presentation.rs", include_str!("presentation.rs")),
+        ("query_adapter.rs", include_str!("query_adapter.rs")),
         ("scenario.rs", include_str!("scenario.rs")),
     ];
 
@@ -879,9 +970,6 @@ fn application_layers_do_not_bypass_runtime_engine_apis() {
             "lock_event",
             "lock_transaction",
             ".objects",
-            "open_eqms_query_engine",
-            "SecurityEngine",
-            "ConsistencyBoundary",
         ] {
             assert!(
                 !source.contains(forbidden),
@@ -890,11 +978,17 @@ fn application_layers_do_not_bypass_runtime_engine_apis() {
         }
     }
 
+    // query_adapter.rs is the one app-layer file authorized to depend on
+    // open-eqms-query-engine; it must still only ever reach Object Runtime
+    // through its public API (visit_all_objects / get_object_type), never
+    // through the storage provider underneath it.
+    let query_adapter_source = include_str!("query_adapter.rs");
+    assert!(query_adapter_source.contains("visit_all_objects"));
+    assert!(query_adapter_source.contains("get_object_type"));
+    assert!(!query_adapter_source.contains("StorageProvider"));
+
     let storage_source = include_str!("storage.rs");
     assert!(storage_source.contains("impl ObjectStorageProvider"));
     assert!(storage_source.contains("impl EventStorageProvider"));
     assert!(storage_source.contains("impl TransactionStore"));
-
-    let manifest_source = include_str!("../Cargo.toml");
-    assert!(!manifest_source.contains("open-eqms-query-engine"));
 }

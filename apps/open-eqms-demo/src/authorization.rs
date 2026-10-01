@@ -1,0 +1,46 @@
+use open_eqms_runtime_contracts::{
+    AuthorizationEffect, AuthorizationRequest, AuthorizationTarget, CallerPermissionContext,
+    PermissionAction,
+};
+use open_eqms_security::{
+    AuthorizationTraceConfig, ExactAuthorizationRule, SecurityEngine, SecurityPolicy,
+    SecurityPolicyRevision, SecurityProviderId,
+};
+
+/// Caller/permission context used by every demo CLI invocation.
+pub const DEMO_CALLER_CONTEXT: &str = "demo-operator";
+
+/// Action requested for each candidate record during Query Engine execution.
+pub const DEMO_QUERY_READ_ACTION: &str = "query.read-record";
+
+/// Builds a minimal, deterministic exact-match Security policy (SPEC-007) that
+/// grants the demo operator read access to exactly the supplied asset
+/// identities, denying everything else by default. The demo never attempts to
+/// classify fields as critical/non-critical or imply any policy this minimal
+/// provider does not actually implement.
+pub fn demo_query_security_engine(
+    source_namespace: &str,
+    object_type: &str,
+    asset_ids: impl IntoIterator<Item = String>,
+) -> Result<SecurityEngine, String> {
+    let mut policy = SecurityPolicy::new(
+        SecurityPolicyRevision::new("demo-query-policy-v1"),
+        SecurityProviderId::new("demo-security"),
+        AuthorizationEffect::Deny,
+        AuthorizationTraceConfig::new("demo-query", "2026-07-15T10:00:00Z"),
+    )
+    .map_err(|error| error.to_string())?;
+
+    for asset_id in asset_ids {
+        let request = AuthorizationRequest::new(
+            CallerPermissionContext::new(DEMO_CALLER_CONTEXT),
+            PermissionAction::new(DEMO_QUERY_READ_ACTION),
+            AuthorizationTarget::new(source_namespace, object_type, asset_id),
+        );
+        let rule = ExactAuthorizationRule::new(request, AuthorizationEffect::Allow)
+            .map_err(|error| error.to_string())?;
+        policy.add_exact_rule(rule).map_err(|error| error.to_string())?;
+    }
+
+    Ok(SecurityEngine::new(policy))
+}

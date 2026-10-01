@@ -9,7 +9,9 @@ use crate::ids::{
     DeterministicAppendSequences, DeterministicEventIds, DeterministicObjectIds,
     DeterministicTransactionIds,
 };
+use crate::authorization::{demo_query_security_engine, DEMO_CALLER_CONTEXT};
 use crate::outcome::{OperationOutcome, StepId};
+use crate::query_adapter::ObjectRuntimeQuerySource;
 use crate::storage::{DemoEventStore, DemoObjectAndTransactionStore};
 use open_eqms_event_engine::types::{
     AppendSequence, CorrelationId, EventId, EventRecord, EventSource, EventTimestamp,
@@ -20,6 +22,11 @@ use open_eqms_object_runtime::types::{
 };
 use open_eqms_object_runtime::{
     CreateObjectRequest, ObjectChanges, ObjectRuntime, UpdateObjectRequest,
+};
+use open_eqms_query_engine::{
+    CallerPermissionContext as QueryCallerPermissionContext, Pagination, PartialResultPolicy,
+    PresentationType, Predicate, QueryDefinition, QueryEngine, QueryExecutionRequest,
+    QueryResultId, QuerySourceRef, SortDirection, SortSpec, TemporalScope,
 };
 use open_eqms_runtime_contracts::{ObjectId, PropertyValue, UnitOfWork};
 use open_eqms_transaction_engine::types::{
@@ -385,6 +392,59 @@ impl DemoApp {
         ))
     }
 
+    /// Executes an authorized Query Engine read over every registered asset.
+    ///
+    /// This is the demo's first wiring of Query Engine (SPEC-004) and Security
+    /// (SPEC-007) against real Object Runtime data: it builds a real
+    /// `ObjectRuntimeQuerySource`, authorizes each candidate record through a
+    /// real `SecurityEngine` policy scoped to exactly the assets this demo has
+    /// registered, and executes one finite one-shot query.
+    pub fn query_assets(&mut self) -> Result<String, String> {
+        self.ensure_metadata_registered()?;
+
+        let source = QuerySourceRef::new("object-runtime.asset");
+        let object_type = asset_object_type_ref();
+        let provider = ObjectRuntimeQuerySource::new(
+            source.clone(),
+            object_type.clone(),
+            self.object_runtime.clone(),
+        );
+
+        let authorization_provider = demo_query_security_engine(
+            source.as_str(),
+            &object_type.name,
+            self.registration_transactions_by_asset
+                .keys()
+                .map(|asset_id| asset_id.as_str().to_owned()),
+        )?;
+
+        let query = QueryDefinition::new(
+            source,
+            TemporalScope::Current,
+            None,
+            PartialResultPolicy::AllowIncomplete,
+            PresentationType::RecordSet,
+        )
+        .with_predicate(Predicate::AlwaysTrue)
+        .with_sort(vec![SortSpec::new(
+            "identity_label",
+            SortDirection::Ascending,
+        )]);
+
+        let request = QueryExecutionRequest {
+            query,
+            caller_context: QueryCallerPermissionContext::new(DEMO_CALLER_CONTEXT),
+            result_id: QueryResultId::new("demo-query-assets"),
+            pagination: Pagination::unpaginated(),
+        };
+
+        let result = QueryEngine::new()
+            .execute_one_shot(&provider, &authorization_provider, request)
+            .map_err(|error| error.to_string())?;
+
+        Ok(crate::presentation::render_query_result(&result))
+    }
+
     pub fn run_demo(&mut self) -> String {
         let mut output = String::new();
         output.push_str("VS-001 traceable asset registration demo\n");
@@ -413,6 +473,14 @@ impl DemoApp {
 
         output.push_str("\nshow-timeline\n");
         match self.show_timeline(&asset_id) {
+            Ok(report) => output.push_str(&report),
+            Err(error) => {
+                let _ = writeln!(output, "error: {error}");
+            }
+        }
+
+        output.push_str("\nquery-assets\n");
+        match self.query_assets() {
             Ok(report) => output.push_str(&report),
             Err(error) => {
                 let _ = writeln!(output, "error: {error}");

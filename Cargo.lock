@@ -8,7 +8,9 @@ version = "0.1.0"
 dependencies = [
  "open-eqms-event-engine",
  "open-eqms-object-runtime",
+ "open-eqms-query-engine",
  "open-eqms-runtime-contracts",
+ "open-eqms-security",
  "open-eqms-transaction-engine",
 ]
 

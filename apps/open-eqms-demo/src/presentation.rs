@@ -1,8 +1,61 @@
 use open_eqms_event_engine::types::EventRecord;
 use open_eqms_object_runtime::types::ObjectRecord;
+use open_eqms_query_engine::{ConsistencySlot, QueryCompleteness, QueryResult};
 use open_eqms_runtime_contracts::{ObjectId, PropertyValue};
 use open_eqms_transaction_engine::types::{PriorReference, TransactionRecord};
 use std::fmt::Write;
+
+pub fn render_query_result(result: &QueryResult) -> String {
+    let mut output = String::new();
+    let _ = writeln!(output, "Query {}", result.id.as_str());
+    let _ = writeln!(
+        output,
+        "object_runtime consistency slot: {}",
+        render_consistency_slot_state(&result.consistency_boundary)
+    );
+    let _ = writeln!(
+        output,
+        "completeness: {}",
+        render_completeness(&result.completeness)
+    );
+    let _ = writeln!(output, "items ({}):", result.items.len());
+    if result.items.is_empty() {
+        output.push_str("  none\n");
+    } else {
+        for item in &result.items {
+            let _ = writeln!(
+                output,
+                "  {} [{:?}]",
+                item.provenance
+                    .source_record_ids
+                    .iter()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(","),
+                item.classification
+            );
+            for (name, value) in &item.fields {
+                let _ = writeln!(output, "    {name}: {}", render_property_value(value));
+            }
+        }
+    }
+    output
+}
+
+fn render_consistency_slot_state(boundary: &open_eqms_query_engine::ConsistencyBoundary) -> &'static str {
+    match boundary.object_runtime() {
+        ConsistencySlot::NotRequested => "not-requested",
+        ConsistencySlot::Unavailable(_) => "unavailable",
+        ConsistencySlot::Available(_) => "available",
+    }
+}
+
+fn render_completeness(completeness: &QueryCompleteness) -> String {
+    match completeness {
+        QueryCompleteness::Complete => "complete".to_owned(),
+        QueryCompleteness::Incomplete { reason } => format!("incomplete ({reason})"),
+    }
+}
 
 pub fn render_asset(asset: &ObjectRecord) -> String {
     let mut output = String::new();

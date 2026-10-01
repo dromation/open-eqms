@@ -1,9 +1,11 @@
 pub mod asset_model;
+pub mod authorization;
 pub mod clock;
 pub mod crypto;
 pub mod ids;
 pub mod outcome;
 pub mod presentation;
+pub mod query_adapter;
 pub mod scenario;
 pub mod storage;
 
@@ -83,6 +85,16 @@ fn main() {
             println!("{}", app.run_demo());
             0
         }
+        "query-assets" => match app.query_assets() {
+            Ok(report) => {
+                println!("{report}");
+                0
+            }
+            Err(message) => {
+                eprintln!("{message}");
+                1
+            }
+        },
         command => {
             eprintln!("unknown command: {command}");
             print_help();
@@ -123,8 +135,12 @@ fn print_help() {
     println!("  record-calibration [--field=value]");
     println!("  show-asset <asset-id>");
     println!("  show-timeline <asset-id>");
+    println!("  query-assets");
     println!("  run-demo");
     println!(
-        "Reads that list history will use direct Event/Transaction range APIs and application-layer filtering pending Query Engine completion."
+        "show-timeline still uses direct Event/Transaction range APIs with application-layer filtering."
+    );
+    println!(
+        "query-assets is the first command backed by a real Query Engine + Security authorized read over Object Runtime data."
     );
 }
