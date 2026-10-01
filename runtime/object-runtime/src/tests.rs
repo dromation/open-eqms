@@ -908,6 +908,29 @@ fn invalidating_metadata_update_requires_migration_marker() {
 }
 
 #[test]
+fn registering_a_new_type_version_is_not_blocked_by_an_older_versions_instances() {
+    let runtime = runtime();
+    runtime.create_object(create_request(type_ref())).unwrap();
+
+    let next_version = ObjectTypeRef::new(type_ref().name, type_ref().version + 1);
+    let mut stricter = object_type(next_version.clone());
+    stricter.properties.insert(
+        "new-required".to_owned(),
+        PropertyDefinition::new(
+            "new-required",
+            PropertyValueKind::Boolean,
+            true,
+            StructuralConstraints::default(),
+        ),
+    );
+
+    let result = runtime.register_object_type(stricter);
+
+    assert!(result.is_ok());
+    assert!(runtime.get_object_type(&next_version).is_ok());
+}
+
+#[test]
 fn create_requires_owner_and_permission_scope() {
     let runtime = runtime();
     let mut missing_owner = create_request(type_ref());

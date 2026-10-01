@@ -80,7 +80,7 @@ where
         let mut storage = self.lock_storage()?;
         let mut would_invalidate = false;
         storage.visit_objects(&mut |record| {
-            if record.object_type.name == definition.type_ref.name
+            if record.object_type == definition.type_ref
                 && validate_record_shape(&definition, record).is_err()
             {
                 would_invalidate = true;
