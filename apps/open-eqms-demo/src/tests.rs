@@ -5,13 +5,14 @@ use crate::asset_model::{
     ASSET_CALIBRATION_ACCEPTED_EVENT_TYPE_NAME, ASSET_CALIBRATION_PERFORMED_EVENT_TYPE_NAME,
     ASSET_OBJECT_TYPE_NAME, ASSET_REGISTERED_EVENT_TYPE_NAME,
 };
+use crate::authorization::{demo_query_security_engine, demo_query_security_engine_for_records};
 use crate::clock::DeterministicClock;
 use crate::crypto::DemoCryptographicProvider;
+use crate::event_query_adapter::EventEngineQuerySource;
 use crate::ids::{
     DeterministicAppendSequences, DeterministicEventIds, DeterministicObjectIds,
     DeterministicTransactionIds,
 };
-use crate::authorization::demo_query_security_engine;
 use crate::outcome::{ConsistencyStatus, StepId};
 use crate::query_adapter::ObjectRuntimeQuerySource;
 use crate::scenario::{DemoApp, RecordCalibrationInput, RegisterAssetInput};
@@ -903,11 +904,8 @@ fn object_runtime_query_source_excludes_records_denied_by_security_policy() {
     assert_eq!(denied.object_id.as_str(), "asset-0002");
 
     let source = QuerySourceRef::new("object-runtime.asset");
-    let provider = ObjectRuntimeQuerySource::new(
-        source.clone(),
-        asset_object_type_ref(),
-        object_runtime,
-    );
+    let provider =
+        ObjectRuntimeQuerySource::new(source.clone(), asset_object_type_ref(), object_runtime);
     let authorization_provider = demo_query_security_engine(
         source.as_str(),
         ASSET_OBJECT_TYPE_NAME,
@@ -946,12 +944,129 @@ fn object_runtime_query_source_excludes_records_denied_by_security_policy() {
 }
 
 #[test]
+fn query_asset_events_selects_by_asset_inside_query_engine_in_append_order() {
+    let mut app = DemoApp::new();
+    let (first_asset_id, _) = register_demo_asset(&mut app);
+    let calibration =
+        app.record_calibration(RecordCalibrationInput::accepted(first_asset_id.clone()));
+    assert_eq!(calibration.consistency_status, ConsistencyStatus::Complete);
+
+    let mut second_input = RegisterAssetInput::demo();
+    second_input.identity_label = "Scale B-200".to_owned();
+    second_input.serial_number = "SN-200".to_owned();
+    let second = app.register_asset(second_input);
+    assert_eq!(second.consistency_status, ConsistencyStatus::Complete);
+
+    let report = app.query_asset_events(&first_asset_id).unwrap();
+
+    assert!(report.contains("items (3):"));
+    let registered = report.find("event-0001").unwrap();
+    let performed = report.find("event-0002").unwrap();
+    let accepted = report.find("event-0003").unwrap();
+    assert!(registered < performed && performed < accepted);
+    assert!(!report.contains("event-0004"));
+    assert!(!report.contains("asset-0002"));
+    assert!(report.contains("completeness: incomplete (component-api-not-available)"));
+}
+
+#[test]
+fn query_asset_events_on_a_fresh_app_returns_no_items() {
+    let mut app = DemoApp::new();
+
+    let report = app
+        .query_asset_events(&ObjectId::new("asset-0001"))
+        .unwrap();
+
+    assert!(report.contains("items (0):"));
+}
+
+#[test]
+fn event_query_source_excludes_events_denied_by_security_policy() {
+    let store = DemoEventStore::default();
+    let engine = EventEngine::new(
+        store,
+        DeterministicEventIds::new("event"),
+        DeterministicAppendSequences::new(),
+    );
+    register_event_metadata(&engine).unwrap();
+    let mut appended = Vec::new();
+    for _ in 0..2 {
+        let result = engine
+            .append_event(open_eqms_event_engine::AppendEventRequest {
+                event_type: asset_registered_event_type_ref(),
+                payload: BTreeMap::from([
+                    (
+                        "asset_id".to_owned(),
+                        PropertyValue::Reference(ObjectId::new("asset-0001")),
+                    ),
+                    enum_property("asset_class", "machine"),
+                    datetime_property("registered_at", "2026-07-15T10:00:00Z"),
+                ]),
+                occurred_at: open_eqms_event_engine::types::EventTimestamp::new(
+                    "2026-07-15T10:00:00Z",
+                ),
+                recorded_at: open_eqms_event_engine::types::EventTimestamp::new(
+                    "2026-07-15T10:00:01Z",
+                ),
+                source: open_eqms_event_engine::types::EventSource::new("test"),
+                object_refs: BTreeSet::new(),
+                correlation_id: None,
+                causation_id: None,
+            })
+            .unwrap();
+        appended.push(result.event_id);
+    }
+
+    let source = QuerySourceRef::new("event-engine.test");
+    let provider = EventEngineQuerySource::new(
+        source.clone(),
+        vec![asset_registered_event_type_ref()],
+        engine,
+    );
+    let authorization_provider = demo_query_security_engine_for_records(
+        source.as_str(),
+        [(
+            ASSET_REGISTERED_EVENT_TYPE_NAME.to_owned(),
+            appended[0].to_string(),
+        )],
+    )
+    .unwrap();
+    let query = QueryDefinition::new(
+        source,
+        TemporalScope::Current,
+        None,
+        PartialResultPolicy::AllowIncomplete,
+        PresentationType::Timeline,
+    );
+    let request = QueryExecutionRequest {
+        query,
+        caller_context: QueryCallerPermissionContext::new("demo-operator"),
+        result_id: QueryResultId::new("test-event-query"),
+        pagination: Pagination::unpaginated(),
+    };
+
+    let result = QueryEngine::new()
+        .execute_one_shot(&provider, &authorization_provider, request)
+        .unwrap();
+
+    assert_eq!(result.items.len(), 1);
+    assert!(result.items[0]
+        .provenance
+        .source_record_ids
+        .contains(&appended[0].to_string()));
+}
+
+#[test]
 fn application_layers_do_not_bypass_runtime_engine_apis() {
     let app_layer_sources = [
         ("asset_model.rs", include_str!("asset_model.rs")),
         ("authorization.rs", include_str!("authorization.rs")),
         ("clock.rs", include_str!("clock.rs")),
         ("crypto.rs", include_str!("crypto.rs")),
+        (
+            "event_query_adapter.rs",
+            include_str!("event_query_adapter.rs"),
+        ),
         ("ids.rs", include_str!("ids.rs")),
         ("main.rs", include_str!("main.rs")),
         ("outcome.rs", include_str!("outcome.rs")),
@@ -986,6 +1101,11 @@ fn application_layers_do_not_bypass_runtime_engine_apis() {
     assert!(query_adapter_source.contains("visit_all_objects"));
     assert!(query_adapter_source.contains("get_object_type"));
     assert!(!query_adapter_source.contains("StorageProvider"));
+
+    let event_adapter_source = include_str!("event_query_adapter.rs");
+    assert!(event_adapter_source.contains("read_sequence_range"));
+    assert!(event_adapter_source.contains("get_event_type"));
+    assert!(!event_adapter_source.contains("StorageProvider"));
 
     let storage_source = include_str!("storage.rs");
     assert!(storage_source.contains("impl ObjectStorageProvider"));

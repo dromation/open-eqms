@@ -20,7 +20,11 @@ pub struct ObjectRuntimeQuerySource {
 }
 
 impl ObjectRuntimeQuerySource {
-    pub fn new(source: QuerySourceRef, object_type: ObjectTypeRef, runtime: DemoObjectRuntime) -> Self {
+    pub fn new(
+        source: QuerySourceRef,
+        object_type: ObjectTypeRef,
+        runtime: DemoObjectRuntime,
+    ) -> Self {
         Self {
             source,
             object_type,

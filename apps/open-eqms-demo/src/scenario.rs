@@ -3,13 +3,16 @@ use crate::asset_model::{
     asset_object_type_ref, asset_registered_event_type_ref, register_event_metadata,
     register_object_metadata,
 };
+use crate::authorization::{
+    demo_query_security_engine, demo_query_security_engine_for_records, DEMO_CALLER_CONTEXT,
+};
 use crate::clock::DeterministicClock;
 use crate::crypto::DemoCryptographicProvider;
+use crate::event_query_adapter::EventEngineQuerySource;
 use crate::ids::{
     DeterministicAppendSequences, DeterministicEventIds, DeterministicObjectIds,
     DeterministicTransactionIds,
 };
-use crate::authorization::{demo_query_security_engine, DEMO_CALLER_CONTEXT};
 use crate::outcome::{OperationOutcome, StepId};
 use crate::query_adapter::ObjectRuntimeQuerySource;
 use crate::storage::{DemoEventStore, DemoObjectAndTransactionStore};
@@ -25,7 +28,7 @@ use open_eqms_object_runtime::{
 };
 use open_eqms_query_engine::{
     CallerPermissionContext as QueryCallerPermissionContext, Pagination, PartialResultPolicy,
-    PresentationType, Predicate, QueryDefinition, QueryEngine, QueryExecutionRequest,
+    Predicate, PresentationType, QueryDefinition, QueryEngine, QueryExecutionRequest,
     QueryResultId, QuerySourceRef, SortDirection, SortSpec, TemporalScope,
 };
 use open_eqms_runtime_contracts::{ObjectId, PropertyValue, UnitOfWork};
@@ -59,6 +62,7 @@ pub struct DemoApp {
     clock: DeterministicClock,
     metadata_registered: bool,
     registration_transactions_by_asset: BTreeMap<ObjectId, TransactionId>,
+    appended_events: BTreeSet<(String, String)>,
 }
 
 impl DemoApp {
@@ -89,6 +93,7 @@ impl DemoApp {
             clock: DeterministicClock::demo(),
             metadata_registered: false,
             registration_transactions_by_asset: BTreeMap::new(),
+            appended_events: BTreeSet::new(),
         }
     }
 
@@ -445,6 +450,55 @@ impl DemoApp {
         Ok(crate::presentation::render_query_result(&result))
     }
 
+    /// Executes an authorized Query Engine read over the Events concerning one asset.
+    ///
+    /// Selection by asset happens inside the Query Engine (an `Equals` predicate
+    /// on the `asset_id` payload field), not by app-layer filtering.
+    pub fn query_asset_events(&mut self, asset_id: &ObjectId) -> Result<String, String> {
+        self.ensure_metadata_registered()?;
+
+        let source = QuerySourceRef::new("event-engine.asset-events");
+        let provider = EventEngineQuerySource::new(
+            source.clone(),
+            vec![
+                asset_registered_event_type_ref(),
+                asset_calibration_performed_event_type_ref(),
+                asset_calibration_accepted_event_type_ref(),
+            ],
+            self.event_engine.clone(),
+        );
+
+        let authorization_provider = demo_query_security_engine_for_records(
+            source.as_str(),
+            self.appended_events.iter().cloned(),
+        )?;
+
+        let query = QueryDefinition::new(
+            source,
+            TemporalScope::Current,
+            None,
+            PartialResultPolicy::AllowIncomplete,
+            PresentationType::Timeline,
+        )
+        .with_predicate(Predicate::Equals {
+            field: "asset_id".to_owned(),
+            value: PropertyValue::Reference(asset_id.clone()),
+        });
+
+        let request = QueryExecutionRequest {
+            query,
+            caller_context: QueryCallerPermissionContext::new(DEMO_CALLER_CONTEXT),
+            result_id: QueryResultId::new("demo-query-asset-events"),
+            pagination: Pagination::unpaginated(),
+        };
+
+        let result = QueryEngine::new()
+            .execute_one_shot(&provider, &authorization_provider, request)
+            .map_err(|error| error.to_string())?;
+
+        Ok(crate::presentation::render_query_result(&result))
+    }
+
     pub fn run_demo(&mut self) -> String {
         let mut output = String::new();
         output.push_str("VS-001 traceable asset registration demo\n");
@@ -473,6 +527,14 @@ impl DemoApp {
 
         output.push_str("\nshow-timeline\n");
         match self.show_timeline(&asset_id) {
+            Ok(report) => output.push_str(&report),
+            Err(error) => {
+                let _ = writeln!(output, "error: {error}");
+            }
+        }
+
+        output.push_str("\nquery-events\n");
+        match self.query_asset_events(&asset_id) {
             Ok(report) => output.push_str(&report),
             Err(error) => {
                 let _ = writeln!(output, "error: {error}");
@@ -576,6 +638,7 @@ impl DemoApp {
                 causation_id: None,
             })
             .map_err(|error| error.to_string())?;
+        self.track_appended_event(&result);
         Ok(result)
     }
 
@@ -628,7 +691,8 @@ impl DemoApp {
             );
         }
 
-        self.event_engine
+        let result = self
+            .event_engine
             .append_event(AppendEventRequest {
                 event_type: asset_calibration_performed_event_type_ref(),
                 payload,
@@ -642,7 +706,9 @@ impl DemoApp {
                 ))),
                 causation_id: None,
             })
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        self.track_appended_event(&result);
+        Ok(result)
     }
 
     fn append_calibration_accepted_event(
@@ -652,7 +718,8 @@ impl DemoApp {
         let mut object_refs = BTreeSet::new();
         object_refs.insert(input.asset_id.clone());
 
-        self.event_engine
+        let result = self
+            .event_engine
             .append_event(AppendEventRequest {
                 event_type: asset_calibration_accepted_event_type_ref(),
                 payload: BTreeMap::from([
@@ -682,7 +749,16 @@ impl DemoApp {
                     input.asset_id.as_str()
                 ))),
             })
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        self.track_appended_event(&result);
+        Ok(result)
+    }
+
+    fn track_appended_event(&mut self, result: &open_eqms_event_engine::AppendEventResult) {
+        self.appended_events.insert((
+            result.record.event_type.name.clone(),
+            result.event_id.to_string(),
+        ));
     }
 }
 

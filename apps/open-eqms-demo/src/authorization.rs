@@ -23,6 +23,20 @@ pub fn demo_query_security_engine(
     object_type: &str,
     asset_ids: impl IntoIterator<Item = String>,
 ) -> Result<SecurityEngine, String> {
+    demo_query_security_engine_for_records(
+        source_namespace,
+        asset_ids
+            .into_iter()
+            .map(|asset_id| (object_type.to_owned(), asset_id)),
+    )
+}
+
+/// Same policy as `demo_query_security_engine`, for sources whose records carry
+/// differing record types. Each item is `(record_type, record_id)`.
+pub fn demo_query_security_engine_for_records(
+    source_namespace: &str,
+    records: impl IntoIterator<Item = (String, String)>,
+) -> Result<SecurityEngine, String> {
     let mut policy = SecurityPolicy::new(
         SecurityPolicyRevision::new("demo-query-policy-v1"),
         SecurityProviderId::new("demo-security"),
@@ -31,15 +45,17 @@ pub fn demo_query_security_engine(
     )
     .map_err(|error| error.to_string())?;
 
-    for asset_id in asset_ids {
+    for (record_type, record_id) in records {
         let request = AuthorizationRequest::new(
             CallerPermissionContext::new(DEMO_CALLER_CONTEXT),
             PermissionAction::new(DEMO_QUERY_READ_ACTION),
-            AuthorizationTarget::new(source_namespace, object_type, asset_id),
+            AuthorizationTarget::new(source_namespace, record_type, record_id),
         );
         let rule = ExactAuthorizationRule::new(request, AuthorizationEffect::Allow)
             .map_err(|error| error.to_string())?;
-        policy.add_exact_rule(rule).map_err(|error| error.to_string())?;
+        policy
+            .add_exact_rule(rule)
+            .map_err(|error| error.to_string())?;
     }
 
     Ok(SecurityEngine::new(policy))

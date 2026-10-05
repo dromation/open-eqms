@@ -2,6 +2,7 @@ pub mod asset_model;
 pub mod authorization;
 pub mod clock;
 pub mod crypto;
+pub mod event_query_adapter;
 pub mod ids;
 pub mod outcome;
 pub mod presentation;
@@ -85,6 +86,22 @@ fn main() {
             println!("{}", app.run_demo());
             0
         }
+        "query-events" => match ObjectIdArg::required(args.get(1), "query-events") {
+            Ok(asset_id) => match app.query_asset_events(&asset_id) {
+                Ok(report) => {
+                    println!("{report}");
+                    0
+                }
+                Err(message) => {
+                    eprintln!("{message}");
+                    1
+                }
+            },
+            Err(message) => {
+                eprintln!("{message}");
+                2
+            }
+        },
         "query-assets" => match app.query_assets() {
             Ok(report) => {
                 println!("{report}");
@@ -136,6 +153,7 @@ fn print_help() {
     println!("  show-asset <asset-id>");
     println!("  show-timeline <asset-id>");
     println!("  query-assets");
+    println!("  query-events <asset-id>");
     println!("  run-demo");
     println!(
         "show-timeline still uses direct Event/Transaction range APIs with application-layer filtering."

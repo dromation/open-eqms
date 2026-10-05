@@ -10,8 +10,10 @@ pub fn render_query_result(result: &QueryResult) -> String {
     let _ = writeln!(output, "Query {}", result.id.as_str());
     let _ = writeln!(
         output,
-        "object_runtime consistency slot: {}",
-        render_consistency_slot_state(&result.consistency_boundary)
+        "consistency boundary: object-runtime={} event-engine={} transaction-engine={}",
+        slot_state(result.consistency_boundary.object_runtime()),
+        slot_state(result.consistency_boundary.event_engine()),
+        slot_state(result.consistency_boundary.transaction_engine())
     );
     let _ = writeln!(
         output,
@@ -42,8 +44,8 @@ pub fn render_query_result(result: &QueryResult) -> String {
     output
 }
 
-fn render_consistency_slot_state(boundary: &open_eqms_query_engine::ConsistencyBoundary) -> &'static str {
-    match boundary.object_runtime() {
+fn slot_state<T>(slot: &ConsistencySlot<T>) -> &'static str {
+    match slot {
         ConsistencySlot::NotRequested => "not-requested",
         ConsistencySlot::Unavailable(_) => "unavailable",
         ConsistencySlot::Available(_) => "available",
