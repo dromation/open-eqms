@@ -9,6 +9,7 @@ pub mod presentation;
 pub mod query_adapter;
 pub mod scenario;
 pub mod storage;
+pub mod transaction_query_adapter;
 
 #[cfg(test)]
 mod tests;
@@ -86,6 +87,22 @@ fn main() {
             println!("{}", app.run_demo());
             0
         }
+        "query-transactions" => match ObjectIdArg::required(args.get(1), "query-transactions") {
+            Ok(asset_id) => match app.query_asset_transactions(&asset_id) {
+                Ok(report) => {
+                    println!("{report}");
+                    0
+                }
+                Err(message) => {
+                    eprintln!("{message}");
+                    1
+                }
+            },
+            Err(message) => {
+                eprintln!("{message}");
+                2
+            }
+        },
         "query-events" => match ObjectIdArg::required(args.get(1), "query-events") {
             Ok(asset_id) => match app.query_asset_events(&asset_id) {
                 Ok(report) => {
@@ -154,6 +171,7 @@ fn print_help() {
     println!("  show-timeline <asset-id>");
     println!("  query-assets");
     println!("  query-events <asset-id>");
+    println!("  query-transactions <asset-id>");
     println!("  run-demo");
     println!(
         "show-timeline still uses direct Event/Transaction range APIs with application-layer filtering."

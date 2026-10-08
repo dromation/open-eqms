@@ -1057,6 +1057,44 @@ fn event_query_source_excludes_events_denied_by_security_policy() {
 }
 
 #[test]
+fn query_asset_transactions_selects_by_asset_in_append_order_with_integrity() {
+    let mut app = DemoApp::new();
+    let (first_asset_id, _) = register_demo_asset(&mut app);
+    let calibration =
+        app.record_calibration(RecordCalibrationInput::accepted(first_asset_id.clone()));
+    assert_eq!(calibration.consistency_status, ConsistencyStatus::Complete);
+
+    let mut second_input = RegisterAssetInput::demo();
+    second_input.identity_label = "Scale B-200".to_owned();
+    second_input.serial_number = "SN-200".to_owned();
+    let second = app.register_asset(second_input);
+    assert_eq!(second.consistency_status, ConsistencyStatus::Complete);
+
+    let report = app.query_asset_transactions(&first_asset_id).unwrap();
+
+    assert!(report.contains("items (2):"));
+    let registration = report.find("txn-0001").unwrap();
+    let calibration_txn = report.find("txn-0002").unwrap();
+    assert!(registration < calibration_txn);
+    assert!(!report.contains("txn-0003"));
+    assert!(report.contains("operation: asset.calibration.accepted"));
+    assert!(report.contains("level: level-2"));
+    assert!(report.contains("transaction_hash: demo-noncrypto-"));
+    assert!(report.contains("transaction-engine=unavailable"));
+}
+
+#[test]
+fn query_asset_transactions_on_a_fresh_app_returns_no_items() {
+    let app = DemoApp::new();
+
+    let report = app
+        .query_asset_transactions(&ObjectId::new("asset-0001"))
+        .unwrap();
+
+    assert!(report.contains("items (0):"));
+}
+
+#[test]
 fn application_layers_do_not_bypass_runtime_engine_apis() {
     let app_layer_sources = [
         ("asset_model.rs", include_str!("asset_model.rs")),
@@ -1073,6 +1111,10 @@ fn application_layers_do_not_bypass_runtime_engine_apis() {
         ("presentation.rs", include_str!("presentation.rs")),
         ("query_adapter.rs", include_str!("query_adapter.rs")),
         ("scenario.rs", include_str!("scenario.rs")),
+        (
+            "transaction_query_adapter.rs",
+            include_str!("transaction_query_adapter.rs"),
+        ),
     ];
 
     for (file_name, source) in app_layer_sources {
@@ -1106,6 +1148,11 @@ fn application_layers_do_not_bypass_runtime_engine_apis() {
     assert!(event_adapter_source.contains("read_sequence_range"));
     assert!(event_adapter_source.contains("get_event_type"));
     assert!(!event_adapter_source.contains("StorageProvider"));
+
+    let transaction_adapter_source = include_str!("transaction_query_adapter.rs");
+    assert!(transaction_adapter_source.contains("read_append_index_range"));
+    assert!(!transaction_adapter_source.contains("TransactionStore"));
+    assert!(!transaction_adapter_source.contains("StorageProvider"));
 
     let storage_source = include_str!("storage.rs");
     assert!(storage_source.contains("impl ObjectStorageProvider"));

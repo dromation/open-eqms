@@ -16,6 +16,7 @@ use crate::ids::{
 use crate::outcome::{OperationOutcome, StepId};
 use crate::query_adapter::ObjectRuntimeQuerySource;
 use crate::storage::{DemoEventStore, DemoObjectAndTransactionStore};
+use crate::transaction_query_adapter::{TransactionEngineQuerySource, TRANSACTION_RECORD_TYPE};
 use open_eqms_event_engine::types::{
     AppendSequence, CorrelationId, EventId, EventRecord, EventSource, EventTimestamp,
 };
@@ -63,6 +64,7 @@ pub struct DemoApp {
     metadata_registered: bool,
     registration_transactions_by_asset: BTreeMap<ObjectId, TransactionId>,
     appended_events: BTreeSet<(String, String)>,
+    appended_transactions: BTreeSet<String>,
 }
 
 impl DemoApp {
@@ -94,6 +96,7 @@ impl DemoApp {
             metadata_registered: false,
             registration_transactions_by_asset: BTreeMap::new(),
             appended_events: BTreeSet::new(),
+            appended_transactions: BTreeSet::new(),
         }
     }
 
@@ -168,6 +171,8 @@ impl DemoApp {
         outcome
             .created_transaction_ids
             .push(registration_transaction.clone());
+        self.appended_transactions
+            .insert(registration_transaction.to_string());
         self.registration_transactions_by_asset
             .insert(created.object_id, registration_transaction);
         outcome.mark_complete("asset registration complete; all sequential records were created.");
@@ -349,6 +354,8 @@ impl DemoApp {
         outcome
             .completed_steps
             .push(StepId::CommitCalibrationUnitOfWork);
+        self.appended_transactions
+            .insert(staged_transaction.to_string());
         outcome.created_transaction_ids.push(staged_transaction);
         outcome.mark_complete(
             "calibration accepted; performed and accepted Events were appended independently, and the Object update plus Level2 transaction committed together.",
@@ -499,6 +506,45 @@ impl DemoApp {
         Ok(crate::presentation::render_query_result(&result))
     }
 
+    /// Executes an authorized Query Engine read over the Transactions concerning one asset.
+    pub fn query_asset_transactions(&self, asset_id: &ObjectId) -> Result<String, String> {
+        let source = QuerySourceRef::new("transaction-engine.asset-transactions");
+        let provider =
+            TransactionEngineQuerySource::new(source.clone(), self.transaction_engine.clone());
+
+        let authorization_provider = demo_query_security_engine_for_records(
+            source.as_str(),
+            self.appended_transactions
+                .iter()
+                .map(|id| (TRANSACTION_RECORD_TYPE.to_owned(), id.clone())),
+        )?;
+
+        let query = QueryDefinition::new(
+            source,
+            TemporalScope::Current,
+            None,
+            PartialResultPolicy::AllowIncomplete,
+            PresentationType::Timeline,
+        )
+        .with_predicate(Predicate::Equals {
+            field: "object_id".to_owned(),
+            value: PropertyValue::Reference(asset_id.clone()),
+        });
+
+        let request = QueryExecutionRequest {
+            query,
+            caller_context: QueryCallerPermissionContext::new(DEMO_CALLER_CONTEXT),
+            result_id: QueryResultId::new("demo-query-asset-transactions"),
+            pagination: Pagination::unpaginated(),
+        };
+
+        let result = QueryEngine::new()
+            .execute_one_shot(&provider, &authorization_provider, request)
+            .map_err(|error| error.to_string())?;
+
+        Ok(crate::presentation::render_query_result(&result))
+    }
+
     pub fn run_demo(&mut self) -> String {
         let mut output = String::new();
         output.push_str("VS-001 traceable asset registration demo\n");
@@ -535,6 +581,14 @@ impl DemoApp {
 
         output.push_str("\nquery-events\n");
         match self.query_asset_events(&asset_id) {
+            Ok(report) => output.push_str(&report),
+            Err(error) => {
+                let _ = writeln!(output, "error: {error}");
+            }
+        }
+
+        output.push_str("\nquery-transactions\n");
+        match self.query_asset_transactions(&asset_id) {
             Ok(report) => output.push_str(&report),
             Err(error) => {
                 let _ = writeln!(output, "error: {error}");
