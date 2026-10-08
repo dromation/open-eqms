@@ -18,7 +18,7 @@ use crate::query_adapter::ObjectRuntimeQuerySource;
 use crate::storage::{DemoEventStore, DemoObjectAndTransactionStore};
 use crate::transaction_query_adapter::{TransactionEngineQuerySource, TRANSACTION_RECORD_TYPE};
 use open_eqms_event_engine::types::{
-    AppendSequence, CorrelationId, EventId, EventRecord, EventSource, EventTimestamp,
+    CorrelationId, EventId, EventRecord, EventSource, EventTimestamp,
 };
 use open_eqms_event_engine::{AppendEventRequest, EventEngine};
 use open_eqms_object_runtime::types::{
@@ -29,12 +29,12 @@ use open_eqms_object_runtime::{
 };
 use open_eqms_query_engine::{
     CallerPermissionContext as QueryCallerPermissionContext, Pagination, PartialResultPolicy,
-    Predicate, PresentationType, QueryDefinition, QueryEngine, QueryExecutionRequest,
+    Predicate, PresentationType, QueryDefinition, QueryEngine, QueryExecutionRequest, QueryResult,
     QueryResultId, QuerySourceRef, SortDirection, SortSpec, TemporalScope,
 };
 use open_eqms_runtime_contracts::{ObjectId, PropertyValue, UnitOfWork};
 use open_eqms_transaction_engine::types::{
-    ActorRef, AppendIndex, DeviceRef, OperationDescriptor, PriorReference, SiteRef, TransactionId,
+    ActorRef, DeviceRef, OperationDescriptor, PriorReference, SiteRef, TransactionId,
     TransactionLevel, TransactionRecord, TransactionSchemaVersion, TransactionTimestamp,
 };
 use open_eqms_transaction_engine::{
@@ -42,8 +42,6 @@ use open_eqms_transaction_engine::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
-
-const DEMO_RANGE_READ_LIMIT: usize = 100;
 
 pub type DemoObjectRuntime = ObjectRuntime<DemoObjectAndTransactionStore, DeterministicObjectIds>;
 pub type DemoEventEngine =
@@ -377,25 +375,11 @@ impl DemoApp {
     pub fn show_timeline(&self, object_id: &ObjectId) -> Result<String, String> {
         self.read_asset(object_id)?;
 
-        // VS-001 does not depend on Query Engine execution. Until that boundary
-        // exists, the demo uses bounded Event/Transaction range reads and filters
-        // by Object identity in this app layer.
-        let events = self
-            .event_engine
-            .read_sequence_range(AppendSequence::first(), DEMO_RANGE_READ_LIMIT)
-            .map_err(|error| error.to_string())?
-            .events
-            .into_iter()
-            .filter(|event| event.object_refs.contains(object_id))
-            .collect::<Vec<_>>();
-        let transactions = self
-            .transaction_engine
-            .read_append_index_range(AppendIndex::first(), DEMO_RANGE_READ_LIMIT)
-            .map_err(|error| error.to_string())?
-            .transactions
-            .into_iter()
-            .filter(|transaction| &transaction.object_id == object_id)
-            .collect::<Vec<_>>();
+        // Both reads go through the Query Engine (AGENTS.md rule 9): asset
+        // selection is an Equals predicate evaluated by the engine and every
+        // record is authorized individually by Security.
+        let events = self.execute_asset_events_query(object_id)?;
+        let transactions = self.execute_asset_transactions_query(object_id)?;
 
         Ok(crate::presentation::render_timeline(
             object_id,
@@ -463,7 +447,11 @@ impl DemoApp {
     /// on the `asset_id` payload field), not by app-layer filtering.
     pub fn query_asset_events(&mut self, asset_id: &ObjectId) -> Result<String, String> {
         self.ensure_metadata_registered()?;
+        let result = self.execute_asset_events_query(asset_id)?;
+        Ok(crate::presentation::render_query_result(&result))
+    }
 
+    fn execute_asset_events_query(&self, asset_id: &ObjectId) -> Result<QueryResult, String> {
         let source = QuerySourceRef::new("event-engine.asset-events");
         let provider = EventEngineQuerySource::new(
             source.clone(),
@@ -499,15 +487,18 @@ impl DemoApp {
             pagination: Pagination::unpaginated(),
         };
 
-        let result = QueryEngine::new()
+        QueryEngine::new()
             .execute_one_shot(&provider, &authorization_provider, request)
-            .map_err(|error| error.to_string())?;
-
-        Ok(crate::presentation::render_query_result(&result))
+            .map_err(|error| error.to_string())
     }
 
     /// Executes an authorized Query Engine read over the Transactions concerning one asset.
     pub fn query_asset_transactions(&self, asset_id: &ObjectId) -> Result<String, String> {
+        let result = self.execute_asset_transactions_query(asset_id)?;
+        Ok(crate::presentation::render_query_result(&result))
+    }
+
+    fn execute_asset_transactions_query(&self, asset_id: &ObjectId) -> Result<QueryResult, String> {
         let source = QuerySourceRef::new("transaction-engine.asset-transactions");
         let provider =
             TransactionEngineQuerySource::new(source.clone(), self.transaction_engine.clone());
@@ -538,11 +529,9 @@ impl DemoApp {
             pagination: Pagination::unpaginated(),
         };
 
-        let result = QueryEngine::new()
+        QueryEngine::new()
             .execute_one_shot(&provider, &authorization_provider, request)
-            .map_err(|error| error.to_string())?;
-
-        Ok(crate::presentation::render_query_result(&result))
+            .map_err(|error| error.to_string())
     }
 
     pub fn run_demo(&mut self) -> String {

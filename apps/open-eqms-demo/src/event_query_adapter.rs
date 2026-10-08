@@ -11,7 +11,15 @@ use open_eqms_runtime_contracts::{PropertyValue, PropertyValueKind};
 
 use crate::scenario::DemoEventEngine;
 
-const EVENT_TYPE_FIELD: &str = "event_type";
+/// Prefix reserved for Event metadata fields, kept distinct from payload fields.
+pub const EVENT_META_PREFIX: &str = "meta.";
+
+const META_EVENT_TYPE: &str = "meta.event_type";
+const META_EVENT_TYPE_VERSION: &str = "meta.event_type_version";
+const META_APPEND_SEQUENCE: &str = "meta.append_sequence";
+const META_OCCURRED_AT: &str = "meta.occurred_at";
+const META_RECORDED_AT: &str = "meta.recorded_at";
+const META_SOURCE: &str = "meta.source";
 const EVENT_PAGE_SIZE: usize = 100;
 
 /// Read-only Query Engine source backed by the demo's Event Engine instance.
@@ -78,11 +86,16 @@ impl QuerySourceProvider for EventEngineQuerySource {
 
     fn describe_schema(&self) -> QueryEngineResult<QuerySchema> {
         let mut fields = BTreeMap::new();
-        self.declare_field(
-            &mut fields,
-            EVENT_TYPE_FIELD.to_owned(),
-            PropertyValueKind::EnumValue,
-        )?;
+        for (name, kind) in [
+            (META_EVENT_TYPE, PropertyValueKind::EnumValue),
+            (META_EVENT_TYPE_VERSION, PropertyValueKind::Number),
+            (META_APPEND_SEQUENCE, PropertyValueKind::Number),
+            (META_OCCURRED_AT, PropertyValueKind::DateTime),
+            (META_RECORDED_AT, PropertyValueKind::DateTime),
+            (META_SOURCE, PropertyValueKind::Text),
+        ] {
+            self.declare_field(&mut fields, name.to_owned(), kind)?;
+        }
         for event_type in &self.event_types {
             let definition = self
                 .engine
@@ -134,8 +147,31 @@ impl ExecutableQuerySourceProvider for EventEngineQuerySource {
 fn event_to_query_record(source: &QuerySourceRef, event: &EventRecord) -> QueryRecord {
     let mut fields = event.payload.clone();
     fields.insert(
-        EVENT_TYPE_FIELD.to_owned(),
+        META_EVENT_TYPE.to_owned(),
         PropertyValue::EnumValue(event.event_type.name.clone()),
+    );
+    fields.insert(
+        META_EVENT_TYPE_VERSION.to_owned(),
+        PropertyValue::Number(f64::from(event.event_type.version)),
+    );
+    fields.insert(
+        META_APPEND_SEQUENCE.to_owned(),
+        PropertyValue::Number(event.append_sequence.value() as f64),
+    );
+    fields.insert(
+        META_OCCURRED_AT.to_owned(),
+        PropertyValue::DateTime(event.occurred_at.as_str().to_owned()),
+    );
+    fields.insert(
+        META_RECORDED_AT.to_owned(),
+        PropertyValue::DateTime(event.recorded_at.as_str().to_owned()),
+    );
+    fields.insert(
+        META_SOURCE.to_owned(),
+        PropertyValue::Text {
+            value: event.source.as_str().to_owned(),
+            language: None,
+        },
     );
     QueryRecord::source_fact(
         source.clone(),

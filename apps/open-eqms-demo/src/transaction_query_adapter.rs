@@ -7,7 +7,7 @@ use open_eqms_query_engine::{
     QuerySourceRef, SourceCapabilities, StableOrderingKey,
 };
 use open_eqms_runtime_contracts::{PropertyValue, PropertyValueKind};
-use open_eqms_transaction_engine::types::{AppendIndex, TransactionRecord};
+use open_eqms_transaction_engine::types::{AppendIndex, PriorReference, TransactionRecord};
 
 use crate::scenario::DemoTransactionEngine;
 
@@ -65,6 +65,13 @@ impl QuerySourceProvider for TransactionEngineQuerySource {
                 ("resulting_version".to_owned(), PropertyValueKind::Number),
                 ("transaction_sequence".to_owned(), PropertyValueKind::Number),
                 ("transaction_hash".to_owned(), PropertyValueKind::Text),
+                ("append_index".to_owned(), PropertyValueKind::Number),
+                (
+                    "server_receipt_time".to_owned(),
+                    PropertyValueKind::DateTime,
+                ),
+                ("prior_reference".to_owned(), PropertyValueKind::Text),
+                ("prior_transaction_hash".to_owned(), PropertyValueKind::Text),
             ]),
         })
     }
@@ -148,6 +155,37 @@ fn transaction_to_query_record(
     }
     if let Some(hash) = &transaction.transaction_hash {
         fields.insert("transaction_hash".to_owned(), text_value(hash.as_str()));
+    }
+    fields.insert(
+        "append_index".to_owned(),
+        PropertyValue::Number(transaction.append_index.value() as f64),
+    );
+    if let Some(receipt) = &transaction.server_receipt_time {
+        fields.insert(
+            "server_receipt_time".to_owned(),
+            PropertyValue::DateTime(receipt.as_str().to_owned()),
+        );
+    }
+    match &transaction.prior_reference {
+        Some(PriorReference::Transaction(id)) => {
+            fields.insert(
+                "prior_reference".to_owned(),
+                text_value(&format!("transaction:{id}")),
+            );
+        }
+        Some(PriorReference::Event(id)) => {
+            fields.insert(
+                "prior_reference".to_owned(),
+                text_value(&format!("event:{id}")),
+            );
+        }
+        None => {}
+    }
+    if let Some(hash) = &transaction.prior_transaction_hash {
+        fields.insert(
+            "prior_transaction_hash".to_owned(),
+            text_value(hash.as_str()),
+        );
     }
 
     let mut record = QueryRecord::source_fact(

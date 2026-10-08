@@ -787,8 +787,8 @@ fn show_timeline_ordering_is_deterministic() {
     let second = timeline();
 
     assert_eq!(first, second);
-    assert!(first.contains("Events (3; bounded Event range read, app-layer filter):"));
-    assert!(first.contains("Transactions (2; bounded Transaction range read, app-layer filter):"));
+    assert!(first.contains("Events (3; Query Engine authorized read):"));
+    assert!(first.contains("Transactions (2; Query Engine authorized read):"));
 
     let registered_event = first.find("event 1 event-0001 asset.registered@1").unwrap();
     let performed_event = first
