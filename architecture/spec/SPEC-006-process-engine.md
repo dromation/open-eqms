@@ -320,7 +320,7 @@ amend, or supersede anything above.
   - Definitions are registered per `(definition id, schema version)`; a transition
     request names the schema version and carries its own Unit-of-Work handle.
   - `entry_nodes` start a process on an Object that has no current-node value yet.
-  - A second reserved property, `process.<definition_id>.last_transaction`, supports
+  - A second reserved property, `process.<definition_id>.last_transaction_id`, supports
     Transaction-to-Transaction `prior_reference` chaining per process instance.
   - The transition Event type is `process.transitioned` version 1 with payload
     `definition_id`, `from_node`, `to_node`, `transition_name`, `actor`, `edit_timestamp`.
@@ -331,6 +331,13 @@ amend, or supersede anything above.
   - The definition registry is in-memory; no process-definition persistence exists.
 - **Verification state.** The crate has 12 unit tests covering graph validation, legal
   and illegal transitions, rollback, determinism, and a dependency-boundary check.
-  The 2026-09-15 audit did not perform a line-by-line compliance read of this crate
-  against this SPEC; that review remains open.
+  The 2026-09-15 audit did not perform a line-by-line compliance read of this crate.
+  One was done on 2026-10-22 (`validation.rs`, `types.rs`, and the transition path in
+  `lib.rs`) against this SPEC. Requirements 1-6 and Resolved Decisions 1-3 are met, with
+  one deviation: the **Compatibility** rule ("an Object already mid-process under
+  version N continues to be evaluated against version N") is not enforced. The version
+  is supplied by each `TransitionRequest` and is not stored on the Object, so a caller
+  may evaluate a mid-process Object against another registered version. Enforcing it
+  needs a stored version marker, which changes what an Object Type must declare, so it
+  is left for a SPEC decision rather than changed in code.
 - **Deferred items remain deferred**, exactly as listed under Non-Goals.
