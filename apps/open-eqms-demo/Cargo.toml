@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 open-eqms-event-engine = { path = "../../runtime/event-engine" }
 open-eqms-object-runtime = { path = "../../runtime/object-runtime" }
+open-eqms-process-engine = { path = "../../runtime/process-engine" }
 open-eqms-query-engine = { path = "../../runtime/query-engine" }
 open-eqms-runtime-contracts = { path = "../../runtime/runtime-contracts" }
 open-eqms-security = { path = "../../runtime/security" }

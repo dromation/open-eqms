@@ -1,7 +1,7 @@
 use crate::asset_model::{
     asset_calibration_accepted_event_type_ref, asset_calibration_performed_event_type_ref,
-    asset_object_type_ref, asset_registered_event_type_ref, register_event_metadata,
-    register_object_metadata,
+    asset_object_type_ref, asset_registered_event_type_ref, asset_review_process_definition,
+    asset_review_process_id, register_event_metadata, register_object_metadata,
 };
 use crate::authorization::{
     demo_query_security_engine, demo_query_security_engine_for_records, DEMO_CALLER_CONTEXT,
@@ -27,6 +27,10 @@ use open_eqms_object_runtime::types::{
 use open_eqms_object_runtime::{
     CreateObjectRequest, ObjectChanges, ObjectRuntime, UpdateObjectRequest,
 };
+use open_eqms_process_engine::{
+    process_transition_event_type_definition, process_transition_event_type_ref, ProcessEngine,
+    ProcessNodeId, TransitionOutcome, TransitionRequest,
+};
 use open_eqms_query_engine::{
     CallerPermissionContext as QueryCallerPermissionContext, Pagination, PartialResultPolicy,
     Predicate, PresentationType, QueryDefinition, QueryEngine, QueryExecutionRequest, QueryResult,
@@ -51,6 +55,15 @@ pub type DemoTransactionEngine = TransactionEngine<
     DeterministicTransactionIds,
     DemoCryptographicProvider,
 >;
+pub type DemoProcessEngine = ProcessEngine<
+    DemoObjectAndTransactionStore,
+    DeterministicObjectIds,
+    DemoEventStore,
+    DeterministicEventIds,
+    DeterministicAppendSequences,
+    DeterministicTransactionIds,
+    DemoCryptographicProvider,
+>;
 
 pub struct DemoApp {
     object_transaction_store: DemoObjectAndTransactionStore,
@@ -58,6 +71,7 @@ pub struct DemoApp {
     object_runtime: DemoObjectRuntime,
     event_engine: DemoEventEngine,
     transaction_engine: DemoTransactionEngine,
+    process_engine: DemoProcessEngine,
     clock: DeterministicClock,
     metadata_registered: bool,
     registration_transactions_by_asset: BTreeMap<ObjectId, TransactionId>,
@@ -73,14 +87,28 @@ impl DemoApp {
             object_transaction_store.clone(),
             DeterministicObjectIds::new("asset"),
         );
+        // The Process Engine builds its own engine instances over the same
+        // stores, so the identity and sequence sources are shared by clone.
+        let event_ids = DeterministicEventIds::new("event");
+        let append_sequences = DeterministicAppendSequences::new();
+        let transaction_ids = DeterministicTransactionIds::new("txn");
         let event_engine = EventEngine::new(
             event_store.clone(),
-            DeterministicEventIds::new("event"),
-            DeterministicAppendSequences::new(),
+            event_ids.clone(),
+            append_sequences.clone(),
         );
         let transaction_engine = TransactionEngine::new(
             object_transaction_store.clone(),
-            DeterministicTransactionIds::new("txn"),
+            transaction_ids.clone(),
+            DemoCryptographicProvider::default(),
+        );
+        let process_engine = ProcessEngine::new(
+            object_transaction_store.clone(),
+            DeterministicObjectIds::new("asset"),
+            event_store.clone(),
+            event_ids,
+            append_sequences,
+            transaction_ids,
             DemoCryptographicProvider::default(),
         );
 
@@ -90,6 +118,7 @@ impl DemoApp {
             object_runtime,
             event_engine,
             transaction_engine,
+            process_engine,
             clock: DeterministicClock::demo(),
             metadata_registered: false,
             registration_transactions_by_asset: BTreeMap::new(),
@@ -459,6 +488,7 @@ impl DemoApp {
                 asset_registered_event_type_ref(),
                 asset_calibration_performed_event_type_ref(),
                 asset_calibration_accepted_event_type_ref(),
+                process_transition_event_type_ref(),
             ],
             self.event_engine.clone(),
         );
@@ -475,10 +505,16 @@ impl DemoApp {
             PartialResultPolicy::AllowIncomplete,
             PresentationType::Timeline,
         )
-        .with_predicate(Predicate::Equals {
-            field: "asset_id".to_owned(),
-            value: PropertyValue::Reference(asset_id.clone()),
-        });
+        .with_predicate(Predicate::Or(vec![
+            Predicate::Equals {
+                field: "asset_id".to_owned(),
+                value: PropertyValue::Reference(asset_id.clone()),
+            },
+            Predicate::Equals {
+                field: "meta.object_id".to_owned(),
+                value: PropertyValue::Reference(asset_id.clone()),
+            },
+        ]));
 
         let request = QueryExecutionRequest {
             query,
@@ -534,6 +570,46 @@ impl DemoApp {
             .map_err(|error| error.to_string())
     }
 
+    /// Records one caller-initiated asset-review transition through the Process Engine.
+    pub fn transition_asset(
+        &mut self,
+        asset_id: &ObjectId,
+        to_node: &str,
+    ) -> Result<TransitionOutcome, String> {
+        self.ensure_metadata_registered()?;
+
+        let request = TransitionRequest {
+            object_id: asset_id.clone(),
+            definition_id: asset_review_process_id(),
+            schema_version: Version::initial(),
+            to: ProcessNodeId::new(to_node),
+            actor: ActorRef::new("demo-operator"),
+            device: DeviceRef::new("demo-cli"),
+            site: Some(SiteRef::new("demo-site")),
+            edit_timestamp: self.clock.next_transaction_timestamp(),
+            server_receipt_time: self.clock.next_transaction_timestamp(),
+            unit_of_work: UnitOfWork::new(format!(
+                "uow-process-{}-{}",
+                asset_id.as_str(),
+                self.appended_transactions.len()
+            )),
+        };
+        let outcome = self
+            .process_engine
+            .record_transition(request)
+            .map_err(|error| error.to_string())?;
+
+        self.appended_transactions
+            .insert(outcome.transaction_id.to_string());
+        if let Some(event_id) = &outcome.event_id {
+            self.appended_events.insert((
+                process_transition_event_type_ref().name,
+                event_id.to_string(),
+            ));
+        }
+        Ok(outcome)
+    }
+
     pub fn run_demo(&mut self) -> String {
         let mut output = String::new();
         output.push_str("VS-001 traceable asset registration demo\n");
@@ -551,6 +627,16 @@ impl DemoApp {
         let calibration =
             self.record_calibration(RecordCalibrationInput::accepted(asset_id.clone()));
         let _ = writeln!(output, "{}", calibration.to_cli_report());
+
+        output.push_str("\ntransition-asset\n");
+        for node in ["draft", "under_review", "approved"] {
+            match self.transition_asset(&asset_id, node) {
+                Ok(outcome) => output.push_str(&crate::presentation::render_transition(&outcome)),
+                Err(error) => {
+                    let _ = writeln!(output, "error: {error}");
+                }
+            }
+        }
 
         output.push_str("\nshow-asset\n");
         match self.show_asset(&asset_id) {
@@ -640,6 +726,12 @@ impl DemoApp {
         }
         register_object_metadata(&self.object_runtime).map_err(|error| error.to_string())?;
         register_event_metadata(&self.event_engine).map_err(|error| error.to_string())?;
+        self.event_engine
+            .register_event_type(process_transition_event_type_definition())
+            .map_err(|error| error.to_string())?;
+        self.process_engine
+            .register_process_definition(asset_review_process_definition())
+            .map_err(|error| error.to_string())?;
         self.metadata_registered = true;
         Ok(())
     }

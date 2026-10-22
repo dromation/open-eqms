@@ -87,6 +87,29 @@ fn main() {
             println!("{}", app.run_demo());
             0
         }
+        "transition-asset" => match (
+            ObjectIdArg::required(args.get(1), "transition-asset"),
+            args.get(2),
+        ) {
+            (Ok(asset_id), Some(node)) => match app.transition_asset(&asset_id, node) {
+                Ok(outcome) => {
+                    println!("{}", presentation::render_transition(&outcome));
+                    0
+                }
+                Err(message) => {
+                    eprintln!("{message}");
+                    1
+                }
+            },
+            (Ok(_), None) => {
+                eprintln!("transition-asset requires <asset-id> <node>");
+                2
+            }
+            (Err(message), _) => {
+                eprintln!("{message}");
+                2
+            }
+        },
         "query-transactions" => match ObjectIdArg::required(args.get(1), "query-transactions") {
             Ok(asset_id) => match app.query_asset_transactions(&asset_id) {
                 Ok(report) => {
@@ -172,6 +195,7 @@ fn print_help() {
     println!("  query-assets");
     println!("  query-events <asset-id>");
     println!("  query-transactions <asset-id>");
+    println!("  transition-asset <asset-id> <node>");
     println!("  run-demo");
     println!(
         "show-timeline still uses direct Event/Transaction range APIs with application-layer filtering."

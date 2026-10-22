@@ -8,6 +8,7 @@ use open_eqms_object_runtime::storage::StorageProvider as ObjectStorageProvider;
 use open_eqms_object_runtime::types::{
     ObjectId, ObjectRecord, ObjectTypeDefinition, ObjectTypeRef, Version,
 };
+use open_eqms_process_engine::{ProcessEngineError, ProcessEngineResult, SharedTransitionStore};
 use open_eqms_runtime_contracts::UnitOfWork;
 use open_eqms_transaction_engine::crypto::CryptographicProvider;
 use open_eqms_transaction_engine::errors::{TransactionEngineError, TransactionEngineResult};
@@ -490,6 +491,32 @@ impl TransactionStore for DemoObjectAndTransactionStore {
             .filter_map(|(_, transaction_id)| inner.transactions.get(transaction_id))
             .cloned()
             .collect())
+    }
+}
+
+impl SharedTransitionStore for DemoObjectAndTransactionStore {
+    fn begin_shared_transition(&self, unit_of_work: &UnitOfWork) -> ProcessEngineResult<()> {
+        self.begin_shared_unit_of_work(unit_of_work)
+            .map_err(|message| ProcessEngineError::UnitOfWorkBeginFailure { message })
+    }
+
+    fn commit_shared_transition<C>(
+        &self,
+        unit_of_work: &UnitOfWork,
+        cryptographic_provider: &mut C,
+    ) -> ProcessEngineResult<()>
+    where
+        C: CryptographicProvider,
+    {
+        self.commit_shared_unit_of_work(unit_of_work, cryptographic_provider)
+            .map_err(|error| ProcessEngineError::UnitOfWorkCommitFailure {
+                message: error.to_string(),
+            })
+    }
+
+    fn rollback_shared_transition(&self, unit_of_work: &UnitOfWork) -> ProcessEngineResult<()> {
+        self.rollback_shared_unit_of_work(unit_of_work)
+            .map_err(|message| ProcessEngineError::UnitOfWorkFailure { message })
     }
 }
 

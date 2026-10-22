@@ -20,6 +20,7 @@ const META_APPEND_SEQUENCE: &str = "meta.append_sequence";
 const META_OCCURRED_AT: &str = "meta.occurred_at";
 const META_RECORDED_AT: &str = "meta.recorded_at";
 const META_SOURCE: &str = "meta.source";
+const META_OBJECT_ID: &str = "meta.object_id";
 const EVENT_PAGE_SIZE: usize = 100;
 
 /// Read-only Query Engine source backed by the demo's Event Engine instance.
@@ -93,6 +94,7 @@ impl QuerySourceProvider for EventEngineQuerySource {
             (META_OCCURRED_AT, PropertyValueKind::DateTime),
             (META_RECORDED_AT, PropertyValueKind::DateTime),
             (META_SOURCE, PropertyValueKind::Text),
+            (META_OBJECT_ID, PropertyValueKind::Reference),
         ] {
             self.declare_field(&mut fields, name.to_owned(), kind)?;
         }
@@ -166,6 +168,14 @@ fn event_to_query_record(source: &QuerySourceRef, event: &EventRecord) -> QueryR
         META_RECORDED_AT.to_owned(),
         PropertyValue::DateTime(event.recorded_at.as_str().to_owned()),
     );
+    // Only single-subject events expose meta.object_id; the query model has no
+    // list-valued field, so events with zero or several references omit it.
+    if let [only] = event.object_refs.iter().collect::<Vec<_>>()[..] {
+        fields.insert(
+            META_OBJECT_ID.to_owned(),
+            PropertyValue::Reference(only.clone()),
+        );
+    }
     fields.insert(
         META_SOURCE.to_owned(),
         PropertyValue::Text {

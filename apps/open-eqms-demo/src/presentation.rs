@@ -1,8 +1,48 @@
 use crate::event_query_adapter::EVENT_META_PREFIX;
 use open_eqms_object_runtime::types::ObjectRecord;
+use open_eqms_process_engine::TransitionOutcome;
 use open_eqms_query_engine::{ConsistencySlot, QueryCompleteness, QueryResult, QueryResultItem};
 use open_eqms_runtime_contracts::{ObjectId, PropertyValue};
 use std::fmt::Write;
+
+pub fn render_transition(outcome: &TransitionOutcome) -> String {
+    let mut output = String::new();
+    let _ = writeln!(
+        output,
+        "Transition {} ({})",
+        outcome.object_id,
+        outcome.definition_id.as_str()
+    );
+    let _ = writeln!(
+        output,
+        "  prior_node: {}",
+        outcome
+            .prior_node
+            .as_ref()
+            .map(|node| node.as_str())
+            .unwrap_or("none")
+    );
+    let _ = writeln!(output, "  new_node: {}", outcome.new_node.as_str());
+    let _ = writeln!(output, "  transaction_id: {}", outcome.transaction_id);
+    let _ = writeln!(
+        output,
+        "  event_id: {}",
+        outcome
+            .event_id
+            .as_ref()
+            .map(|id| id.to_string())
+            .unwrap_or_else(|| "none".to_owned())
+    );
+    let _ = writeln!(
+        output,
+        "  consistency_status: {:?}",
+        outcome.consistency_status
+    );
+    if let Some(guidance) = &outcome.recovery_guidance {
+        let _ = writeln!(output, "  recovery_guidance: {guidance}");
+    }
+    output
+}
 
 pub fn render_query_result(result: &QueryResult) -> String {
     let mut output = String::new();

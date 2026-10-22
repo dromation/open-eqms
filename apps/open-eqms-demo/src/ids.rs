@@ -4,6 +4,8 @@ use open_eqms_object_runtime::storage::ObjectIdGenerator;
 use open_eqms_runtime_contracts::ObjectId;
 use open_eqms_transaction_engine::storage::TransactionIdGenerator;
 use open_eqms_transaction_engine::types::TransactionId;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct DeterministicObjectIds {
@@ -35,78 +37,77 @@ impl ObjectIdGenerator for DeterministicObjectIds {
     }
 }
 
+/// Event identity source. Clones share one counter so that two engines built
+/// over the same store (the demo's Event Engine and the Process Engine's own
+/// Event Engine) can never allocate the same identity.
 #[derive(Clone, Debug)]
 pub struct DeterministicEventIds {
     prefix: String,
-    next: u64,
+    next: Arc<AtomicU64>,
 }
 
 impl DeterministicEventIds {
     pub fn new(prefix: impl Into<String>) -> Self {
-        Self {
-            prefix: prefix.into(),
-            next: 1,
-        }
+        Self::with_start(prefix, 1)
     }
 
     pub fn with_start(prefix: impl Into<String>, next: u64) -> Self {
         Self {
             prefix: prefix.into(),
-            next,
+            next: Arc::new(AtomicU64::new(next)),
         }
     }
 }
 
 impl EventIdGenerator for DeterministicEventIds {
     fn next_id(&mut self) -> EventId {
-        let id = EventId::new(format!("{}-{:04}", self.prefix, self.next));
-        self.next += 1;
-        id
+        let next = self.next.fetch_add(1, Ordering::SeqCst);
+        EventId::new(format!("{}-{:04}", self.prefix, next))
     }
 }
 
+/// Transaction identity source. Clones share one counter (see `DeterministicEventIds`).
 #[derive(Clone, Debug)]
 pub struct DeterministicTransactionIds {
     prefix: String,
-    next: u64,
+    next: Arc<AtomicU64>,
 }
 
 impl DeterministicTransactionIds {
     pub fn new(prefix: impl Into<String>) -> Self {
-        Self {
-            prefix: prefix.into(),
-            next: 1,
-        }
+        Self::with_start(prefix, 1)
     }
 
     pub fn with_start(prefix: impl Into<String>, next: u64) -> Self {
         Self {
             prefix: prefix.into(),
-            next,
+            next: Arc::new(AtomicU64::new(next)),
         }
     }
 }
 
 impl TransactionIdGenerator for DeterministicTransactionIds {
     fn next_id(&mut self) -> TransactionId {
-        let id = TransactionId::new(format!("{}-{:04}", self.prefix, self.next));
-        self.next += 1;
-        id
+        let next = self.next.fetch_add(1, Ordering::SeqCst);
+        TransactionId::new(format!("{}-{:04}", self.prefix, next))
     }
 }
 
+/// Event append-sequence source. Clones share one counter (see `DeterministicEventIds`).
 #[derive(Clone, Debug)]
 pub struct DeterministicAppendSequences {
-    next: u64,
+    next: Arc<AtomicU64>,
 }
 
 impl DeterministicAppendSequences {
     pub fn new() -> Self {
-        Self { next: 1 }
+        Self::with_start(1)
     }
 
     pub fn with_start(next: u64) -> Self {
-        Self { next }
+        Self {
+            next: Arc::new(AtomicU64::new(next)),
+        }
     }
 }
 
@@ -118,8 +119,6 @@ impl Default for DeterministicAppendSequences {
 
 impl AppendSequenceGenerator for DeterministicAppendSequences {
     fn next_sequence(&mut self) -> AppendSequence {
-        let sequence = AppendSequence::new(self.next);
-        self.next += 1;
-        sequence
+        AppendSequence::new(self.next.fetch_add(1, Ordering::SeqCst))
     }
 }

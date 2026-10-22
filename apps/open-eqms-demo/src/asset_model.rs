@@ -12,13 +12,43 @@ use open_eqms_object_runtime::types::{
     ObjectTypeDefinition, ObjectTypeRef, PropertyDefinition, StructuralConstraints,
 };
 use open_eqms_object_runtime::{errors::ObjectRuntimeResult, ObjectRuntime};
-use open_eqms_runtime_contracts::PropertyValueKind;
+use open_eqms_process_engine::{
+    current_node_property_key, last_transaction_property_key, ProcessDefinition,
+    ProcessDefinitionId, ProcessNodeId, ProcessTransition,
+};
+use open_eqms_runtime_contracts::{PropertyValueKind, Version};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const ASSET_OBJECT_TYPE_NAME: &str = "asset.equipment";
 pub const ASSET_REGISTERED_EVENT_TYPE_NAME: &str = "asset.registered";
 pub const ASSET_CALIBRATION_PERFORMED_EVENT_TYPE_NAME: &str = "asset.calibration_performed";
 pub const ASSET_CALIBRATION_ACCEPTED_EVENT_TYPE_NAME: &str = "asset.calibration_accepted";
+
+pub const ASSET_REVIEW_PROCESS_NAME: &str = "asset.review";
+
+const REVIEW_NODES: [&str; 4] = ["draft", "under_review", "approved", "rejected"];
+
+pub fn asset_review_process_id() -> ProcessDefinitionId {
+    ProcessDefinitionId::new(ASSET_REVIEW_PROCESS_NAME)
+}
+
+/// Demo-only review process. It is independent of the asset `status` property,
+/// which calibration acceptance owns.
+pub fn asset_review_process_definition() -> ProcessDefinition {
+    let node = |name: &str| ProcessNodeId::new(name);
+    ProcessDefinition::new(
+        asset_review_process_id(),
+        Version::initial(),
+        REVIEW_NODES.iter().map(|name| node(name)).collect(),
+        vec![
+            ProcessTransition::new(node("draft"), node("under_review"), "submit_for_review"),
+            ProcessTransition::new(node("under_review"), node("approved"), "approve"),
+            ProcessTransition::new(node("under_review"), node("rejected"), "reject"),
+            ProcessTransition::new(node("rejected"), node("draft"), "revise"),
+        ],
+        [node("draft")].into_iter().collect(),
+    )
+}
 
 pub fn asset_object_type_ref() -> ObjectTypeRef {
     ObjectTypeRef::new(ASSET_OBJECT_TYPE_NAME, 1)
@@ -124,6 +154,17 @@ fn asset_property_definitions() -> BTreeMap<String, PropertyDefinition> {
             false,
         ),
         property("next_calibration_due", PropertyValueKind::DateTime, false),
+        property(
+            &current_node_property_key(&asset_review_process_id()),
+            PropertyValueKind::EnumValue,
+            false,
+        )
+        .with_allowed_values(REVIEW_NODES.iter().map(|name| (*name).to_owned()).collect()),
+        property(
+            &last_transaction_property_key(&asset_review_process_id()),
+            PropertyValueKind::Text,
+            false,
+        ),
     ]
     .into_iter()
     .map(|definition| (definition.name.clone(), definition))

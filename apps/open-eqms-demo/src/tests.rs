@@ -339,7 +339,7 @@ fn asset_and_event_metadata_registration_succeeds() {
         .get_object_type(&asset_object_type_ref())
         .unwrap();
     assert_eq!(object_type.type_ref.name, ASSET_OBJECT_TYPE_NAME);
-    assert_eq!(object_type.properties.len(), 13);
+    assert_eq!(object_type.properties.len(), 15);
 
     let event_types = [
         event_engine
@@ -1092,6 +1092,76 @@ fn query_asset_transactions_on_a_fresh_app_returns_no_items() {
         .unwrap();
 
     assert!(report.contains("items (0):"));
+}
+
+#[test]
+fn transition_asset_pairs_object_update_level2_transaction_and_event() {
+    let mut app = DemoApp::new();
+    let (asset_id, registration_txn) = register_demo_asset(&mut app);
+
+    let entry = app.transition_asset(&asset_id, "draft").unwrap();
+    let review = app.transition_asset(&asset_id, "under_review").unwrap();
+
+    assert_eq!(entry.prior_node, None);
+    assert_eq!(review.prior_node.as_ref().unwrap().as_str(), "draft");
+    assert_eq!(review.new_node.as_str(), "under_review");
+    assert!(entry.event_id.is_some() && review.event_id.is_some());
+
+    let asset = app.read_asset(&asset_id).unwrap();
+    assert_eq!(
+        text_property_value(&asset, "process.asset.review.current_node"),
+        "under_review"
+    );
+    assert_eq!(asset.version, Version::new(3));
+
+    let transaction = app.read_transaction(&review.transaction_id).unwrap();
+    assert_eq!(transaction.level, TransactionLevel::Level2);
+    assert_eq!(transaction.object_id, asset_id);
+    assert_eq!(
+        transaction.prior_reference,
+        Some(PriorReference::Transaction(entry.transaction_id.clone()))
+    );
+    assert_ne!(entry.transaction_id, registration_txn);
+
+    let event = app.read_event(review.event_id.as_ref().unwrap()).unwrap();
+    assert_eq!(event.event_type.name, "process.transitioned");
+    assert!(event.object_refs.contains(&asset_id));
+}
+
+#[test]
+fn illegal_transition_is_rejected_without_new_records() {
+    let mut app = DemoApp::new();
+    let (asset_id, _) = register_demo_asset(&mut app);
+    app.transition_asset(&asset_id, "draft").unwrap();
+    let events_before = app.event_count();
+    let transactions_before = app.transaction_count();
+
+    let error = app.transition_asset(&asset_id, "approved").unwrap_err();
+
+    assert!(!error.is_empty());
+    assert_eq!(app.event_count(), events_before);
+    assert_eq!(app.transaction_count(), transactions_before);
+    let asset = app.read_asset(&asset_id).unwrap();
+    assert_eq!(
+        text_property_value(&asset, "process.asset.review.current_node"),
+        "draft"
+    );
+}
+
+#[test]
+fn process_transitions_appear_in_the_query_engine_timeline() {
+    let mut app = DemoApp::new();
+    let (asset_id, _) = register_demo_asset(&mut app);
+    app.transition_asset(&asset_id, "draft").unwrap();
+    app.transition_asset(&asset_id, "under_review").unwrap();
+
+    let timeline = app.show_timeline(&asset_id).unwrap();
+
+    assert!(timeline.contains("Events (3; Query Engine authorized read):"));
+    assert!(timeline.contains("process.transitioned@1"));
+    assert!(timeline.contains("transition_name: submit_for_review"));
+    assert!(timeline.contains("Transactions (3; Query Engine authorized read):"));
+    assert!(timeline.contains("level=level-2 operation=process.asset.review.transition."));
 }
 
 #[test]
