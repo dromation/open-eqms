@@ -91,10 +91,16 @@ impl QueryEngine {
 
         for record in candidates {
             cancellation.check_cancelled()?;
-            validate_query_record_against_schema(&request.query.source, &schema, &record)?;
-            if !authorize_record(authorization_provider, &request.caller_context, &record)? {
+            // Authorize before validating so a record the caller may not read can
+            // never surface its identity or contents through a validation error.
+            // A record without a complete authorization target cannot be
+            // authorized and falls through to validation, which rejects it.
+            if record.authorization_target().has_required_components()
+                && !authorize_record(authorization_provider, &request.caller_context, &record)?
+            {
                 continue;
             }
+            validate_query_record_against_schema(&request.query.source, &schema, &record)?;
 
             evaluation_steps += 1;
             ensure_evaluation_steps_within_limit(

@@ -968,6 +968,60 @@ fn cancellation_and_authorization_provider_failure_are_distinct_errors() {
     ));
 }
 
+fn record_violating_schema(record_id: &str) -> QueryRecord {
+    let mut invalid = record(record_id, "active", 1.0);
+    invalid.fields.insert(
+        "undeclared-field".to_owned(),
+        PropertyValue::EnumValue("secret".to_owned()),
+    );
+    invalid
+}
+
+#[test]
+fn unauthorized_schema_invalid_record_is_skipped_without_disclosure() {
+    let source = SyntheticSource::new(SourceCapabilities::all()).with_records(vec![
+        record("record-001", "active", 5.0),
+        record_violating_schema("record-hidden"),
+    ]);
+    let authorization = SyntheticAuthorization::default()
+        .with_decision("record-hidden", AuthorizationEffect::HiddenDeny);
+    let request = QueryExecutionRequest::new(
+        query(),
+        CallerPermissionContext::new("caller-context"),
+        QueryResultId::new("result-hidden-invalid"),
+    );
+
+    let result = QueryEngine::new()
+        .execute_one_shot(&source, &authorization, request)
+        .expect("a record the caller may not read must not surface a validation error");
+
+    assert_eq!(result.items.len(), 1);
+    assert!(result.items[0]
+        .provenance
+        .source_record_ids
+        .contains("record-001"));
+}
+
+#[test]
+fn authorized_schema_invalid_record_is_still_rejected() {
+    let source = SyntheticSource::new(SourceCapabilities::all())
+        .with_records(vec![record_violating_schema("record-bad")]);
+    let request = QueryExecutionRequest::new(
+        query(),
+        CallerPermissionContext::new("caller-context"),
+        QueryResultId::new("result-visible-invalid"),
+    );
+
+    let error = QueryEngine::new()
+        .execute_one_shot(&source, &SyntheticAuthorization::default(), request)
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        QueryEngineError::InvalidSourceRecord { record_id, .. } if record_id == "record-bad"
+    ));
+}
+
 #[test]
 fn saved_query_registration_rejects_missing_mandatory_metadata() {
     let mut missing_owner = saved_query_definition();
