@@ -96,13 +96,11 @@ cargo fmt -p <crate>
 - Test counts, all passing: demo 63, event-engine 24, object-runtime 29,
   process-engine 15, query-engine 66, runtime-contracts 15, security 18,
   transaction-engine 21.
-- Last local commit: `b8bf3b4`. Twelve local commits are ahead of `origin/main`: three
-  documentation commits from 2026-09-17 and nine from Claude. None is pushed.
-- Uncommitted in the working tree: the demo journal, CLI split and interactive shell
-  (`apps/open-eqms-demo/src/cli.rs`, `journal.rs`, `session.rs`, `main.rs`, `tests.rs`), a clearer
-  Process Engine transition error message (`runtime/process-engine/src/errors.rs`),
-  `*.journal` in `.gitignore`, a one-paragraph pointer to this file in `AGENTS.md`, and
-  this file.
+- Last local commit: see `git log`. Everything described in this file is committed
+  locally (code in `3fbee2f`, documents in `7d9f3e0`, then a refresh of this section).
+  Fourteen or more local commits are ahead of `origin/main`. None is pushed.
+- Not in the repository: `SPEC-008` (Gate 0 draft) lives in the staging area
+  `D:\Dromation\org\apps\open_eqms\`, which is not under version control.
 - Every demo read command (`show-asset`, `show-timeline`, `query-*`) goes through the
   Query Engine with per-record Security authorization. The Query Engine reports its
   result as incomplete (`component-api-not-available`) because no engine exposes a
@@ -164,12 +162,12 @@ cargo fmt -p <crate>
    new crate.
 
 10. **Traversal is executed in the Query Engine** for one source (new this session,
-    uncommitted). It follows SPEC-004 Sections 7 and 13 as already written, but extends the
+    committed locally). It follows SPEC-004 Sections 7 and 13 as already written, but extends the
     public types (`QueryRecord.relations`, `QueryResultItem.traversal`). Confirm it.
     Traversal across Event and Transaction sources is not implemented.
 
 11. **SPEC-008 demo slice (characteristics, structure, dependencies, diagram) is built and
-    uncommitted.** It rests on six demo choices listed in SPEC-008 "Demo implementation
+    committed locally.** It rests on six demo choices listed in SPEC-008 "Demo implementation
     status" (cause-to-effect dependency direction, single-valued classification, assignment-only
     dependencies, current value on the Assignment, demo-granted edge authorization, DNA not
     implemented). The owner has to confirm or change them.
@@ -326,3 +324,15 @@ Newest entry last. Earlier history is in `git log` and in `architecture/product/
   every update of a characteristic object chains to its creation, bad arguments) and a real
   multi-process run; `cargo test --workspace` green (demo 63).
 - Left open: nothing new.
+
+### 2026-11-16 - Claude - everything committed locally
+- Did: the owner asked to commit so that nothing is lost. Two commits, no push: `3fbee2f`
+  (runtime and demo code: Query Engine traversal, cursor binding and empty aggregates;
+  Process Engine version pinning; demo journal, shell, characteristics model, transaction
+  chains) and `7d9f3e0` (this work log, the `AGENTS.md` pointer, the SPEC-006 note). Earlier
+  "Not committed" entries describe the state at their time. The instruction not to push
+  stands.
+- Verified: `cargo test --workspace` green before committing (demo 63, event-engine 24,
+  object-runtime 29, process-engine 15, query-engine 66, runtime-contracts 15, security 18,
+  transaction-engine 21); the working tree was clean afterwards.
+- Left open: `SPEC-008` is not in the repository (see Current state).
