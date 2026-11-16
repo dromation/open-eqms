@@ -94,6 +94,15 @@ pub enum ProcessEngineError {
         /// Active Process Definition found on the Object.
         active_definition_id: ProcessDefinitionId,
     },
+    /// Object was started on a different Process Definition version than the one requested.
+    SchemaVersionMismatch {
+        /// Process Definition the Object is active in.
+        definition_id: ProcessDefinitionId,
+        /// Version the Object was started on.
+        pinned: Version,
+        /// Version named by the transition request.
+        requested: Version,
+    },
     /// Stored current-node value does not name a node in the selected Process Definition.
     UnknownCurrentState {
         /// Stored value that could not be interpreted as a known current node.
@@ -193,12 +202,23 @@ impl fmt::Display for ProcessEngineError {
                 formatter,
                 "object is already active in process definition {active_definition_id}"
             ),
+            Self::SchemaVersionMismatch {
+                definition_id,
+                pinned,
+                requested,
+            } => write!(
+                formatter,
+                "object is pinned to version {} of process definition {definition_id}; version {} was requested",
+                pinned.value(),
+                requested.value()
+            ),
             Self::UnknownCurrentState { recorded_value } => {
                 write!(formatter, "unknown current process state {recorded_value}")
             }
-            Self::NoSuchTransitionEdge { from, to } => {
-                write!(formatter, "no process transition from {from:?} to {to}")
-            }
+            Self::NoSuchTransitionEdge { from, to } => match from {
+                Some(from) => write!(formatter, "no process transition from {from} to {to}"),
+                None => write!(formatter, "{to} is not an entry node of the process"),
+            },
             Self::ObjectRuntimeFailure { source } => {
                 write!(formatter, "object runtime failure: {source}")
             }

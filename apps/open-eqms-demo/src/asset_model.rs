@@ -13,8 +13,8 @@ use open_eqms_object_runtime::types::{
 };
 use open_eqms_object_runtime::{errors::ObjectRuntimeResult, ObjectRuntime};
 use open_eqms_process_engine::{
-    current_node_property_key, last_transaction_property_key, ProcessDefinition,
-    ProcessDefinitionId, ProcessNodeId, ProcessTransition,
+    current_node_property_key, last_transaction_property_key, schema_version_property_key,
+    ProcessDefinition, ProcessDefinitionId, ProcessNodeId, ProcessTransition,
 };
 use open_eqms_runtime_contracts::{PropertyValueKind, Version};
 use std::collections::{BTreeMap, BTreeSet};
@@ -162,6 +162,11 @@ fn asset_property_definitions() -> BTreeMap<String, PropertyDefinition> {
         .with_allowed_values(REVIEW_NODES.iter().map(|name| (*name).to_owned()).collect()),
         property(
             &last_transaction_property_key(&asset_review_process_id()),
+            PropertyValueKind::Text,
+            false,
+        ),
+        property(
+            &schema_version_property_key(&asset_review_process_id()),
             PropertyValueKind::Text,
             false,
         ),

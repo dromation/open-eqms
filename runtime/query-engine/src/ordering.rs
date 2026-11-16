@@ -1,15 +1,20 @@
 //! Deterministic ordering and crate-private canonical semantics.
 
+#[cfg(test)]
 use std::cmp::Ordering;
+#[cfg(test)]
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+use crate::types::StableOrderingKey;
 use crate::types::{
     AggregationFunction, AggregationSpec, GroupSpec, PartialResultPolicy, Predicate,
     PresentationType, Projection, PropertyValue, QueryDefinition, SortDirection, SortSpec,
-    StableOrderingKey, TemporalScope, TraversalDirection, TraversalSpec,
+    TemporalScope, TraversalDirection, TraversalSpec,
 };
 
 /// Compares stable ordering keys with deterministic lexicographic semantics.
+#[cfg(test)]
 pub(crate) fn compare_stable_ordering_keys(
     left: &StableOrderingKey,
     right: &StableOrderingKey,
@@ -18,6 +23,7 @@ pub(crate) fn compare_stable_ordering_keys(
 }
 
 /// Returns whether two query definitions are semantically identical.
+#[cfg(test)]
 pub(crate) fn semantic_query_equal(left: &QueryDefinition, right: &QueryDefinition) -> bool {
     canonical_query_bytes(left) == canonical_query_bytes(right)
 }
@@ -40,6 +46,7 @@ pub(crate) fn canonical_query_bytes(query: &QueryDefinition) -> Vec<u8> {
 }
 
 /// Encodes a synthetic semantic record fixture into crate-private canonical bytes.
+#[cfg(test)]
 pub(crate) fn canonical_semantic_record_bytes(
     ordering_key: &StableOrderingKey,
     fields: &BTreeMap<String, PropertyValue>,
@@ -251,6 +258,7 @@ fn encode_aggregation_function(encoder: &mut CanonicalEncoder, function: Aggrega
     });
 }
 
+#[cfg(test)]
 fn encode_stable_ordering_key(encoder: &mut CanonicalEncoder, key: &StableOrderingKey) {
     encoder.label("stable-ordering-key");
     encoder.token(&key.segments().len().to_string());

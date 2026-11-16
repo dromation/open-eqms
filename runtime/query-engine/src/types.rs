@@ -522,6 +522,48 @@ impl QueryExecutionRequest {
     }
 }
 
+/// Directed typed edge from one record to another record of the same source.
+///
+/// Only outbound edges are supplied; the engine derives inbound edges itself, so a
+/// source never has to maintain a reverse index.
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct RecordRelation {
+    /// Language-neutral relation type token.
+    pub relation_type: String,
+    /// Source-local identity of the record this edge points to.
+    pub target_record_id: String,
+}
+
+impl RecordRelation {
+    /// Creates an outbound record relation.
+    pub fn new(relation_type: impl Into<String>, target_record_id: impl Into<String>) -> Self {
+        Self {
+            relation_type: relation_type.into(),
+            target_record_id: target_record_id.into(),
+        }
+    }
+}
+
+/// One edge followed by a traversal to reach a result item.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TraversalHop {
+    /// Identity of the record the traversal came from.
+    pub from_record_id: String,
+    /// Relation type of the edge that was followed.
+    pub relation_type: String,
+    /// Whether the edge was followed along (`Outbound`) or against (`Inbound`) its direction.
+    pub direction: TraversalDirection,
+}
+
+/// Where a traversal found one result item.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TraversalPosition {
+    /// Number of hops from the nearest starting record. Starting records are depth 0.
+    pub depth: usize,
+    /// The first edge that reached this record, or `None` for a starting record.
+    pub reached_by: Option<TraversalHop>,
+}
+
 /// Candidate record supplied by a registered query source.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QueryRecord {
@@ -545,6 +587,8 @@ pub struct QueryRecord {
     pub integrity: Option<String>,
     /// Classification assigned by the source provider and preserved by Query Engine.
     pub classification: ResultClassification,
+    /// Outbound relations to other records of the same source, used by traversal queries.
+    pub relations: BTreeSet<RecordRelation>,
 }
 
 impl QueryRecord {
@@ -567,7 +611,14 @@ impl QueryRecord {
             permission_scope: None,
             integrity: None,
             classification: ResultClassification::SourceFact,
+            relations: BTreeSet::new(),
         }
+    }
+
+    /// Returns a copy with outbound relations attached.
+    pub fn with_relations(mut self, relations: impl IntoIterator<Item = RecordRelation>) -> Self {
+        self.relations = relations.into_iter().collect();
+        self
     }
 
     /// Returns a copy with timestamp provenance replaced.
@@ -655,6 +706,8 @@ pub struct QueryResultItem {
     pub classification: ResultClassification,
     /// Provenance for the data used to produce this item.
     pub provenance: ResultProvenance,
+    /// Set for items produced by a traversal query; `None` otherwise.
+    pub traversal: Option<TraversalPosition>,
 }
 
 /// Completeness state for one finite query execution.

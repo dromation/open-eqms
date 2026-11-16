@@ -25,9 +25,9 @@ pub use crate::errors::{
 pub use crate::storage::SharedTransitionStore;
 pub use crate::types::{
     current_node_property_key, last_transaction_property_key,
-    process_transition_event_type_definition, process_transition_event_type_ref, ProcessDefinition,
-    ProcessDefinitionId, ProcessNodeId, ProcessTransition, TransitionConsistencyStatus,
-    TransitionOutcome, TransitionRequest,
+    process_transition_event_type_definition, process_transition_event_type_ref,
+    schema_version_property_key, ProcessDefinition, ProcessDefinitionId, ProcessNodeId,
+    ProcessTransition, TransitionConsistencyStatus, TransitionOutcome, TransitionRequest,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,11 +51,13 @@ use open_eqms_transaction_engine::types::{
 use open_eqms_transaction_engine::{AppendTransactionRequest, AppendTransactionResult};
 use open_eqms_transaction_engine::{TransactionEngine, TransactionRange};
 
-use crate::types::{absent_node_value, process_node_value, transaction_id_value};
+use crate::types::{
+    absent_node_value, process_node_value, schema_version_value, transaction_id_value,
+};
 use crate::validation::{
     current_node_from_record, ensure_no_other_active_process, map_object_read_error,
-    map_object_update_error, prior_transaction_from_record, transition_name_for_request,
-    validate_process_definition, verify_process_properties_declared,
+    map_object_update_error, pinned_version_from_record, prior_transaction_from_record,
+    transition_name_for_request, validate_process_definition, verify_process_properties_declared,
 };
 
 /// Process Engine facade implementing the bounded SPEC-006 V1 public API.
@@ -178,6 +180,16 @@ where
         ensure_no_other_active_process(&current, &definition.id)?;
 
         let current_node = current_node_from_record(&current, &definition.id)?;
+        let pinned_version = pinned_version_from_record(&current, &definition.id)?;
+        if let Some(pinned) = pinned_version {
+            if pinned != definition.schema_version {
+                return Err(ProcessEngineError::SchemaVersionMismatch {
+                    definition_id: definition.id,
+                    pinned,
+                    requested: definition.schema_version,
+                });
+            }
+        }
         let prior_transaction = prior_transaction_from_record(&current, &definition.id)?;
         let transition_name =
             transition_name_for_request(&definition, current_node.as_ref(), &request.to)?;
@@ -259,6 +271,12 @@ where
             last_transaction_property_key(&definition.id),
             PropertyChange::Set(transaction_id_value(&transaction_id)),
         );
+        if pinned_version.is_none() {
+            changes.property_changes.insert(
+                schema_version_property_key(&definition.id),
+                PropertyChange::Set(schema_version_value(definition.schema_version)),
+            );
+        }
 
         self.object_runtime
             .update_object_in_unit_of_work(

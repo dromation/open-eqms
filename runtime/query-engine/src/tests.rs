@@ -1022,6 +1022,418 @@ fn authorized_schema_invalid_record_is_still_rejected() {
     ));
 }
 
+/// Records `a..f` with outbound `depends-on` and `other` relations:
+/// a->b, b->c, a->d (other), c->a (cycle), x->a, e->f (separate component).
+fn traversal_records() -> Vec<QueryRecord> {
+    let with = |id: &str, status: &str, relations: Vec<(&str, &str)>| {
+        record(id, status, 1.0).with_relations(
+            relations
+                .into_iter()
+                .map(|(kind, target)| RecordRelation::new(kind, target)),
+        )
+    };
+    vec![
+        with("a", "root", vec![("depends-on", "b"), ("other", "d")]),
+        with("b", "plain", vec![("depends-on", "c")]),
+        with("c", "plain", vec![("depends-on", "a")]),
+        with("d", "plain", vec![]),
+        with("e", "plain", vec![("depends-on", "f")]),
+        with("f", "plain", vec![]),
+        with("x", "plain", vec![("depends-on", "a")]),
+    ]
+}
+
+fn traversal_query(
+    direction: TraversalDirection,
+    max_depth: usize,
+    relation_types: &[&str],
+) -> QueryDefinition {
+    QueryDefinition::new(
+        source_ref(),
+        TemporalScope::Current,
+        Some(TraversalSpec::new(
+            direction,
+            max_depth,
+            relation_types
+                .iter()
+                .map(|kind| (*kind).to_owned())
+                .collect(),
+        )),
+        PartialResultPolicy::RejectPartial,
+        PresentationType::LinkedObjectView,
+    )
+    .with_predicate(Predicate::Equals {
+        field: "status".to_owned(),
+        value: PropertyValue::EnumValue("root".to_owned()),
+    })
+}
+
+fn run_traversal(
+    query: QueryDefinition,
+    authorization: &SyntheticAuthorization,
+) -> Vec<(String, usize)> {
+    let source = SyntheticSource::new(SourceCapabilities::all()).with_records(traversal_records());
+    let request = QueryExecutionRequest::new(
+        query,
+        CallerPermissionContext::new("caller-context"),
+        QueryResultId::new("result-traversal"),
+    );
+    QueryEngine::new()
+        .execute_one_shot(&source, authorization, request)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|item| {
+            let id = item
+                .provenance
+                .source_record_ids
+                .iter()
+                .next()
+                .unwrap()
+                .clone();
+            (
+                id,
+                item.traversal
+                    .expect("traversal items carry a position")
+                    .depth,
+            )
+        })
+        .collect()
+}
+
+fn entry(id: &str, depth: usize) -> (String, usize) {
+    (id.to_owned(), depth)
+}
+
+#[test]
+fn outbound_traversal_follows_every_relation_type_within_the_depth_bound() {
+    let result = run_traversal(
+        traversal_query(TraversalDirection::Outbound, 1, &[]),
+        &SyntheticAuthorization::default(),
+    );
+
+    assert_eq!(result, vec![entry("a", 0), entry("b", 1), entry("d", 1)]);
+}
+
+#[test]
+fn traversal_relation_filter_and_depth_select_the_reached_records() {
+    let result = run_traversal(
+        traversal_query(TraversalDirection::Outbound, 2, &["depends-on"]),
+        &SyntheticAuthorization::default(),
+    );
+
+    assert_eq!(result, vec![entry("a", 0), entry("b", 1), entry("c", 2)]);
+}
+
+#[test]
+fn inbound_and_both_directions_follow_edges_against_and_along_their_direction() {
+    let inbound = run_traversal(
+        traversal_query(TraversalDirection::Inbound, 1, &[]),
+        &SyntheticAuthorization::default(),
+    );
+    assert_eq!(inbound, vec![entry("a", 0), entry("c", 1), entry("x", 1)]);
+
+    let both = run_traversal(
+        traversal_query(TraversalDirection::Both, 1, &[]),
+        &SyntheticAuthorization::default(),
+    );
+    assert_eq!(
+        both,
+        vec![
+            entry("a", 0),
+            entry("b", 1),
+            entry("c", 1),
+            entry("d", 1),
+            entry("x", 1)
+        ]
+    );
+}
+
+#[test]
+fn traversal_terminates_on_cycles_and_reports_each_record_once_at_its_shallowest_depth() {
+    let result = run_traversal(
+        traversal_query(TraversalDirection::Outbound, 10, &["depends-on"]),
+        &SyntheticAuthorization::default(),
+    );
+
+    assert_eq!(result, vec![entry("a", 0), entry("b", 1), entry("c", 2)]);
+}
+
+#[test]
+fn traversal_records_the_edge_that_first_reached_each_record() {
+    let source = SyntheticSource::new(SourceCapabilities::all()).with_records(traversal_records());
+    let request = QueryExecutionRequest::new(
+        traversal_query(TraversalDirection::Both, 2, &["depends-on"]),
+        CallerPermissionContext::new("caller-context"),
+        QueryResultId::new("result-hops"),
+    );
+
+    let items = QueryEngine::new()
+        .execute_one_shot(&source, &SyntheticAuthorization::default(), request)
+        .unwrap()
+        .items;
+    let hop_of = |id: &str| {
+        items
+            .iter()
+            .find(|item| item.provenance.source_record_ids.contains(id))
+            .and_then(|item| item.traversal.clone())
+            .and_then(|position| position.reached_by)
+    };
+
+    assert_eq!(hop_of("a"), None);
+    let to_b = hop_of("b").unwrap();
+    assert_eq!(
+        (to_b.from_record_id.as_str(), to_b.direction),
+        ("a", TraversalDirection::Outbound)
+    );
+    let to_x = hop_of("x").unwrap();
+    assert_eq!(
+        (to_x.from_record_id.as_str(), to_x.direction),
+        ("a", TraversalDirection::Inbound)
+    );
+}
+
+#[test]
+fn traversal_never_passes_through_a_record_the_caller_may_not_read() {
+    let authorization =
+        SyntheticAuthorization::default().with_decision("b", AuthorizationEffect::HiddenDeny);
+
+    let result = run_traversal(
+        traversal_query(TraversalDirection::Outbound, 5, &["depends-on"]),
+        &authorization,
+    );
+
+    assert_eq!(result, vec![entry("a", 0)], "c is only reachable through b");
+    let inbound = run_traversal(
+        traversal_query(TraversalDirection::Both, 5, &["depends-on"]),
+        &authorization,
+    );
+    assert_eq!(
+        inbound,
+        vec![entry("a", 0), entry("c", 1), entry("x", 1)],
+        "c depends on a directly, so it is reached without passing through b"
+    );
+}
+
+#[test]
+fn traversal_ignores_relations_to_records_that_do_not_exist() {
+    let source = SyntheticSource::new(SourceCapabilities::all())
+        .with_records(vec![
+            record("a", "root", 1.0).with_relations([RecordRelation::new("depends-on", "missing")])
+        ]);
+    let request = QueryExecutionRequest::new(
+        traversal_query(TraversalDirection::Outbound, 3, &[]),
+        CallerPermissionContext::new("caller-context"),
+        QueryResultId::new("result-dangling"),
+    );
+
+    let result = QueryEngine::new()
+        .execute_one_shot(&source, &SyntheticAuthorization::default(), request)
+        .unwrap();
+
+    assert_eq!(result.items.len(), 1);
+}
+
+#[test]
+fn traversal_starts_from_every_record_the_predicate_selects_and_is_deterministic() {
+    let mut query = traversal_query(TraversalDirection::Outbound, 1, &["depends-on"]);
+    query.predicate = Some(Predicate::Or(vec![
+        Predicate::Equals {
+            field: "status".to_owned(),
+            value: PropertyValue::EnumValue("root".to_owned()),
+        },
+        Predicate::Equals {
+            field: "score".to_owned(),
+            value: PropertyValue::Number(99.0),
+        },
+    ]));
+    let source = SyntheticSource::new(SourceCapabilities::all()).with_records(traversal_records());
+    let run = || {
+        let request = QueryExecutionRequest::new(
+            query.clone(),
+            CallerPermissionContext::new("caller-context"),
+            QueryResultId::new("result-repeat"),
+        );
+        QueryEngine::new()
+            .execute_one_shot(&source, &SyntheticAuthorization::default(), request)
+            .unwrap()
+    };
+
+    let first = run();
+    let second = run();
+
+    assert_eq!(
+        canonical_query_result_bytes(&first),
+        canonical_query_result_bytes(&second)
+    );
+    assert_eq!(first, second);
+}
+
+#[test]
+fn traversal_is_rejected_for_a_source_that_does_not_declare_it() {
+    let source = SyntheticSource::new(SourceCapabilities::none()).with_records(traversal_records());
+    let request = QueryExecutionRequest::new(
+        traversal_query(TraversalDirection::Outbound, 1, &[]),
+        CallerPermissionContext::new("caller-context"),
+        QueryResultId::new("result-unsupported"),
+    );
+
+    let error = QueryEngine::new()
+        .execute_one_shot(&source, &SyntheticAuthorization::default(), request)
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        QueryEngineError::UnsupportedCapability { .. }
+    ));
+}
+
+#[test]
+fn source_record_with_an_empty_relation_target_is_rejected() {
+    let source = SyntheticSource::new(SourceCapabilities::all())
+        .with_records(vec![
+            record("a", "root", 1.0).with_relations([RecordRelation::new("depends-on", "")])
+        ]);
+    let request = QueryExecutionRequest::new(
+        traversal_query(TraversalDirection::Outbound, 1, &[]),
+        CallerPermissionContext::new("caller-context"),
+        QueryResultId::new("result-empty-target"),
+    );
+
+    let error = QueryEngine::new()
+        .execute_one_shot(&source, &SyntheticAuthorization::default(), request)
+        .unwrap_err();
+
+    assert!(matches!(
+        error,
+        QueryEngineError::InvalidSourceRecord { .. }
+    ));
+}
+
+fn first_page_cursor(query: QueryDefinition, caller: &str) -> ContinuationToken {
+    let source = SyntheticSource::new(SourceCapabilities::all()).with_records(vec![
+        record("record-001", "active", 1.0),
+        record("record-002", "active", 2.0),
+        record("record-003", "active", 3.0),
+    ]);
+    QueryEngine::new()
+        .execute_one_shot(
+            &source,
+            &SyntheticAuthorization::default(),
+            QueryExecutionRequest::new(
+                query,
+                CallerPermissionContext::new(caller),
+                QueryResultId::new("result-cursor-source"),
+            )
+            .with_pagination(Pagination::first_page(1)),
+        )
+        .unwrap()
+        .next_cursor
+        .unwrap()
+}
+
+fn continue_with(
+    cursor: ContinuationToken,
+    query: QueryDefinition,
+    caller: &str,
+) -> QueryEngineResult<QueryResult> {
+    let source = SyntheticSource::new(SourceCapabilities::all()).with_records(vec![
+        record("record-001", "active", 1.0),
+        record("record-002", "active", 2.0),
+        record("record-003", "active", 3.0),
+    ]);
+    QueryEngine::new().execute_one_shot(
+        &source,
+        &SyntheticAuthorization::default(),
+        QueryExecutionRequest::new(
+            query,
+            CallerPermissionContext::new(caller),
+            QueryResultId::new("result-cursor-use"),
+        )
+        .with_pagination(Pagination::after(cursor, 1)),
+    )
+}
+
+#[test]
+fn a_cursor_is_accepted_only_for_the_query_and_caller_it_was_issued_for() {
+    let cursor = first_page_cursor(query(), "caller-a");
+
+    assert!(continue_with(cursor.clone(), query(), "caller-a").is_ok());
+
+    let other_query = query().with_predicate(Predicate::Equals {
+        field: "status".to_owned(),
+        value: PropertyValue::EnumValue("active".to_owned()),
+    });
+    assert!(matches!(
+        continue_with(cursor.clone(), other_query, "caller-a"),
+        Err(QueryEngineError::InvalidCursor { reason }) if reason.contains("different query or caller")
+    ));
+    assert!(matches!(
+        continue_with(cursor, query(), "caller-b"),
+        Err(QueryEngineError::InvalidCursor { reason }) if reason.contains("different query or caller")
+    ));
+}
+
+#[test]
+fn a_cursor_from_an_older_format_is_refused() {
+    let old = ContinuationToken::new("open-eqms.query-cursor.v1|1|10|boundary");
+
+    assert!(matches!(
+        continue_with(old, query(), "caller-a"),
+        Err(QueryEngineError::InvalidCursor { .. })
+    ));
+}
+
+#[test]
+fn min_max_and_average_are_absent_not_zero_when_the_group_has_no_data() {
+    let mut without_score = record("record-001", "active", 1.0);
+    without_score.fields.remove("score");
+    let source = SyntheticSource::new(SourceCapabilities::all()).with_records(vec![without_score]);
+    let request = QueryExecutionRequest::new(
+        query().with_aggregations(vec![
+            AggregationSpec::new(AggregationFunction::Count, None, "rows"),
+            AggregationSpec::new(AggregationFunction::Sum, Some("score".to_owned()), "total"),
+            AggregationSpec::new(
+                AggregationFunction::Average,
+                Some("score".to_owned()),
+                "average",
+            ),
+            AggregationSpec::new(AggregationFunction::Min, Some("score".to_owned()), "lowest"),
+            AggregationSpec::new(
+                AggregationFunction::Max,
+                Some("score".to_owned()),
+                "highest",
+            ),
+            AggregationSpec::new(
+                AggregationFunction::DistinctCount,
+                Some("score".to_owned()),
+                "kinds",
+            ),
+        ]),
+        CallerPermissionContext::new("caller-a"),
+        QueryResultId::new("result-empty-aggregates"),
+    );
+
+    let result = QueryEngine::new()
+        .execute_one_shot(&source, &SyntheticAuthorization::default(), request)
+        .unwrap();
+
+    let fields = &result.items[0].fields;
+    assert_eq!(fields.get("rows"), Some(&PropertyValue::Number(1.0)));
+    assert_eq!(
+        fields.get("total"),
+        Some(&PropertyValue::Number(0.0)),
+        "the sum of nothing is zero"
+    );
+    assert_eq!(fields.get("kinds"), Some(&PropertyValue::Number(0.0)));
+    for absent in ["average", "lowest", "highest"] {
+        assert!(
+            !fields.contains_key(absent),
+            "{absent} must be absent, not 0"
+        );
+    }
+}
+
 #[test]
 fn saved_query_registration_rejects_missing_mandatory_metadata() {
     let mut missing_owner = saved_query_definition();

@@ -106,6 +106,15 @@ pub fn validate_query_record_against_schema(
             "stable ordering key must not be empty",
         ));
     }
+    for relation in &record.relations {
+        if relation.relation_type.is_empty() || relation.target_record_id.is_empty() {
+            return Err(invalid_source_record(
+                record.source.clone(),
+                record.record_id.clone(),
+                "relation type and target record identity must not be empty",
+            ));
+        }
+    }
     for (field, value) in &record.fields {
         let Some(expected_kind) = schema.fields.get(field) else {
             return Err(invalid_source_record(

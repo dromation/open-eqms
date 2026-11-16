@@ -20,7 +20,6 @@ pub mod capabilities;
 pub mod errors;
 pub mod execution;
 pub mod limits;
-#[cfg(test)]
 mod ordering;
 pub mod saved_query;
 pub mod types;
@@ -47,10 +46,11 @@ pub use crate::types::{
     InquiryId, InquiryResult, Pagination, PartialResultPolicy, PermissionAction, Predicate,
     PresentationType, Projection, QueryCompleteness, QueryDefinition, QueryExecutionRequest,
     QueryRecord, QueryResult, QueryResultId, QueryResultItem, QuerySchema, QuerySourceRef,
-    ResultClassification, ResultProvenance, SavedQueryChange, SavedQueryDefinition,
+    RecordRelation, ResultClassification, ResultProvenance, SavedQueryChange, SavedQueryDefinition,
     SavedQueryExecutionRequest, SavedQueryId, SavedQueryValidationStatus, SortDirection, SortSpec,
     SourceCapabilities, SourceCapability, StableConsistencyMarker, StableOrderingKey,
-    TemporalScope, TraversalDirection, TraversalSpec, Version, CURRENT_SAVED_QUERY_SCHEMA_VERSION,
+    TemporalScope, TraversalDirection, TraversalHop, TraversalPosition, TraversalSpec, Version,
+    CURRENT_SAVED_QUERY_SCHEMA_VERSION,
 };
 pub use crate::validation::{
     validate_context_package_request, validate_inquiry_execution_request,

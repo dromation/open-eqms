@@ -14,9 +14,14 @@ use crate::ids::{
     DeterministicTransactionIds,
 };
 use crate::outcome::{OperationOutcome, StepId};
+use crate::quality_model::{
+    quality_object_type_definitions, recorded_event_type_definition, recorded_event_type_ref,
+};
 use crate::query_adapter::ObjectRuntimeQuerySource;
 use crate::storage::{DemoEventStore, DemoObjectAndTransactionStore};
-use crate::transaction_query_adapter::{TransactionEngineQuerySource, TRANSACTION_RECORD_TYPE};
+use crate::transaction_query_adapter::{
+    TransactionEngineQuerySource, PRIOR_RELATION, TRANSACTION_RECORD_TYPE,
+};
 use open_eqms_event_engine::types::{
     CorrelationId, EventId, EventRecord, EventSource, EventTimestamp,
 };
@@ -34,7 +39,8 @@ use open_eqms_process_engine::{
 use open_eqms_query_engine::{
     CallerPermissionContext as QueryCallerPermissionContext, Pagination, PartialResultPolicy,
     Predicate, PresentationType, QueryDefinition, QueryEngine, QueryExecutionRequest, QueryResult,
-    QueryResultId, QuerySourceRef, SortDirection, SortSpec, TemporalScope,
+    QueryResultId, QuerySourceRef, SortDirection, SortSpec, TemporalScope, TraversalDirection,
+    TraversalSpec,
 };
 use open_eqms_runtime_contracts::{ObjectId, PropertyValue, UnitOfWork};
 use open_eqms_transaction_engine::types::{
@@ -55,6 +61,8 @@ pub type DemoTransactionEngine = TransactionEngine<
     DeterministicTransactionIds,
     DemoCryptographicProvider,
 >;
+mod characteristics;
+
 pub type DemoProcessEngine = ProcessEngine<
     DemoObjectAndTransactionStore,
     DeterministicObjectIds,
@@ -72,6 +80,8 @@ pub struct DemoApp {
     event_engine: DemoEventEngine,
     transaction_engine: DemoTransactionEngine,
     process_engine: DemoProcessEngine,
+    quality_runtime: DemoObjectRuntime,
+    quality_objects: BTreeMap<ObjectId, characteristics::QualityObject>,
     clock: DeterministicClock,
     metadata_registered: bool,
     registration_transactions_by_asset: BTreeMap<ObjectId, TransactionId>,
@@ -102,6 +112,12 @@ impl DemoApp {
             transaction_ids.clone(),
             DemoCryptographicProvider::default(),
         );
+        // A second Object Runtime over the same store gives characteristics objects
+        // their own identities (q-0001, ...) without touching the asset sequence.
+        let quality_runtime = ObjectRuntime::new(
+            object_transaction_store.clone(),
+            DeterministicObjectIds::new("q"),
+        );
         let process_engine = ProcessEngine::new(
             object_transaction_store.clone(),
             DeterministicObjectIds::new("asset"),
@@ -119,6 +135,8 @@ impl DemoApp {
             event_engine,
             transaction_engine,
             process_engine,
+            quality_runtime,
+            quality_objects: BTreeMap::new(),
             clock: DeterministicClock::demo(),
             metadata_registered: false,
             registration_transactions_by_asset: BTreeMap::new(),
@@ -489,6 +507,7 @@ impl DemoApp {
                 asset_calibration_performed_event_type_ref(),
                 asset_calibration_accepted_event_type_ref(),
                 process_transition_event_type_ref(),
+                recorded_event_type_ref(),
             ],
             self.event_engine.clone(),
         );
@@ -608,6 +627,78 @@ impl DemoApp {
             ));
         }
         Ok(outcome)
+    }
+
+    /// The chain of Transactions around one Transaction, following `PriorReference`:
+    /// `back` lists what it followed, `forward` what followed it.
+    pub fn show_transaction_chain(
+        &self,
+        transaction_id: &str,
+        direction: &str,
+        depth: Option<&str>,
+    ) -> Result<String, String> {
+        let traversal_direction = match direction {
+            "back" => TraversalDirection::Outbound,
+            "forward" => TraversalDirection::Inbound,
+            other => return Err(format!("direction must be back or forward, got {other}")),
+        };
+        let depth = match depth {
+            None => 10,
+            Some(depth) => depth
+                .parse::<usize>()
+                .ok()
+                .filter(|depth| *depth > 0)
+                .ok_or_else(|| format!("depth must be a positive whole number, got {depth}"))?,
+        };
+
+        let source = QuerySourceRef::new("transaction-engine.chain");
+        let provider =
+            TransactionEngineQuerySource::new(source.clone(), self.transaction_engine.clone());
+        let authorization_provider = demo_query_security_engine_for_records(
+            source.as_str(),
+            self.appended_transactions
+                .iter()
+                .map(|id| (TRANSACTION_RECORD_TYPE.to_owned(), id.clone())),
+        )?;
+        let query = QueryDefinition::new(
+            source,
+            TemporalScope::Current,
+            Some(TraversalSpec::new(
+                traversal_direction,
+                depth,
+                BTreeSet::from([PRIOR_RELATION.to_owned()]),
+            )),
+            PartialResultPolicy::AllowIncomplete,
+            PresentationType::Timeline,
+        )
+        .with_predicate(Predicate::Equals {
+            field: "transaction_id".to_owned(),
+            value: PropertyValue::Text {
+                value: transaction_id.to_owned(),
+                language: None,
+            },
+        });
+        let result = QueryEngine::new()
+            .execute_one_shot(
+                &provider,
+                &authorization_provider,
+                QueryExecutionRequest {
+                    query,
+                    caller_context: QueryCallerPermissionContext::new(DEMO_CALLER_CONTEXT),
+                    result_id: QueryResultId::new("demo-query-transaction-chain"),
+                    pagination: Pagination::unpaginated(),
+                },
+            )
+            .map_err(|error| error.to_string())?;
+        if result.items.is_empty() {
+            return Err(format!("{transaction_id} is not a known transaction"));
+        }
+        Ok(crate::presentation::render_transaction_chain(
+            transaction_id,
+            direction,
+            depth,
+            &result,
+        ))
     }
 
     pub fn run_demo(&mut self) -> String {
@@ -731,6 +822,14 @@ impl DemoApp {
             .map_err(|error| error.to_string())?;
         self.process_engine
             .register_process_definition(asset_review_process_definition())
+            .map_err(|error| error.to_string())?;
+        for definition in quality_object_type_definitions() {
+            self.quality_runtime
+                .register_object_type(definition)
+                .map_err(|error| error.to_string())?;
+        }
+        self.event_engine
+            .register_event_type(recorded_event_type_definition())
             .map_err(|error| error.to_string())?;
         self.metadata_registered = true;
         Ok(())

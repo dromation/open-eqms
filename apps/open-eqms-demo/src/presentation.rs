@@ -44,6 +44,36 @@ pub fn render_transition(outcome: &TransitionOutcome) -> String {
     output
 }
 
+pub fn render_transaction_chain(
+    transaction_id: &str,
+    direction: &str,
+    depth: usize,
+    result: &QueryResult,
+) -> String {
+    let mut output = String::new();
+    let _ = writeln!(
+        output,
+        "Transaction chain {direction} from {transaction_id} (depth {depth})"
+    );
+    for item in &result.items {
+        let level = item
+            .traversal
+            .as_ref()
+            .map(|position| position.depth)
+            .unwrap_or_default();
+        let _ = writeln!(
+            output,
+            "  depth {level}  {}  {}  {}  object {}  {}",
+            field_text(item, "transaction_id"),
+            field_text(item, "level"),
+            field_text(item, "operation"),
+            field_text(item, "object_id"),
+            field_text(item, "edit_timestamp"),
+        );
+    }
+    output
+}
+
 pub fn render_query_result(result: &QueryResult) -> String {
     let mut output = String::new();
     let _ = writeln!(output, "Query {}", result.id.as_str());

@@ -1,7 +1,7 @@
 //! Finite one-shot Query Engine execution.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
 use crate::capabilities::{validate_query_source_contract, ExecutableQuerySourceProvider};
@@ -12,7 +12,6 @@ use crate::errors::{
 use crate::limits::{
     ensure_evaluation_steps_within_limit, ensure_result_count_within_limit, CancellationState,
 };
-#[cfg(test)]
 use crate::ordering::canonical_query_bytes;
 use crate::saved_query::SavedQueryCatalog;
 use crate::types::{
@@ -24,7 +23,7 @@ use crate::types::{
     PermissionAction, Predicate, Projection, PropertyValue, QueryCompleteness, QueryDefinition,
     QueryExecutionRequest, QueryRecord, QueryResult, QueryResultItem, ResultClassification,
     ResultProvenance, SavedQueryDefinition, SavedQueryExecutionRequest, SortDirection, SortSpec,
-    StableOrderingKey, Version,
+    StableOrderingKey, TraversalDirection, TraversalHop, TraversalPosition, TraversalSpec, Version,
 };
 use crate::validation::{
     validate_context_package_request, validate_inquiry_execution_request,
@@ -107,19 +106,44 @@ impl QueryEngine {
                 &request.query.execution_limits,
                 evaluation_steps,
             )?;
-            if predicate_matches(&record, request.query.predicate.as_ref())? {
+            // A traversal needs every readable record as a possible hop; the
+            // predicate then selects only its starting records.
+            if request.query.traversal.is_some()
+                || predicate_matches(&record, request.query.predicate.as_ref())?
+            {
                 authorized_records.push(record);
             }
         }
 
         order_records(&mut authorized_records, &request.query.sort);
-        let items = if request.query.aggregations.is_empty() {
-            records_to_items(&request.query, authorized_records)
-        } else {
-            aggregate_records(&request.query, &authorized_records)?
+        let selected = match &request.query.traversal {
+            None => authorized_records
+                .into_iter()
+                .map(|record| (record, None))
+                .collect::<Vec<_>>(),
+            Some(spec) => {
+                traverse_records(authorized_records, request.query.predicate.as_ref(), spec)?
+                    .into_iter()
+                    .map(|(record, position)| (record, Some(position)))
+                    .collect()
+            }
         };
-        let (items, next_cursor) =
-            paginate_items(items, &request.pagination, &consistency_boundary)?;
+        let items = if request.query.aggregations.is_empty() {
+            records_to_items(&request.query, selected)
+        } else {
+            let records = selected
+                .into_iter()
+                .map(|(record, _)| record)
+                .collect::<Vec<_>>();
+            aggregate_records(&request.query, &records)?
+        };
+        let fingerprint = cursor_fingerprint(&request.query, &request.caller_context);
+        let (items, next_cursor) = paginate_items(
+            items,
+            &request.pagination,
+            &consistency_boundary,
+            &fingerprint,
+        )?;
         ensure_result_count_within_limit(&request.query.execution_limits, items.len())?;
 
         Ok(QueryResult {
@@ -560,9 +584,10 @@ fn paginate_items(
     items: Vec<QueryResultItem>,
     pagination: &Pagination,
     consistency_boundary: &ConsistencyBoundary,
+    fingerprint: &str,
 ) -> QueryEngineResult<(Vec<QueryResultItem>, Option<ContinuationToken>)> {
     let start = if let Some(cursor) = &pagination.after {
-        parse_cursor(cursor, consistency_boundary)?
+        parse_cursor(cursor, consistency_boundary, fingerprint)?
     } else {
         0
     };
@@ -583,17 +608,41 @@ fn paginate_items(
         .take(end.saturating_sub(start))
         .collect::<Vec<_>>();
     let next_cursor = if has_next_page {
-        Some(make_cursor(end, consistency_boundary))
+        Some(make_cursor(end, consistency_boundary, fingerprint))
     } else {
         None
     };
     Ok((page, next_cursor))
 }
 
-fn make_cursor(offset: usize, consistency_boundary: &ConsistencyBoundary) -> ContinuationToken {
+/// Identifies the query and caller a cursor was issued for. Offsets are only
+/// meaningful against the same result set, so a cursor presented with another query
+/// or another caller (whose authorization may filter differently) must be refused.
+/// FNV-1a over the canonical query bytes and the caller context. It guards against
+/// mix-ups, not against forgery: a cursor is not a security credential.
+fn cursor_fingerprint(query: &QueryDefinition, caller_context: &CallerPermissionContext) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut absorb = |bytes: &[u8]| {
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    let query_bytes = canonical_query_bytes(query);
+    absorb(&query_bytes.len().to_le_bytes());
+    absorb(&query_bytes);
+    absorb(caller_context.as_str().as_bytes());
+    format!("{hash:016x}")
+}
+
+fn make_cursor(
+    offset: usize,
+    consistency_boundary: &ConsistencyBoundary,
+    fingerprint: &str,
+) -> ContinuationToken {
     let boundary = consistency_boundary.canonical_string();
     ContinuationToken::new(format!(
-        "open-eqms.query-cursor.v1|{offset}|{}|{boundary}",
+        "open-eqms.query-cursor.v2|{offset}|{fingerprint}|{}|{boundary}",
         boundary.len()
     ))
 }
@@ -601,9 +650,10 @@ fn make_cursor(offset: usize, consistency_boundary: &ConsistencyBoundary) -> Con
 fn parse_cursor(
     cursor: &ContinuationToken,
     consistency_boundary: &ConsistencyBoundary,
+    fingerprint: &str,
 ) -> QueryEngineResult<usize> {
-    let parts = cursor.as_str().splitn(4, '|').collect::<Vec<_>>();
-    if parts.len() != 4 || parts[0] != "open-eqms.query-cursor.v1" {
+    let parts = cursor.as_str().splitn(5, '|').collect::<Vec<_>>();
+    if parts.len() != 5 || parts[0] != "open-eqms.query-cursor.v2" {
         return Err(QueryEngineError::InvalidCursor {
             reason: "cursor does not match the Query Engine cursor format".to_owned(),
         });
@@ -613,12 +663,17 @@ fn parse_cursor(
         .map_err(|_| QueryEngineError::InvalidCursor {
             reason: "cursor offset is not a valid number".to_owned(),
         })?;
-    let boundary_len = parts[2]
+    if parts[2] != fingerprint {
+        return Err(QueryEngineError::InvalidCursor {
+            reason: "cursor was issued for a different query or caller".to_owned(),
+        });
+    }
+    let boundary_len = parts[3]
         .parse::<usize>()
         .map_err(|_| QueryEngineError::InvalidCursor {
             reason: "cursor boundary length is not a valid number".to_owned(),
         })?;
-    let boundary = parts[3];
+    let boundary = parts[4];
     if boundary.len() != boundary_len {
         return Err(QueryEngineError::InvalidCursor {
             reason: "cursor boundary length does not match token content".to_owned(),
@@ -757,6 +812,111 @@ fn predicate_matches(
     }
 }
 
+/// Expands the records selected by `predicate` along relations, breadth first.
+///
+/// `records` are the records the caller may read, already validated and in their
+/// final order. The graph is built only from them, so an edge to a record the caller
+/// may not read is never followed and leaves no trace in the result (SPEC-004
+/// Section 13: authorization at every hop). Starting records are depth 0; every other
+/// record appears once, at its smallest depth, with the first edge that reached it.
+/// Adjacency is visited in (relation type, record order) order, so the outcome never
+/// depends on hash or insertion order.
+fn traverse_records(
+    records: Vec<QueryRecord>,
+    predicate: Option<&Predicate>,
+    spec: &TraversalSpec,
+) -> QueryEngineResult<Vec<(QueryRecord, TraversalPosition)>> {
+    let mut index = BTreeMap::<&str, usize>::new();
+    for (position, record) in records.iter().enumerate() {
+        index.entry(record.record_id.as_str()).or_insert(position);
+    }
+
+    let follows = |relation_type: &str| {
+        spec.relation_types.is_empty() || spec.relation_types.contains(relation_type)
+    };
+    let mut outbound = vec![Vec::<(String, usize)>::new(); records.len()];
+    let mut inbound = vec![Vec::<(String, usize)>::new(); records.len()];
+    for (from, record) in records.iter().enumerate() {
+        for relation in &record.relations {
+            if !follows(&relation.relation_type) {
+                continue;
+            }
+            let Some(&to) = index.get(relation.target_record_id.as_str()) else {
+                continue;
+            };
+            outbound[from].push((relation.relation_type.clone(), to));
+            inbound[to].push((relation.relation_type.clone(), from));
+        }
+    }
+    for edges in outbound.iter_mut().chain(inbound.iter_mut()) {
+        edges.sort();
+    }
+
+    let mut positions: Vec<Option<TraversalPosition>> = vec![None; records.len()];
+    let mut queue = VecDeque::new();
+    for (position, record) in records.iter().enumerate() {
+        if predicate_matches(record, predicate)? {
+            positions[position] = Some(TraversalPosition {
+                depth: 0,
+                reached_by: None,
+            });
+            queue.push_back((position, 0usize));
+        }
+    }
+
+    while let Some((current, depth)) = queue.pop_front() {
+        if depth >= spec.max_depth {
+            continue;
+        }
+        let mut neighbors = Vec::new();
+        if matches!(
+            spec.direction,
+            TraversalDirection::Outbound | TraversalDirection::Both
+        ) {
+            neighbors.extend(
+                outbound[current]
+                    .iter()
+                    .map(|(relation_type, to)| (*to, relation_type, TraversalDirection::Outbound)),
+            );
+        }
+        if matches!(
+            spec.direction,
+            TraversalDirection::Inbound | TraversalDirection::Both
+        ) {
+            neighbors.extend(
+                inbound[current].iter().map(|(relation_type, from)| {
+                    (*from, relation_type, TraversalDirection::Inbound)
+                }),
+            );
+        }
+        for (neighbor, relation_type, direction) in neighbors {
+            if positions[neighbor].is_none() {
+                positions[neighbor] = Some(TraversalPosition {
+                    depth: depth + 1,
+                    reached_by: Some(TraversalHop {
+                        from_record_id: records[current].record_id.clone(),
+                        relation_type: relation_type.clone(),
+                        direction,
+                    }),
+                });
+                queue.push_back((neighbor, depth + 1));
+            }
+        }
+    }
+
+    let mut order = positions
+        .iter()
+        .enumerate()
+        .filter_map(|(position, found)| found.as_ref().map(|found| (found.depth, position)))
+        .collect::<Vec<_>>();
+    order.sort();
+    let mut slots = records.into_iter().map(Some).collect::<Vec<_>>();
+    Ok(order
+        .into_iter()
+        .filter_map(|(_, position)| Some((slots[position].take()?, positions[position].take()?)))
+        .collect())
+}
+
 fn order_records(records: &mut [QueryRecord], sort: &[SortSpec]) {
     records.sort_by(|left, right| {
         for spec in sort {
@@ -778,10 +938,13 @@ fn order_records(records: &mut [QueryRecord], sort: &[SortSpec]) {
     });
 }
 
-fn records_to_items(query: &QueryDefinition, records: Vec<QueryRecord>) -> Vec<QueryResultItem> {
+fn records_to_items(
+    query: &QueryDefinition,
+    records: Vec<(QueryRecord, Option<TraversalPosition>)>,
+) -> Vec<QueryResultItem> {
     records
         .into_iter()
-        .map(|record| {
+        .map(|(record, traversal)| {
             let fields = project_fields(&record.fields, &query.projection);
             let provenance = provenance_for_record(query, &record);
             QueryResultItem {
@@ -789,6 +952,7 @@ fn records_to_items(query: &QueryDefinition, records: Vec<QueryRecord>) -> Vec<Q
                 fields,
                 classification: record.classification,
                 provenance,
+                traversal,
             }
         })
         .collect()
@@ -815,8 +979,10 @@ fn aggregate_records(
     for (key, bucket) in buckets {
         let mut fields = bucket.group_fields;
         for aggregation in &query.aggregations {
-            let value = evaluate_aggregation(query, aggregation, &bucket.records)?;
-            fields.insert(aggregation.alias.clone(), value);
+            // No value, not zero, when the group has no data for the field.
+            if let Some(value) = evaluate_aggregation(query, aggregation, &bucket.records)? {
+                fields.insert(aggregation.alias.clone(), value);
+            }
         }
 
         let source_record_ids = bucket
@@ -840,6 +1006,7 @@ fn aggregate_records(
             fields,
             classification: ResultClassification::ComputedValue,
             provenance,
+            traversal: None,
         });
     }
 
@@ -882,22 +1049,22 @@ fn evaluate_aggregation(
     query: &QueryDefinition,
     aggregation: &AggregationSpec,
     records: &[&QueryRecord],
-) -> QueryEngineResult<PropertyValue> {
+) -> QueryEngineResult<Option<PropertyValue>> {
     match aggregation.function {
-        AggregationFunction::Count => Ok(PropertyValue::Number(records.len() as f64)),
-        AggregationFunction::Sum => Ok(PropertyValue::Number(
+        AggregationFunction::Count => Ok(Some(PropertyValue::Number(records.len() as f64))),
+        AggregationFunction::Sum => Ok(Some(PropertyValue::Number(
             numeric_values(query, aggregation, records)?
                 .into_iter()
                 .sum(),
-        )),
+        ))),
         AggregationFunction::Average => {
             let values = numeric_values(query, aggregation, records)?;
             if values.is_empty() {
-                return Ok(PropertyValue::Number(0.0));
+                return Ok(None);
             }
-            Ok(PropertyValue::Number(
+            Ok(Some(PropertyValue::Number(
                 values.iter().sum::<f64>() / values.len() as f64,
-            ))
+            )))
         }
         AggregationFunction::Min => {
             let Some(value) = records
@@ -913,9 +1080,9 @@ fn evaluate_aggregation(
                 })
                 .cloned()
             else {
-                return Ok(PropertyValue::Number(0.0));
+                return Ok(None);
             };
-            Ok(value)
+            Ok(Some(value))
         }
         AggregationFunction::Max => {
             let Some(value) = records
@@ -931,9 +1098,9 @@ fn evaluate_aggregation(
                 })
                 .cloned()
             else {
-                return Ok(PropertyValue::Number(0.0));
+                return Ok(None);
             };
-            Ok(value)
+            Ok(Some(value))
         }
         AggregationFunction::DistinctCount => {
             let distinct = records
@@ -946,7 +1113,7 @@ fn evaluate_aggregation(
                 })
                 .map(property_value_token)
                 .collect::<BTreeSet<_>>();
-            Ok(PropertyValue::Number(distinct.len() as f64))
+            Ok(Some(PropertyValue::Number(distinct.len() as f64)))
         }
     }
 }
@@ -1090,6 +1257,7 @@ pub(crate) fn canonical_query_result_bytes(result: &QueryResult) -> Vec<u8> {
         encode_classification(&mut encoder, item.classification);
         encode_fields(&mut encoder, &item.fields);
         encode_provenance(&mut encoder, &item.provenance);
+        encode_traversal(&mut encoder, item.traversal.as_ref());
     }
     encoder.finish()
 }
@@ -1171,6 +1339,29 @@ fn encode_provenance(encoder: &mut CanonicalEncoder, provenance: &ResultProvenan
     encode_optional_string(encoder, provenance.permission_scope.as_deref());
     encode_optional_string(encoder, provenance.integrity.as_deref());
     encode_optional_string(encoder, provenance.access_restriction.as_deref());
+}
+
+#[cfg(test)]
+fn encode_traversal(encoder: &mut CanonicalEncoder, traversal: Option<&TraversalPosition>) {
+    let Some(position) = traversal else {
+        encoder.label("none");
+        return;
+    };
+    encoder.label("some");
+    encoder.token(&position.depth.to_string());
+    match &position.reached_by {
+        Some(hop) => {
+            encoder.label("some");
+            encoder.token(&hop.from_record_id);
+            encoder.token(&hop.relation_type);
+            encoder.token(match hop.direction {
+                TraversalDirection::Outbound => "outbound",
+                TraversalDirection::Inbound => "inbound",
+                TraversalDirection::Both => "both",
+            });
+        }
+        None => encoder.label("none"),
+    }
 }
 
 #[cfg(test)]

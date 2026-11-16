@@ -4,7 +4,7 @@ use open_eqms_query_engine::{
     CancellationState, ConsistencyBoundary, ConsistencyBoundaryUnavailable,
     ConsistencyBoundaryUnavailableReason, ConsistencySlot, ExecutableQuerySourceProvider,
     QueryEngineError, QueryEngineResult, QueryRecord, QuerySchema, QuerySourceProvider,
-    QuerySourceRef, SourceCapabilities, StableOrderingKey,
+    QuerySourceRef, RecordRelation, SourceCapabilities, StableOrderingKey,
 };
 use open_eqms_runtime_contracts::{PropertyValue, PropertyValueKind};
 use open_eqms_transaction_engine::types::{AppendIndex, PriorReference, TransactionRecord};
@@ -13,6 +13,9 @@ use crate::scenario::DemoTransactionEngine;
 
 /// Record type reported for every Transaction record from this source.
 pub const TRANSACTION_RECORD_TYPE: &str = "transaction";
+
+/// Relation type linking a Transaction to the Transaction it follows.
+pub const PRIOR_RELATION: &str = "prior";
 
 const TRANSACTION_PAGE_SIZE: usize = 100;
 
@@ -48,6 +51,7 @@ impl QuerySourceProvider for TransactionEngineQuerySource {
             predicates: true,
             projection: true,
             sorting: true,
+            traversal: true,
             ..SourceCapabilities::none()
         }
     }
@@ -55,6 +59,7 @@ impl QuerySourceProvider for TransactionEngineQuerySource {
     fn describe_schema(&self) -> QueryEngineResult<QuerySchema> {
         Ok(QuerySchema {
             fields: BTreeMap::from([
+                ("transaction_id".to_owned(), PropertyValueKind::Text),
                 ("object_id".to_owned(), PropertyValueKind::Reference),
                 ("operation".to_owned(), PropertyValueKind::EnumValue),
                 ("level".to_owned(), PropertyValueKind::EnumValue),
@@ -120,6 +125,10 @@ fn transaction_to_query_record(
     transaction: &TransactionRecord,
 ) -> QueryRecord {
     let mut fields = BTreeMap::from([
+        (
+            "transaction_id".to_owned(),
+            text_value(&transaction.id.to_string()),
+        ),
         (
             "object_id".to_owned(),
             PropertyValue::Reference(transaction.object_id.clone()),
@@ -196,6 +205,10 @@ fn transaction_to_query_record(
         fields,
     )
     .with_source_version(transaction.resulting_version);
+    // A prior Transaction is an edge, so the chain can be traversed in either direction.
+    if let Some(PriorReference::Transaction(prior)) = &transaction.prior_reference {
+        record = record.with_relations([RecordRelation::new(PRIOR_RELATION, prior.to_string())]);
+    }
     if let Some(hash) = &transaction.transaction_hash {
         record = record.with_integrity(hash.as_str());
     }

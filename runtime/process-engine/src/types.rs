@@ -16,6 +16,7 @@ use open_eqms_transaction_engine::types::{
 const PROCESS_PROPERTY_PREFIX: &str = "process.";
 const CURRENT_NODE_PROPERTY_SUFFIX: &str = ".current_node";
 const LAST_TRANSACTION_PROPERTY_SUFFIX: &str = ".last_transaction_id";
+const SCHEMA_VERSION_PROPERTY_SUFFIX: &str = ".schema_version";
 
 macro_rules! opaque_string_type {
     ($(#[$meta:meta])* pub struct $name:ident;) => {
@@ -189,6 +190,14 @@ pub fn last_transaction_property_key(definition_id: &ProcessDefinitionId) -> Str
     )
 }
 
+/// Returns the reserved property key that pins an Object to one Process Definition version.
+pub fn schema_version_property_key(definition_id: &ProcessDefinitionId) -> String {
+    format!(
+        "{PROCESS_PROPERTY_PREFIX}{}{SCHEMA_VERSION_PROPERTY_SUFFIX}",
+        definition_id.as_str()
+    )
+}
+
 /// Returns the Event Type reference used for Process transition facts.
 pub fn process_transition_event_type_ref() -> EventTypeRef {
     EventTypeRef::new("process.transitioned", 1)
@@ -230,6 +239,13 @@ pub(crate) fn process_node_value(node_id: &ProcessNodeId) -> PropertyValue {
 pub(crate) fn absent_node_value() -> PropertyValue {
     PropertyValue::Text {
         value: "not-started".to_owned(),
+        language: None,
+    }
+}
+
+pub(crate) fn schema_version_value(version: Version) -> PropertyValue {
+    PropertyValue::Text {
+        value: version.value().to_string(),
         language: None,
     }
 }

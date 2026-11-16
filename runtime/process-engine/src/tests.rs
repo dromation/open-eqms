@@ -880,6 +880,90 @@ fn legal_transition_chains_to_prior_process_transaction() {
 }
 
 #[test]
+fn entry_transition_pins_the_definition_version_on_the_object() {
+    let (engine, _, _) = prepared_engine(true, true);
+    let object_id = create_asset(&engine, BTreeMap::new());
+
+    engine
+        .record_transition(transition_request(&object_id, "draft", "uow-001"))
+        .unwrap();
+
+    let object = engine.read_object(&object_id).unwrap();
+    assert_eq!(
+        object
+            .properties
+            .get(&schema_version_property_key(&definition_id())),
+        Some(&PropertyValue::Text {
+            value: "1".to_owned(),
+            language: None,
+        })
+    );
+}
+
+#[test]
+fn mid_process_object_rejects_a_different_registered_definition_version() {
+    let (engine, object_transaction_store, event_store) = prepared_engine(true, true);
+    let mut version_two = definition();
+    version_two.schema_version = Version::new(2);
+    engine.register_process_definition(version_two).unwrap();
+    let object_id = create_asset(&engine, BTreeMap::new());
+    engine
+        .record_transition(transition_request(&object_id, "draft", "uow-001"))
+        .unwrap();
+    let version_before = engine.read_object(&object_id).unwrap().version;
+    let transactions_before = object_transaction_store.transaction_count();
+    let events_before = event_store.event_count();
+
+    let mut request = transition_request(&object_id, "approved", "uow-002");
+    request.schema_version = Version::new(2);
+    let result = engine.record_transition(request);
+
+    assert!(matches!(
+        result,
+        Err(ProcessEngineError::SchemaVersionMismatch { pinned, requested, .. })
+            if pinned == Version::new(1) && requested == Version::new(2)
+    ));
+    assert_eq!(
+        version_before,
+        engine.read_object(&object_id).unwrap().version
+    );
+    assert_eq!(
+        transactions_before,
+        object_transaction_store.transaction_count()
+    );
+    assert_eq!(events_before, event_store.event_count());
+
+    engine
+        .record_transition(transition_request(&object_id, "approved", "uow-003"))
+        .unwrap();
+}
+
+#[test]
+fn object_type_without_the_schema_version_property_is_rejected_before_mutation() {
+    let (engine, object_transaction_store, event_store) = test_engine();
+    engine.register_process_definition(definition()).unwrap();
+    let mut object_type = object_type(true, true, true);
+    object_type
+        .properties
+        .remove(&schema_version_property_key(&definition_id()));
+    engine.register_object_type(object_type).unwrap();
+    engine
+        .register_event_type(process_transition_event_type_definition())
+        .unwrap();
+    let object_id = create_asset(&engine, BTreeMap::new());
+
+    let result = engine.record_transition(transition_request(&object_id, "draft", "uow-001"));
+
+    assert!(matches!(
+        result,
+        Err(ProcessEngineError::ObjectTypeMissingProcessPropertyDeclaration { property_key, .. })
+            if property_key == schema_version_property_key(&definition_id())
+    ));
+    assert_eq!(0, object_transaction_store.transaction_count());
+    assert_eq!(0, event_store.event_count());
+}
+
+#[test]
 fn illegal_transition_is_rejected_before_mutation_or_audit_append() {
     let (engine, object_transaction_store, event_store) = prepared_engine(true, true);
     let object_id = create_asset(&engine, BTreeMap::new());
@@ -1210,16 +1294,20 @@ fn object_type(
         );
     }
     if include_last_transaction_key {
-        let last_key = last_transaction_property_key(&definition_id);
-        properties.insert(
-            last_key.clone(),
-            PropertyDefinition::new(
-                last_key,
-                PropertyValueKind::Text,
-                false,
-                StructuralConstraints::default(),
-            ),
-        );
+        for key in [
+            last_transaction_property_key(&definition_id),
+            schema_version_property_key(&definition_id),
+        ] {
+            properties.insert(
+                key.clone(),
+                PropertyDefinition::new(
+                    key,
+                    PropertyValueKind::Text,
+                    false,
+                    StructuralConstraints::default(),
+                ),
+            );
+        }
     }
 
     let other_definition_id = ProcessDefinitionId::new("other-process");

@@ -17,6 +17,7 @@ use crate::outcome::{ConsistencyStatus, StepId};
 use crate::query_adapter::ObjectRuntimeQuerySource;
 use crate::scenario::{DemoApp, RecordCalibrationInput, RegisterAssetInput};
 use crate::storage::{DemoEventStore, DemoObjectAndTransactionStore};
+use crate::{cli, journal, session};
 use open_eqms_event_engine::errors::{
     EventEngineError, EventEngineResult, MetadataError as EventMetadataError,
 };
@@ -339,7 +340,7 @@ fn asset_and_event_metadata_registration_succeeds() {
         .get_object_type(&asset_object_type_ref())
         .unwrap();
     assert_eq!(object_type.type_ref.name, ASSET_OBJECT_TYPE_NAME);
-    assert_eq!(object_type.properties.len(), 15);
+    assert_eq!(object_type.properties.len(), 16);
 
     let event_types = [
         event_engine
@@ -1164,11 +1165,1037 @@ fn process_transitions_appear_in_the_query_engine_timeline() {
     assert!(timeline.contains("level=level-2 operation=process.asset.review.transition."));
 }
 
+fn command(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| (*arg).to_owned()).collect()
+}
+
+fn run_and_journal(
+    app: &mut DemoApp,
+    journal: &mut Vec<Vec<String>>,
+    args: &[&str],
+) -> cli::CommandOutput {
+    let args = command(args);
+    let output = cli::run_command(app, &args);
+    if cli::is_mutating(&args[0]) && output.exit_code != cli::USAGE_EXIT_CODE {
+        journal.push(args);
+    }
+    output
+}
+
+fn temp_journal_path(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "open-eqms-demo-test-{}-{name}.journal",
+        std::process::id()
+    ))
+}
+
+#[test]
+fn journal_encoding_round_trips_awkward_arguments() {
+    let args = command(&[
+        "record-calibration",
+        "--note=two\nlines\tand a tab",
+        "back\\slash",
+        "carriage\rreturn",
+        "",
+        "plain with spaces",
+    ]);
+
+    let line = journal::encode_command(&args);
+
+    assert!(!line.contains('\n') && !line.contains('\r'));
+    assert_eq!(journal::decode_command(&line).unwrap(), args);
+}
+
+#[test]
+fn journal_rejects_unknown_escapes_and_truncated_escapes() {
+    assert!(journal::decode_command("show-asset\\x").is_err());
+    assert!(journal::decode_command("show-asset\\").is_err());
+}
+
+#[test]
+fn journal_file_appends_in_order_and_a_missing_file_is_empty() {
+    let path = temp_journal_path("append");
+    let _ = std::fs::remove_file(&path);
+    let journal = journal::Journal::at(path.clone());
+    assert!(journal.load().unwrap().is_empty());
+
+    journal.append(&command(&["register-asset"])).unwrap();
+    journal
+        .append(&command(&["transition-asset", "asset-0001", "draft"]))
+        .unwrap();
+
+    assert_eq!(
+        journal.load().unwrap(),
+        vec![
+            command(&["register-asset"]),
+            command(&["transition-asset", "asset-0001", "draft"]),
+        ]
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn corrupt_journal_line_is_reported_with_its_position() {
+    let path = temp_journal_path("corrupt");
+    std::fs::write(&path, "register-asset\nshow-asset\\x\n").unwrap();
+
+    let error = journal::Journal::at(path.clone()).load().unwrap_err();
+
+    assert!(error.contains("line 2"), "{error}");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn only_state_changing_commands_are_mutating() {
+    for name in ["register-asset", "record-calibration", "transition-asset"] {
+        assert!(cli::is_mutating(name));
+    }
+    for name in [
+        "show-asset",
+        "show-timeline",
+        "query-assets",
+        "query-events",
+        "query-transactions",
+        "run-demo",
+        "help",
+    ] {
+        assert!(!cli::is_mutating(name));
+    }
+}
+
+#[test]
+fn usage_errors_use_the_usage_exit_code_and_change_nothing() {
+    let mut app = DemoApp::new();
+
+    for args in [
+        &["register-asset", "--bogus=1"][..],
+        &["show-asset"][..],
+        &["transition-asset", "asset-0001"][..],
+        &["no-such-command"][..],
+    ] {
+        let output = cli::run_command(&mut app, &command(args));
+        assert_eq!(output.exit_code, cli::USAGE_EXIT_CODE, "{args:?}");
+        assert!(output.stdout.is_empty() || args[0] == "no-such-command");
+        assert!(!output.stderr.is_empty());
+    }
+    assert_eq!(app.object_count(), 0);
+    assert_eq!(app.event_count(), 0);
+    assert_eq!(app.transaction_count(), 0);
+}
+
+#[test]
+fn reading_an_unknown_asset_fails_without_the_usage_exit_code() {
+    let mut app = DemoApp::new();
+
+    let output = cli::run_command(&mut app, &command(&["show-asset", "asset-9999"]));
+
+    assert_eq!(output.exit_code, 1);
+    assert!(output.stderr.contains("asset-9999"));
+}
+
+#[test]
+fn replaying_the_journal_reproduces_state_across_separate_runs() {
+    let mut original = DemoApp::new();
+    let mut journal = Vec::new();
+    for args in [
+        &["register-asset"][..],
+        &["record-calibration"][..],
+        &["transition-asset", "asset-0001", "draft"][..],
+        &["transition-asset", "asset-0001", "approved"][..],
+        &["transition-asset", "asset-0001", "under_review"][..],
+        &[
+            "register-asset",
+            "--identity-label=Gauge B",
+            "--serial-number=SN-2",
+        ][..],
+        &[
+            "record-calibration",
+            "--asset-id=asset-0002",
+            "--note=two\nlines\tand a tab",
+        ][..],
+    ] {
+        run_and_journal(&mut original, &mut journal, args);
+    }
+    assert_eq!(journal.len(), 7);
+
+    let stored = journal
+        .iter()
+        .map(|args| journal::decode_command(&journal::encode_command(args)).unwrap())
+        .collect::<Vec<_>>();
+    let mut restored = DemoApp::new();
+    for args in &stored {
+        cli::run_command(&mut restored, args);
+    }
+
+    for read in [
+        &["show-asset", "asset-0001"][..],
+        &["show-asset", "asset-0002"][..],
+        &["show-timeline", "asset-0001"][..],
+        &["show-timeline", "asset-0002"][..],
+        &["query-assets"][..],
+        &["query-events", "asset-0002"][..],
+        &["query-transactions", "asset-0001"][..],
+    ] {
+        let before = cli::run_command(&mut original, &command(read));
+        let after = cli::run_command(&mut restored, &command(read));
+        assert_eq!(before.exit_code, 0, "{read:?}");
+        assert_eq!(before.stdout, after.stdout, "{read:?}");
+    }
+    assert_eq!(restored.object_count(), original.object_count());
+    assert_eq!(restored.event_count(), original.event_count());
+    assert_eq!(restored.transaction_count(), original.transaction_count());
+}
+
+#[test]
+fn command_lines_split_on_whitespace_and_honour_double_quotes() {
+    assert_eq!(
+        cli::split_command_line(r#"register-asset --identity-label="Gauge B 2" --model=X"#)
+            .unwrap(),
+        command(&["register-asset", "--identity-label=Gauge B 2", "--model=X"])
+    );
+    assert_eq!(
+        cli::split_command_line("  show-asset   asset-0001  ").unwrap(),
+        command(&["show-asset", "asset-0001"])
+    );
+    assert_eq!(
+        cli::split_command_line(r#"record-calibration --note="" "#).unwrap(),
+        command(&["record-calibration", "--note="])
+    );
+    assert_eq!(
+        cli::split_command_line(r#"a """#).unwrap(),
+        command(&["a", ""])
+    );
+    assert!(cli::split_command_line("   ").unwrap().is_empty());
+    assert!(cli::split_command_line(r#"show-asset "asset-0001"#).is_err());
+}
+
+fn run_shell_session(journal_name: &str, input: &str) -> (i32, String, String, DemoApp) {
+    let path = temp_journal_path(journal_name);
+    let _ = std::fs::remove_file(&path);
+    let journal = journal::Journal::at(path.clone());
+    let mut app = DemoApp::new();
+    let mut out = Vec::new();
+    let mut err = Vec::new();
+
+    let code = session::run_shell(
+        &mut app,
+        &journal,
+        std::io::Cursor::new(input.to_owned()),
+        &mut out,
+        &mut err,
+        false,
+    );
+
+    let _ = std::fs::remove_file(&path);
+    (
+        code,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+        app,
+    )
+}
+
+#[test]
+fn shell_keeps_state_between_commands_and_stops_at_exit() {
+    let (code, out, err, app) = run_shell_session(
+        "shell-state",
+        r#"register-asset --identity-label="Gauge B 2"
+transition-asset asset-0001 draft
+show-asset asset-0001
+exit
+register-asset
+"#,
+    );
+
+    assert_eq!(code, 0);
+    assert!(err.is_empty(), "{err}");
+    assert!(out.contains("created_object_id: asset-0001"));
+    assert!(out.contains("identity_label: Gauge B 2 [en]"));
+    assert!(out.contains("process.asset.review.current_node: draft"));
+    assert_eq!(app.object_count(), 1, "nothing after exit may run");
+}
+
+#[test]
+fn shell_reports_errors_and_keeps_going() {
+    let (code, out, err, _) = run_shell_session(
+        "shell-errors",
+        r#"bogus
+show-asset
+register-asset --bogus=1
+run-demo
+shell
+show-asset "unterminated
+register-asset
+query-assets
+"#,
+    );
+
+    assert_eq!(code, 0);
+    assert!(err.contains("unknown command: bogus"));
+    assert!(err.contains("show-asset requires <asset-id>"));
+    assert!(err.contains("unknown register-asset field: bogus"));
+    assert!(err.contains("run-demo starts from an empty state"));
+    assert!(err.contains("already in the shell"));
+    assert!(err.contains("unterminated double quote"));
+    assert!(out.contains("created_object_id: asset-0001"));
+    assert!(out.contains("items (1):"));
+}
+
+#[test]
+fn shell_records_only_state_changing_commands_in_the_journal() {
+    let path = temp_journal_path("shell-journal");
+    let _ = std::fs::remove_file(&path);
+    let journal = journal::Journal::at(path.clone());
+    let mut app = DemoApp::new();
+
+    session::run_shell(
+        &mut app,
+        &journal,
+        std::io::Cursor::new(
+            "register-asset\nshow-asset asset-0001\nregister-asset --bogus=1\nquery-assets\n"
+                .to_owned(),
+        ),
+        Vec::new(),
+        Vec::new(),
+        false,
+    );
+
+    assert_eq!(journal.load().unwrap(), vec![command(&["register-asset"])]);
+    let mut restored = DemoApp::new();
+    session::replay_journal(&mut restored, &journal).unwrap();
+    assert_eq!(restored.object_count(), 1);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn shell_stops_with_the_journal_failure_code_when_the_journal_cannot_be_written() {
+    let directory = std::env::temp_dir().join(format!(
+        "open-eqms-demo-test-{}-missing-dir",
+        std::process::id()
+    ));
+    let journal = journal::Journal::at(directory.join("state.journal"));
+    let mut app = DemoApp::new();
+    let mut err = Vec::new();
+
+    let code = session::run_shell(
+        &mut app,
+        &journal,
+        std::io::Cursor::new("register-asset\nquery-assets\n".to_owned()),
+        Vec::new(),
+        &mut err,
+        false,
+    );
+
+    assert_eq!(code, session::JOURNAL_FAILURE_EXIT_CODE);
+    assert!(String::from_utf8(err).unwrap().contains("journal"));
+    assert_eq!(
+        app.object_count(),
+        1,
+        "the command ran before the journal failed"
+    );
+}
+
+#[test]
+fn object_runtime_query_source_traverses_object_relations_through_the_query_engine() {
+    use open_eqms_object_runtime::types::{
+        PropertyDefinition, RelationCardinality, RelationDefinition, StructuralConstraints,
+    };
+    use open_eqms_object_runtime::RelationUpdateRequest;
+    use open_eqms_query_engine::{TraversalDirection, TraversalSpec};
+    use open_eqms_runtime_contracts::PropertyValueKind;
+
+    let node_type = ObjectTypeRef::new("test.node", 1);
+    let object_runtime = ObjectRuntime::new(
+        DemoObjectAndTransactionStore::default(),
+        DeterministicObjectIds::new("node"),
+    );
+    object_runtime
+        .register_object_type(ObjectTypeDefinition::new(
+            node_type.clone(),
+            BTreeMap::from([(
+                "name".to_owned(),
+                PropertyDefinition::new(
+                    "name",
+                    PropertyValueKind::Text,
+                    true,
+                    StructuralConstraints::default(),
+                ),
+            )]),
+            BTreeMap::from([(
+                "depends-on".to_owned(),
+                RelationDefinition::new("depends-on", RelationCardinality::new(0, None)),
+            )]),
+            None,
+        ))
+        .unwrap();
+    let mut created = Vec::new();
+    for name in ["first", "second", "third"] {
+        let mut request = test_asset_create_request();
+        request.object_type = node_type.clone();
+        request.properties = BTreeMap::from([text_property("name", name)]);
+        created.push(object_runtime.create_object(request).unwrap());
+    }
+    // node-0001 depends-on node-0002, node-0002 depends-on node-0003
+    for (from, to) in [(0, 1), (1, 2)] {
+        let source = object_runtime
+            .read_object(&created[from].object_id)
+            .unwrap();
+        object_runtime
+            .add_relation(RelationUpdateRequest {
+                object_id: source.id.clone(),
+                base_version: source.version,
+                relation: open_eqms_object_runtime::types::Relation::new(
+                    "depends-on",
+                    created[to].object_id.clone(),
+                ),
+            })
+            .unwrap();
+    }
+
+    let source = QuerySourceRef::new("object-runtime.node");
+    let provider = ObjectRuntimeQuerySource::new(source.clone(), node_type.clone(), object_runtime);
+    let authorization_provider = demo_query_security_engine(
+        source.as_str(),
+        "test.node",
+        created
+            .iter()
+            .map(|object| object.object_id.as_str().to_owned()),
+    )
+    .unwrap();
+    let query = QueryDefinition::new(
+        source,
+        TemporalScope::Current,
+        Some(TraversalSpec::new(
+            TraversalDirection::Outbound,
+            2,
+            BTreeSet::from(["depends-on".to_owned()]),
+        )),
+        PartialResultPolicy::AllowIncomplete,
+        PresentationType::LinkedObjectView,
+    )
+    .with_predicate(Predicate::Equals {
+        field: "name".to_owned(),
+        value: PropertyValue::Text {
+            value: "first".to_owned(),
+            language: Some("en".to_owned()),
+        },
+    });
+
+    let result = QueryEngine::new()
+        .execute_one_shot(
+            &provider,
+            &authorization_provider,
+            QueryExecutionRequest {
+                query,
+                caller_context: QueryCallerPermissionContext::new("demo-operator"),
+                result_id: QueryResultId::new("test-traversal"),
+                pagination: Pagination::unpaginated(),
+            },
+        )
+        .unwrap();
+
+    let reached = result
+        .items
+        .iter()
+        .map(|item| {
+            (
+                item.provenance
+                    .source_record_ids
+                    .iter()
+                    .next()
+                    .unwrap()
+                    .clone(),
+                item.traversal.as_ref().unwrap().depth,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        reached,
+        vec![
+            ("node-0001".to_owned(), 0),
+            ("node-0002".to_owned(), 1),
+            ("node-0003".to_owned(), 2),
+        ]
+    );
+}
+
+const QUALITY_SCENARIO: &str = r#"define-level System 1
+define-level Process 2
+define-level Step 3
+add-subject "Cooling line" System
+add-subject "Cooling process" Process --parent=q-0004
+add-subject "Quench step" Step --parent=q-0005
+define-characteristic "Cycle time" --kind=process --value-space=quantitative --unit=s --domain=functional
+define-characteristic "Water temperature" --kind=process --value-space=quantitative --unit=C --domain=thermal --significance=special
+define-characteristic "Part hardness" --kind=product --value-space=quantitative --unit=HRC --significance=critical
+define-characteristic "Operator competence" --kind=human --value-space=ordinal
+assign-characteristic q-0007 q-0005 --requirement="<= 30 s"
+assign-characteristic q-0008 q-0006 --role=controlled --requirement="20-30 C"
+assign-characteristic q-0009 q-0004 --requirement=">= 55 HRC"
+assign-characteristic q-0010 q-0006 --role=observed
+"#;
+// Assignments: q-0011 cycle time, q-0012 water temperature, q-0013 hardness, q-0014 competence.
+
+fn run_line(app: &mut DemoApp, line: &str) -> cli::CommandOutput {
+    cli::run_command(app, &cli::split_command_line(line).unwrap())
+}
+
+fn run_ok(app: &mut DemoApp, line: &str) -> String {
+    let output = run_line(app, line);
+    assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+    output.stdout
+}
+
+fn run_rejected(app: &mut DemoApp, line: &str) -> String {
+    let output = run_line(app, line);
+    assert_eq!(
+        output.exit_code, 1,
+        "{line} should be rejected: {}",
+        output.stdout
+    );
+    output.stderr
+}
+
+fn quality_app() -> DemoApp {
+    let mut app = DemoApp::new();
+    for line in QUALITY_SCENARIO.lines() {
+        run_ok(&mut app, line);
+    }
+    app
+}
+
+#[test]
+fn characteristics_outline_follows_the_configurable_structure_levels() {
+    let mut app = quality_app();
+
+    let outline = run_ok(&mut app, "show-characteristics");
+
+    let line = outline.find("q-0004 Cooling line (level: System)").unwrap();
+    let process = outline
+        .find("q-0005 Cooling process (level: Process)")
+        .unwrap();
+    let step = outline.find("q-0006 Quench step (level: Step)").unwrap();
+    assert!(line < process && process < step);
+    assert_eq!(
+        outline.matches("q-0005 Cooling process").count(),
+        1,
+        "no repeated subtrees"
+    );
+    assert!(outline.contains("q-0012 Water temperature [process, thermal, special] controlled"));
+    assert!(outline.contains("requirement: 20-30 C"));
+    assert!(outline.contains("definition v1"));
+
+    let subtree = run_ok(&mut app, "show-characteristics q-0005");
+    assert!(!subtree.contains("Cooling line"));
+    assert!(subtree.contains("Quench step"));
+}
+
+#[test]
+fn an_organization_can_define_its_own_levels() {
+    let mut app = DemoApp::new();
+    run_ok(&mut app, r#"define-level "Sub-step" 7"#);
+    run_ok(&mut app, r#"add-subject "Torque check" "Sub-step""#);
+
+    let outline = run_ok(&mut app, "show-characteristics");
+
+    assert!(outline.contains("Torque check (level: Sub-step)"));
+    assert!(run_rejected(&mut app, r#"define-level "Sub-step" 8"#).contains("already exists"));
+    assert!(
+        run_rejected(&mut app, "add-subject Orphan Nowhere").contains("unknown structure level")
+    );
+    assert!(run_rejected(&mut app, "define-level Bad notanumber").contains("rank must be a number"));
+}
+
+#[test]
+fn a_value_needs_a_basis_and_its_reference() {
+    let mut app = quality_app();
+
+    assert!(run_rejected(&mut app, "record-value q-0012 24").contains("--basis is required"));
+    assert!(
+        run_rejected(&mut app, "record-value q-0012 24 --basis=measured")
+            .contains("needs --reference=<method>")
+    );
+    assert!(run_rejected(
+        &mut app,
+        "record-value q-0012 24 --basis=guessed --reference=x"
+    )
+    .contains("not allowed"));
+    assert!(run_rejected(
+        &mut app,
+        "record-value q-0012 24 --basis=measured --reference=gauge --assessor=me"
+    )
+    .contains("belong to assessed values only"));
+    assert!(run_rejected(
+        &mut app,
+        "record-value q-0012 hot --basis=measured --reference=gauge"
+    )
+    .contains("is quantitative"));
+    assert!(run_rejected(
+        &mut app,
+        "record-value q-0012 24 --basis=inherited --reference=q-9999"
+    )
+    .contains("is not a quality.assignment"));
+    assert!(run_rejected(
+        &mut app,
+        "record-value q-0004 24 --basis=measured --reference=g"
+    )
+    .contains("is not a quality.assignment"));
+
+    run_ok(
+        &mut app,
+        "record-value q-0012 24 --basis=measured --reference=thermocouple",
+    );
+    let outline = run_ok(&mut app, "show-characteristics");
+    assert!(outline.contains("value: 24 C (measured: thermocouple)"));
+}
+
+#[test]
+fn a_subjective_value_names_its_scale_assessor_and_rationale_and_stays_flagged() {
+    let mut app = quality_app();
+
+    let error = run_rejected(
+        &mut app,
+        r#"record-value q-0014 3 --basis=assessed --reference="1-5 scale""#,
+    );
+    assert!(error.contains("--assessor is missing") || error.contains("--rationale is missing"));
+
+    run_ok(
+        &mut app,
+        r#"record-value q-0014 3 --basis=assessed --reference="1-5 scale" --assessor="QA lead" --rationale="observed 3 shifts""#,
+    );
+    let outline = run_ok(&mut app, "show-characteristics");
+
+    assert!(outline
+        .contains("[SUBJECTIVE: scale 1-5 scale, assessor QA lead, rationale: observed 3 shifts]"));
+    assert!(
+        !outline.contains("(assessed:"),
+        "never shown like a measured value"
+    );
+}
+
+#[test]
+fn assignments_and_dependencies_reject_duplicates_and_unknown_ends() {
+    let mut app = quality_app();
+
+    assert!(
+        run_rejected(&mut app, "assign-characteristic q-0007 q-0005").contains("already assigned")
+    );
+    assert!(
+        run_rejected(&mut app, "assign-characteristic q-0007 q-9999")
+            .contains("is not a quality.subject")
+    );
+    assert!(
+        run_rejected(&mut app, "assign-characteristic q-9999 q-0005")
+            .contains("is not a quality.characteristic")
+    );
+    run_ok(
+        &mut app,
+        "assign-characteristic q-0007 q-0006 --role=observed",
+    );
+
+    run_ok(&mut app, "add-dependency q-0012 q-0013 influences");
+    assert!(
+        run_rejected(&mut app, "add-dependency q-0012 q-0013 influences")
+            .contains("already influences")
+    );
+    assert!(
+        run_rejected(&mut app, "add-dependency q-0012 q-0012 influences")
+            .contains("cannot depend on itself")
+    );
+    assert!(
+        run_rejected(&mut app, "add-dependency q-0012 q-9999 influences")
+            .contains("is not a quality.assignment")
+    );
+    assert!(
+        run_rejected(&mut app, "add-dependency q-0012 q-0013 causes").contains("is not allowed")
+    );
+    assert!(run_rejected(
+        &mut app,
+        "add-dependency q-0011 q-0013 influences --evidence=proven"
+    )
+    .contains("not allowed"));
+}
+
+#[test]
+fn dependencies_state_their_evidence_and_never_default_to_causation() {
+    let mut app = quality_app();
+    run_ok(&mut app, "add-dependency q-0012 q-0013 influences");
+    run_ok(
+        &mut app,
+        "add-dependency q-0011 q-0013 influences --evidence=statistically_observed --direction=positive",
+    );
+
+    let outline = run_ok(&mut app, "show-characteristics");
+
+    assert!(outline.contains("--influences/hypothesized/unspecified-->"));
+    assert!(outline.contains("--influences/statistically_observed/positive-->"));
+    assert!(!outline.contains("experimentally_validated"));
+}
+
+#[test]
+fn impact_follows_dependencies_across_levels_in_both_directions_within_the_depth() {
+    let mut app = quality_app();
+    // competence -> water temperature -> hardness, and cycle time -> hardness
+    run_ok(&mut app, "add-dependency q-0014 q-0012 influences");
+    run_ok(&mut app, "add-dependency q-0012 q-0013 influences");
+    run_ok(&mut app, "add-dependency q-0011 q-0013 influences");
+
+    let upstream = run_ok(&mut app, "show-impact q-0013 upstream");
+    assert!(upstream.contains("depth 1  q-0012"));
+    assert!(upstream.contains("depth 1  q-0011"));
+    assert!(upstream.contains("depth 2  q-0014"));
+    assert!(upstream.contains("(q-0014 --influences--> q-0012)"));
+
+    let shallow = run_ok(&mut app, "show-impact q-0013 upstream 1");
+    assert!(!shallow.contains("q-0014"));
+
+    let downstream = run_ok(&mut app, "show-impact q-0014 downstream");
+    assert!(downstream.contains("depth 1  q-0012"));
+    assert!(downstream.contains("depth 2  q-0013"));
+    assert!(
+        !downstream.contains("q-0011"),
+        "a sibling cause is not downstream"
+    );
+
+    assert!(run_line(&mut app, "show-impact q-0013 sideways").exit_code == 1);
+    assert!(run_line(&mut app, "show-impact q-0013 upstream 0").exit_code == 1);
+    assert!(run_rejected(&mut app, "show-impact q-0004 upstream")
+        .contains("is not a quality.assignment"));
+}
+
+#[test]
+fn findings_report_gaps_subjective_critical_evidence_and_cycles() {
+    let mut app = quality_app();
+    run_ok(
+        &mut app,
+        "define-characteristic Orphan --kind=system --value-space=boolean",
+    );
+    run_ok(
+        &mut app,
+        r#"record-value q-0013 58 --basis=assessed --reference="visual scale" --assessor=Ana --rationale=eyeballed"#,
+    );
+    run_ok(&mut app, "add-dependency q-0012 q-0013 influences");
+    run_ok(&mut app, "add-dependency q-0013 q-0012 influences");
+
+    let outline = run_ok(&mut app, "show-characteristics");
+
+    assert!(outline.contains("q-0012 [Water temperature @ Quench step] has no value recorded"));
+    assert!(outline.contains("Part hardness @ Cooling line] is critical but its only evidence is a subjective assessment"));
+    assert!(outline.contains("is not assigned to any subject"));
+    assert!(outline.contains("is part of a cycle"));
+    assert!(outline.contains("has no value recorded"));
+}
+
+#[test]
+fn an_assignment_pins_the_definition_version() {
+    let mut app = quality_app();
+
+    let outline = run_ok(&mut app, "show-characteristics");
+
+    assert_eq!(outline.matches("definition v1").count(), 4);
+}
+
+#[test]
+fn characteristic_changes_leave_an_event_and_a_level2_transaction() {
+    let mut app = quality_app();
+    run_ok(
+        &mut app,
+        "record-value q-0012 24 --basis=measured --reference=thermocouple",
+    );
+
+    let events = run_ok(&mut app, "query-events q-0012");
+    assert!(events.contains("operation: quality.assignment.created"));
+    assert!(events.contains("operation: quality.value.recorded"));
+
+    let transactions = run_ok(&mut app, "query-transactions q-0012");
+    assert!(transactions.contains("operation: quality.assignment.created"));
+    assert!(transactions.contains("level: level-1"));
+    assert!(transactions.contains("operation: quality.value.recorded"));
+    assert!(transactions.contains("level: level-2"));
+    assert!(transactions.contains("transaction_hash: demo-noncrypto-"));
+}
+
+#[test]
+fn characteristics_state_is_rebuilt_from_the_journal() {
+    let mut original = DemoApp::new();
+    let mut journal = Vec::new();
+    let mut script = QUALITY_SCENARIO
+        .lines()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    script.extend([
+        "record-value q-0012 24 --basis=measured --reference=thermocouple".to_owned(),
+        "add-dependency q-0012 q-0013 influences --evidence=known".to_owned(),
+        "record-value q-0012 notanumber --basis=measured --reference=x".to_owned(),
+    ]);
+    for line in &script {
+        let args = cli::split_command_line(line).unwrap();
+        let output = cli::run_command(&mut original, &args);
+        if cli::is_mutating(&args[0]) && output.exit_code != cli::USAGE_EXIT_CODE {
+            journal.push(args);
+        }
+    }
+
+    let mut restored = DemoApp::new();
+    for args in &journal {
+        cli::run_command(&mut restored, args);
+    }
+
+    for read in ["show-characteristics", "show-impact q-0013 upstream"] {
+        assert_eq!(
+            run_ok(&mut original, read),
+            run_ok(&mut restored, read),
+            "{read}"
+        );
+    }
+}
+
+#[test]
+fn characteristics_commands_report_usage_errors_without_changing_anything() {
+    let mut app = DemoApp::new();
+
+    for line in [
+        "define-level OnlyName",
+        "add-subject OnlyName",
+        "define-characteristic",
+        "assign-characteristic q-0001",
+        "record-value q-0001",
+        "add-dependency q-0001 q-0002",
+        "show-impact q-0001",
+    ] {
+        assert_eq!(
+            run_line(&mut app, line).exit_code,
+            cli::USAGE_EXIT_CODE,
+            "{line}"
+        );
+    }
+    assert!(run_rejected(
+        &mut app,
+        "define-characteristic X --kind=thing --value-space=boolean"
+    )
+    .contains("not allowed"));
+    assert!(
+        run_rejected(&mut app, "define-characteristic X --kind=system")
+            .contains("--value-space is required")
+    );
+    assert!(run_rejected(
+        &mut app,
+        "define-characteristic X --kind=system --value-space=boolean --bogus=1"
+    )
+    .contains("unknown option --bogus"));
+    assert_eq!(app.object_count(), 0);
+}
+
+#[test]
+fn ending_an_assignment_keeps_its_history_and_allows_a_new_one() {
+    let mut app = quality_app();
+    assert!(run_ok(&mut app, "show-characteristics")
+        .contains("q-0012 [Water temperature @ Quench step] has no value recorded"));
+
+    let ended = run_ok(&mut app, r#"end-assignment q-0012 --reason="line retired""#);
+    assert!(ended.contains("ended q-0012"));
+
+    let outline = run_ok(&mut app, "show-characteristics");
+    assert!(
+        outline.contains("q-0012 Water temperature"),
+        "an ended assignment stays visible"
+    );
+    assert!(outline.contains("ENDED "));
+    assert!(outline.contains("line retired"));
+    assert!(
+        !outline.contains("q-0012 [Water temperature @ Quench step] has no value recorded"),
+        "findings ignore ended assignments"
+    );
+
+    assert!(run_rejected(
+        &mut app,
+        "record-value q-0012 24 --basis=measured --reference=g"
+    )
+    .contains("ended at"));
+    assert!(
+        run_rejected(&mut app, "add-dependency q-0012 q-0013 influences")
+            .contains("a dependency needs active assignments")
+    );
+    assert!(
+        run_rejected(&mut app, r#"end-assignment q-0012 --reason="again""#)
+            .contains("already ended")
+    );
+    assert!(run_rejected(&mut app, "end-assignment q-0013").contains("--reason is required"));
+    assert!(
+        run_rejected(&mut app, r#"end-assignment q-0004 --reason="x""#)
+            .contains("is not a quality.assignment")
+    );
+
+    // The same characteristic can be assigned again once the old assignment ended.
+    let again = run_ok(
+        &mut app,
+        "assign-characteristic q-0008 q-0006 --role=controlled",
+    );
+    assert!(again.contains("created quality.assignment q-0015"));
+    assert!(run_rejected(
+        &mut app,
+        "assign-characteristic q-0008 q-0006 --role=controlled"
+    )
+    .contains("already assigned"));
+
+    let events = run_ok(&mut app, "query-events q-0012");
+    assert!(events.contains("operation: quality.assignment.ended"));
+    assert!(events.contains("operation: quality.assignment.created"));
+}
+
+#[test]
+fn characteristics_export_is_graphviz_with_nested_clusters_and_styled_edges() {
+    let mut app = quality_app();
+    run_ok(
+        &mut app,
+        r#"record-value q-0013 58 --basis=assessed --reference="visual scale" --assessor=Ana --rationale=eyeballed"#,
+    );
+    run_ok(
+        &mut app,
+        "record-value q-0012 24 --basis=measured --reference=thermocouple",
+    );
+    run_ok(&mut app, "add-dependency q-0012 q-0013 influences --evidence=experimentally_validated --direction=negative");
+    run_ok(&mut app, "add-dependency q-0011 q-0013 constrains");
+    run_ok(
+        &mut app,
+        "add-dependency q-0014 q-0012 influences --evidence=statistically_observed",
+    );
+    run_ok(&mut app, r#"end-assignment q-0011 --reason="superseded""#);
+
+    let dot = run_ok(&mut app, "export-characteristics");
+
+    assert!(dot.starts_with("digraph characteristics {\n"));
+    assert!(dot.ends_with("}\n\n") || dot.ends_with("}\n"));
+    assert_eq!(dot.matches('{').count(), dot.matches('}').count());
+    let line = dot.find("subgraph \"cluster_q_0004\"").unwrap();
+    let process = dot.find("subgraph \"cluster_q_0005\"").unwrap();
+    let step = dot.find("subgraph \"cluster_q_0006\"").unwrap();
+    assert!(
+        line < process && process < step,
+        "clusters nest by structure"
+    );
+    assert!(dot.contains("label=\"Quench step (Step)\""));
+    assert!(dot.contains("\"q-0013\" [label=\"Part hardness\\nrequired\\n58 (subjective)\", style=dashed, penwidth=2];"));
+    assert!(
+        dot.contains("color=gray, fontcolor=gray"),
+        "ended assignment is grey"
+    );
+    assert!(dot.contains("\"q-0012\" -> \"q-0013\" [label=\"influences\\nexperimentally_validated\\nnegative\", style=solid, arrowhead=tee];"));
+    assert!(dot.contains("[label=\"constrains\\nhypothesized\", style=dotted];"));
+    assert!(dot.contains("[label=\"influences\\nstatistically_observed\", style=dashed];"));
+}
+
+#[test]
+fn characteristics_export_escapes_names_and_is_deterministic() {
+    let mut app = DemoApp::new();
+    run_ok(&mut app, "define-level System 1");
+    run_ok(&mut app, "add-subject Plant System");
+    app.define_characteristic(
+        "He said \"stop\"",
+        &[
+            "--kind=system".to_owned(),
+            "--value-space=boolean".to_owned(),
+        ],
+    )
+    .unwrap();
+    run_ok(&mut app, "assign-characteristic q-0003 q-0002");
+
+    let first = run_ok(&mut app, "export-characteristics");
+    let second = run_ok(&mut app, "export-characteristics");
+
+    assert_eq!(first, second);
+    assert!(first.contains("He said \\\"stop\\\""));
+    assert!(!first.contains("He said \"stop\""));
+}
+
+#[test]
+fn transaction_chain_follows_prior_references_back_and_forward() {
+    let mut app = DemoApp::new();
+    run_ok(&mut app, "register-asset");
+    run_ok(&mut app, "record-calibration");
+    run_ok(&mut app, "transition-asset asset-0001 draft");
+    run_ok(&mut app, "transition-asset asset-0001 under_review");
+    // txn-0001 registration, txn-0002 calibration (prior txn-0001),
+    // txn-0003 process entry (no prior), txn-0004 process step (prior txn-0003)
+
+    let back = run_ok(&mut app, "show-chain txn-0002 back");
+    assert!(back.contains("depth 0  txn-0002  level-2  asset.calibration.accepted"));
+    assert!(back.contains("depth 1  txn-0001  level-1  asset.register"));
+
+    let forward = run_ok(&mut app, "show-chain txn-0001 forward");
+    assert!(forward.contains("depth 0  txn-0001"));
+    assert!(forward.contains("depth 1  txn-0002"));
+    assert!(
+        !forward.contains("txn-0003"),
+        "a separate chain is not followed"
+    );
+
+    let process = run_ok(&mut app, "show-chain txn-0004 back");
+    assert!(process.contains("depth 1  txn-0003"));
+    assert!(!process.contains("txn-0001"));
+    assert!(process.contains("process.asset.review.transition.submit_for_review"));
+
+    let shallow = run_ok(&mut app, "show-chain txn-0004 back 1");
+    assert!(shallow.contains("txn-0003"));
+}
+
+#[test]
+fn transaction_chain_follows_every_update_of_a_characteristic_object() {
+    let mut app = quality_app();
+    run_ok(
+        &mut app,
+        "record-value q-0012 24 --basis=measured --reference=thermocouple",
+    );
+    run_ok(&mut app, "end-assignment q-0012 --reason=retired");
+
+    let creation = app_creation_transaction(&mut app, "q-0012");
+    let forward = run_ok(&mut app, &format!("show-chain {creation} forward"));
+
+    assert!(forward.contains("quality.value.recorded"));
+    assert!(forward.contains("quality.assignment.ended"));
+    assert_eq!(
+        forward.matches("  depth 1  ").count(),
+        2,
+        "both updates chain to the creation"
+    );
+}
+
+fn app_creation_transaction(app: &mut DemoApp, object_id: &str) -> String {
+    let transactions = run_ok(app, &format!("query-transactions {object_id}"));
+    let created = transactions
+        .lines()
+        .skip_while(|line| !line.trim_start().starts_with("txn-"))
+        .collect::<Vec<_>>();
+    // The first transaction listed for the object is its creation (append order).
+    created[0]
+        .trim()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn transaction_chain_rejects_unknown_ids_and_bad_arguments() {
+    let mut app = DemoApp::new();
+    run_ok(&mut app, "register-asset");
+
+    assert!(run_rejected(&mut app, "show-chain txn-9999 back").contains("not a known transaction"));
+    assert!(run_rejected(&mut app, "show-chain txn-0001 sideways").contains("back or forward"));
+    assert!(run_rejected(&mut app, "show-chain txn-0001 back 0").contains("positive whole number"));
+    assert_eq!(
+        run_line(&mut app, "show-chain txn-0001").exit_code,
+        cli::USAGE_EXIT_CODE
+    );
+    assert!(run_ok(&mut app, "show-chain txn-0001 back").contains("depth 0  txn-0001"));
+}
+
 #[test]
 fn application_layers_do_not_bypass_runtime_engine_apis() {
     let app_layer_sources = [
         ("asset_model.rs", include_str!("asset_model.rs")),
         ("authorization.rs", include_str!("authorization.rs")),
+        ("cli.rs", include_str!("cli.rs")),
         ("clock.rs", include_str!("clock.rs")),
         ("crypto.rs", include_str!("crypto.rs")),
         (
@@ -1176,11 +2203,18 @@ fn application_layers_do_not_bypass_runtime_engine_apis() {
             include_str!("event_query_adapter.rs"),
         ),
         ("ids.rs", include_str!("ids.rs")),
+        ("journal.rs", include_str!("journal.rs")),
         ("main.rs", include_str!("main.rs")),
         ("outcome.rs", include_str!("outcome.rs")),
         ("presentation.rs", include_str!("presentation.rs")),
+        ("quality_model.rs", include_str!("quality_model.rs")),
+        (
+            "scenario/characteristics.rs",
+            include_str!("scenario/characteristics.rs"),
+        ),
         ("query_adapter.rs", include_str!("query_adapter.rs")),
         ("scenario.rs", include_str!("scenario.rs")),
+        ("session.rs", include_str!("session.rs")),
         (
             "transaction_query_adapter.rs",
             include_str!("transaction_query_adapter.rs"),
