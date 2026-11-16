@@ -14,6 +14,8 @@ Do not duplicate the architecture here. Read the product north star and the Arch
 
 Where product intent exceeds the ratified Architecture Baseline or repository reality, treat it as future intent requiring normal requirements -> architecture -> ADR/SPEC -> review -> approval -> implementation governance. Current approved architecture and repository reality take precedence over unratified future concepts.
 
+`WORKLOG.md` is the shared hand-off log for every agent. Read it before starting work, and update it before stopping. It records state and owner instructions; it never overrides this file or the Baseline.
+
 1. Read the product north star before proposing significant features, dependencies, architecture changes, or implementations.
 2. Read the Architecture Baseline before changing implementation.
 3. Treat the Baseline as the highest technical authority for implementation.

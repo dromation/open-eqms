@@ -335,9 +335,12 @@ amend, or supersede anything above.
   One was done on 2026-10-22 (`validation.rs`, `types.rs`, and the transition path in
   `lib.rs`) against this SPEC. Requirements 1-6 and Resolved Decisions 1-3 are met, with
   one deviation: the **Compatibility** rule ("an Object already mid-process under
-  version N continues to be evaluated against version N") is not enforced. The version
-  is supplied by each `TransitionRequest` and is not stored on the Object, so a caller
-  may evaluate a mid-process Object against another registered version. Enforcing it
-  needs a stored version marker, which changes what an Object Type must declare, so it
-  is left for a SPEC decision rather than changed in code.
+  version N continues to be evaluated against version N") was not enforced, because the
+  version came only from each `TransitionRequest`. **Fixed 2026-11-12 (uncommitted at the
+  time of writing):** a third reserved property, `process.<definition_id>.schema_version`
+  (Text, decimal), is written on the entry transition. A later request naming another
+  version is rejected before any mutation with `SchemaVersionMismatch`. An Object Type
+  must now declare this property as well; an Object that has a current node but no pinned
+  version is pinned by its next transition. This changes what an Object Type must declare
+  and has not been through a SPEC review, so it needs Project Manager confirmation.
 - **Deferred items remain deferred**, exactly as listed under Non-Goals.
