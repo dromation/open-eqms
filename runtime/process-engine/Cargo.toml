@@ -9,6 +9,10 @@ license = "GPL-2.0-only"
 name = "open_eqms_process_engine"
 path = "src/lib.rs"
 
+[features]
+# Exposes the shared-transition conformance suite (test code) to other crates.
+conformance = []
+
 [dependencies]
 open-eqms-event-engine = { path = "../event-engine" }
 open-eqms-object-runtime = { path = "../object-runtime" }

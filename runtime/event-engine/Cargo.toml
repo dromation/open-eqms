@@ -9,6 +9,10 @@ license = "GPL-2.0-only"
 name = "open_eqms_event_engine"
 path = "src/lib.rs"
 
+[features]
+# Exposes the storage-provider conformance suite (test code) to other crates.
+conformance = []
+
 [dependencies]
 open-eqms-runtime-contracts = { path = "../runtime-contracts" }
 regex-lite = "0.1"

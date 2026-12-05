@@ -1417,3 +1417,8 @@ fn event_storage_failure(message: impl Into<String>) -> EventEngineError {
         message: message.into(),
     }
 }
+
+#[test]
+fn test_double_passes_the_shared_transition_conformance_suite() {
+    crate::conformance::run_all(ObjectTransactionStore::default);
+}

@@ -795,3 +795,53 @@ fn implementation_does_not_use_wall_clock_sources() {
     assert!(!implementation.contains("now()"));
     assert!(!implementation.contains("now_"));
 }
+
+#[test]
+fn in_memory_stores_pass_the_storage_conformance_suite() {
+    crate::conformance::run_all(InMemoryEventStore::default);
+    crate::conformance::run_all(|| AlternateMemoryEventStore(InMemoryEventStore::default()));
+}
+
+/// A provider that breaks one rule: range reads come back newest first.
+struct ReversedRangeStore(InMemoryEventStore);
+
+impl StorageProvider for ReversedRangeStore {
+    fn get_type(
+        &self,
+        event_type: &EventTypeRef,
+    ) -> EventEngineResult<Option<EventTypeDefinition>> {
+        self.0.get_type(event_type)
+    }
+
+    fn insert_type(&mut self, definition: EventTypeDefinition) -> EventEngineResult<()> {
+        self.0.insert_type(definition)
+    }
+
+    fn get_event(&self, event_id: &EventId) -> EventEngineResult<Option<EventRecord>> {
+        self.0.get_event(event_id)
+    }
+
+    fn event_exists(&self, event_id: &EventId) -> EventEngineResult<bool> {
+        self.0.event_exists(event_id)
+    }
+
+    fn append_event(&mut self, record: EventRecord) -> EventEngineResult<()> {
+        self.0.append_event(record)
+    }
+
+    fn read_sequence_range(
+        &self,
+        start: AppendSequence,
+        max: usize,
+    ) -> EventEngineResult<Vec<EventRecord>> {
+        let mut events = self.0.read_sequence_range(start, max)?;
+        events.reverse();
+        Ok(events)
+    }
+}
+
+#[test]
+#[should_panic(expected = "append_then_read_by_identity_and_range")]
+fn conformance_suite_rejects_a_provider_that_breaks_append_order() {
+    crate::conformance::run_all(|| ReversedRangeStore(InMemoryEventStore::default()));
+}

@@ -1125,3 +1125,11 @@ fn cryptographic_provider_has_hash_and_verify_only_no_signing_api() {
     assert!(crypto_source.contains("fn verify("));
     assert!(!crypto_source.contains("fn sign("));
 }
+
+#[test]
+fn in_memory_stores_pass_the_transaction_store_conformance_suite() {
+    crate::conformance::run_all(InMemoryTransactionStore::default);
+    crate::conformance::run_all(AlternateMemoryTransactionStore::default);
+    crate::conformance::run_canonical_hash(InMemoryTransactionStore::default);
+    crate::conformance::run_canonical_hash(AlternateMemoryTransactionStore::default);
+}

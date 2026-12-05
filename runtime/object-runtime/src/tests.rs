@@ -1126,3 +1126,11 @@ fn implementation_does_not_use_wall_clock_sources() {
     assert!(!implementation.contains("now()"));
     assert!(!implementation.contains("now_"));
 }
+
+#[test]
+fn in_memory_storages_pass_the_storage_conformance_suite() {
+    crate::conformance::run_all(InMemoryStorage::default);
+    crate::conformance::run_all(|| AlternateMemoryStorage(InMemoryStorage::default()));
+    crate::conformance::run_all(SharedUnitOfWorkStorage::default);
+    crate::conformance::run_unit_of_work(SharedUnitOfWorkStorage::default);
+}

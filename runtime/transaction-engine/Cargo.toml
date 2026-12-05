@@ -9,5 +9,9 @@ license = "GPL-2.0-only"
 name = "open_eqms_transaction_engine"
 path = "src/lib.rs"
 
+[features]
+# Exposes the Transaction Store conformance suite (test code) to other crates.
+conformance = []
+
 [dependencies]
 open-eqms-runtime-contracts = { path = "../runtime-contracts" }
