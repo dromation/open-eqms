@@ -16,6 +16,13 @@ use crate::query_adapter::{ObjectRuntimeQuerySource, ReifiedEdges, META_OBJECT_I
 use open_eqms_object_runtime::types::Relation;
 use open_eqms_query_engine::{TraversalDirection, TraversalPosition, TraversalSpec};
 
+mod control_plan;
+mod eight_d;
+mod evidence;
+mod fmea;
+mod pages;
+mod workspace;
+
 const QUALITY_SOURCE: &str = "object-runtime.quality";
 const MAX_TRAVERSAL_DEPTH: usize = 64;
 const DEFAULT_IMPACT_DEPTH: usize = 5;
@@ -26,6 +33,7 @@ pub(super) struct QualityObject {
     pub creation_transaction: TransactionId,
 }
 
+#[derive(Clone)]
 struct Row {
     id: String,
     fields: BTreeMap<String, PropertyValue>,
@@ -149,7 +157,7 @@ fn required_choice(
 
 impl DemoApp {
     /// Defines one structure level. Levels are data: an organization defines its own.
-    pub fn define_level(&mut self, name: &str, rank: &str) -> Result<String, String> {
+    pub(super) fn define_level_inner(&mut self, name: &str, rank: &str) -> Result<String, String> {
         self.ensure_metadata_registered()?;
         let rank = rank
             .parse::<f64>()
@@ -173,7 +181,7 @@ impl DemoApp {
         Ok(format!("created {LEVEL_TYPE} {id}: {name}"))
     }
 
-    pub fn add_subject(
+    pub(super) fn add_subject_inner(
         &mut self,
         name: &str,
         level_name: &str,
@@ -210,7 +218,11 @@ impl DemoApp {
         ))
     }
 
-    pub fn define_characteristic(&mut self, name: &str, args: &[String]) -> Result<String, String> {
+    pub(super) fn define_characteristic_inner(
+        &mut self,
+        name: &str,
+        args: &[String],
+    ) -> Result<String, String> {
         self.ensure_metadata_registered()?;
         let options = options(
             args,
@@ -247,7 +259,7 @@ impl DemoApp {
         Ok(format!("created {CHARACTERISTIC_TYPE} {id}: {name}"))
     }
 
-    pub fn assign_characteristic(
+    pub(super) fn assign_characteristic_inner(
         &mut self,
         characteristic_id: &str,
         subject_id: &str,
@@ -313,7 +325,7 @@ impl DemoApp {
     ///
     /// A value without a basis is invalid, and a subjective (`assessed`) value must name
     /// its scale, its assessor and a rationale (SPEC-008 Section 5).
-    pub fn record_value(
+    pub(super) fn record_value_inner(
         &mut self,
         assignment_id: &str,
         value: &str,
@@ -409,7 +421,7 @@ impl DemoApp {
     /// Ends the validity of an assignment. Nothing is deleted: the assignment, its values
     /// and its history stay, and a new assignment of the same characteristic may follow
     /// (SPEC-008 Section 5, rule 4).
-    pub fn end_assignment(
+    pub(super) fn end_assignment_inner(
         &mut self,
         assignment_id: &str,
         args: &[String],
@@ -446,7 +458,7 @@ impl DemoApp {
     /// Records that one assignment (the cause) affects another (the effect).
     ///
     /// Every dependency points from cause to effect; the kind names how.
-    pub fn add_dependency(
+    pub(super) fn add_dependency_inner(
         &mut self,
         cause_id: &str,
         effect_id: &str,
@@ -819,13 +831,24 @@ impl DemoApp {
         })
     }
 
-    fn quality_policy(&self) -> Result<open_eqms_security::SecurityEngine, String> {
-        demo_query_security_engine_for_records(
-            QUALITY_SOURCE,
-            self.quality_objects
-                .iter()
-                .map(|(id, object)| (object.type_name.clone(), id.as_str().to_owned())),
-        )
+    /// Quality objects are only ever added, so their count identifies the policy.
+    fn with_quality_policy<T>(
+        &self,
+        run: impl FnOnce(&open_eqms_security::SecurityEngine) -> T,
+    ) -> Result<T, String> {
+        let mut cache = self.quality_policy_cache.borrow_mut();
+        let current = self.quality_objects.len();
+        if !matches!(&*cache, Some((count, _)) if *count == current) {
+            let engine = demo_query_security_engine_for_records(
+                QUALITY_SOURCE,
+                self.quality_objects
+                    .iter()
+                    .map(|(id, object)| (object.type_name.clone(), id.as_str().to_owned())),
+            )?;
+            *cache = Some((current, engine));
+        }
+        let (_, engine) = cache.as_ref().expect("policy cached above");
+        Ok(run(engine))
     }
 
     fn run_quality_query(
@@ -842,7 +865,7 @@ impl DemoApp {
         };
         let mut query = QueryDefinition::new(
             source,
-            TemporalScope::Current,
+            self.temporal_scope(),
             traversal,
             PartialResultPolicy::AllowIncomplete,
             presentation,
@@ -850,18 +873,20 @@ impl DemoApp {
         if let Some(predicate) = predicate {
             query = query.with_predicate(predicate);
         }
-        QueryEngine::new()
-            .execute_one_shot(
-                provider,
-                &self.quality_policy()?,
-                QueryExecutionRequest {
-                    query,
-                    caller_context: QueryCallerPermissionContext::new(DEMO_CALLER_CONTEXT),
-                    result_id: QueryResultId::new("demo-query-quality"),
-                    pagination: Pagination::unpaginated(),
-                },
-            )
-            .map_err(|error| error.to_string())
+        self.with_quality_policy(|policy| {
+            QueryEngine::new()
+                .execute_one_shot(
+                    provider,
+                    policy,
+                    QueryExecutionRequest {
+                        query,
+                        caller_context: QueryCallerPermissionContext::new(DEMO_CALLER_CONTEXT),
+                        result_id: QueryResultId::new("demo-query-quality"),
+                        pagination: Pagination::unpaginated(),
+                    },
+                )
+                .map_err(|error| error.to_string())
+        })?
     }
 
     fn query_quality(
@@ -875,6 +900,7 @@ impl DemoApp {
             quality_type_ref(type_name),
             self.quality_runtime.clone(),
         );
+        let provider = self.in_view(provider);
         self.run_quality_query(&provider, traversal, predicate)
     }
 
@@ -901,7 +927,14 @@ impl DemoApp {
             to_property: "to".to_owned(),
             kind_property: "kind".to_owned(),
         });
+        let provider = self.in_view(provider);
         self.run_quality_query(&provider, Some(traversal), Some(predicate))
+    }
+
+    /// One text field of a quality Object as the current view sees it, read through the
+    /// Query Engine; `None` when the Object or the field is not there.
+    pub(super) fn quality_text(&self, type_name: &str, id: &str, field: &str) -> Option<String> {
+        self.fetch_quality(type_name, id).ok()?.text(field)
     }
 
     fn fetch_quality(&self, type_name: &str, id: &str) -> Result<Row, String> {
@@ -973,8 +1006,7 @@ impl DemoApp {
                 "{id} was created but its transaction was not committed"
             ));
         };
-        self.appended_transactions
-            .insert(committed.transaction_id.to_string());
+        self.track_transaction(committed.transaction_id.to_string());
         self.quality_objects.insert(
             id.clone(),
             QualityObject {
@@ -1077,8 +1109,7 @@ impl DemoApp {
                 .rollback_shared_unit_of_work(&unit_of_work);
             return Err(format!("{object_id} was not changed: {error}"));
         }
-        self.appended_transactions
-            .insert(transaction_id.to_string());
+        self.track_transaction(transaction_id.to_string());
         self.append_quality_event(operation, object_id, &new_value)
     }
 
@@ -1113,6 +1144,104 @@ impl DemoApp {
             })?;
         self.track_appended_event(&result);
         Ok(())
+    }
+}
+
+impl DemoApp {
+    /// Counts of how well the recorded characteristics are evidenced right now (or in the
+    /// past state the app is looking at). Counts only; the labels are fixed so two points
+    /// in time can be compared line by line.
+    pub(super) fn evaluation_counters(&mut self) -> Result<Vec<(String, i64)>, String> {
+        self.ensure_metadata_registered()?;
+        let view = self.load_quality_view()?;
+        let active = view
+            .assignments
+            .iter()
+            .filter(|assignment| assignment.text("ended_at").is_none())
+            .collect::<Vec<_>>();
+        let with_basis = |basis: &str| {
+            active
+                .iter()
+                .filter(|assignment| assignment.text("value_basis").as_deref() == Some(basis))
+                .count() as i64
+        };
+        let significant = active
+            .iter()
+            .filter(|assignment| {
+                let significance = view
+                    .characteristics
+                    .get(&assignment.text("characteristic").unwrap_or_default())
+                    .and_then(|row| row.text("significance"));
+                matches!(significance.as_deref(), Some("safety") | Some("critical"))
+            })
+            .collect::<Vec<_>>();
+        let by_evidence = |status: &str| {
+            view.dependencies
+                .iter()
+                .filter(|dependency| dependency.text("evidence_status").as_deref() == Some(status))
+                .count() as i64
+        };
+
+        let mut counters = vec![
+            ("structure levels".to_owned(), view.levels.len() as i64),
+            ("subjects".to_owned(), view.subjects.len() as i64),
+            (
+                "characteristics defined".to_owned(),
+                view.characteristics.len() as i64,
+            ),
+            ("assignments active".to_owned(), active.len() as i64),
+            (
+                "assignments ended".to_owned(),
+                (view.assignments.len() - active.len()) as i64,
+            ),
+        ];
+        for basis in [
+            "measured",
+            "calculated",
+            "declared",
+            "simulated",
+            "inherited",
+        ] {
+            counters.push((format!("active, {basis} value"), with_basis(basis)));
+        }
+        counters.extend([
+            (
+                "active, subjective (assessed) value".to_owned(),
+                with_basis("assessed"),
+            ),
+            (
+                "active, no value recorded".to_owned(),
+                active
+                    .iter()
+                    .filter(|assignment| assignment.text("value").is_none())
+                    .count() as i64,
+            ),
+            (
+                "safety or critical, active".to_owned(),
+                significant.len() as i64,
+            ),
+            (
+                "safety or critical, subjective value only".to_owned(),
+                significant
+                    .iter()
+                    .filter(|assignment| {
+                        assignment.text("value_basis").as_deref() == Some("assessed")
+                    })
+                    .count() as i64,
+            ),
+            (
+                "safety or critical, no value recorded".to_owned(),
+                significant
+                    .iter()
+                    .filter(|assignment| assignment.text("value").is_none())
+                    .count() as i64,
+            ),
+            ("dependencies".to_owned(), view.dependencies.len() as i64),
+        ]);
+        for status in EVIDENCE_STATUSES {
+            counters.push((format!("dependencies, {status}"), by_evidence(status)));
+        }
+        Ok(counters)
     }
 }
 

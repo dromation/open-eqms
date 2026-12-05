@@ -21,6 +21,7 @@ pub struct ObjectRuntimeQuerySource {
     object_type: ObjectTypeRef,
     runtime: DemoObjectRuntime,
     edges: Option<ReifiedEdges>,
+    snapshot: Option<Vec<ObjectRecord>>,
 }
 
 /// Every record of this source carries its own Object identity under this field,
@@ -50,10 +51,18 @@ impl ObjectRuntimeQuerySource {
             object_type,
             runtime,
             edges: None,
+            snapshot: None,
         }
     }
 
     /// Adds relations derived from edge Objects (see `ReifiedEdges`).
+    /// Reads the given past state instead of the live Object Runtime. Such a source
+    /// answers `TemporalScope::PointInTime` queries; a live source answers only `Current`.
+    pub fn as_of_snapshot(mut self, records: Vec<ObjectRecord>) -> Self {
+        self.snapshot = Some(records);
+        self
+    }
+
     pub fn with_reified_edges(mut self, edges: ReifiedEdges) -> Self {
         self.edges = Some(edges);
         self
@@ -78,6 +87,7 @@ impl QuerySourceProvider for ObjectRuntimeQuerySource {
             projection: true,
             sorting: true,
             traversal: true,
+            temporal_scope: self.snapshot.is_some(),
             ..SourceCapabilities::none()
         }
     }
@@ -115,25 +125,43 @@ impl ExecutableQuerySourceProvider for ObjectRuntimeQuerySource {
         &self,
         _cancellation: &CancellationState,
     ) -> QueryEngineResult<Vec<QueryRecord>> {
+        // Only Objects of the queried type, and the edge Objects it may traverse, are
+        // copied; everything else in the store is left where it is.
+        let relevant = |record: &ObjectRecord| {
+            record.object_type == self.object_type
+                || self.edges.as_ref().is_some_and(|config| {
+                    record.object_type == config.object_type && config.readable.contains(&record.id)
+                })
+        };
+        let mut all = Vec::new();
+        match &self.snapshot {
+            Some(snapshot) => all.extend(snapshot.iter().filter(|r| relevant(r)).cloned()),
+            None => self
+                .runtime
+                .visit_all_objects(|record| {
+                    if relevant(record) {
+                        all.push(record.clone());
+                    }
+                    Ok(())
+                })
+                .map_err(|error| self.source_unavailable(error.to_string()))?,
+        }
+
         let mut records = Vec::new();
         // (from, relation type, to) triples read from edge Objects.
         let mut edges = Vec::<(String, String, String)>::new();
-        self.runtime
-            .visit_all_objects(|record| {
-                if record.object_type == self.object_type {
-                    records.push(object_record_to_query_record(&self.source, record));
-                } else if let Some(config) = &self.edges {
-                    if record.object_type == config.object_type
-                        && config.readable.contains(&record.id)
-                    {
-                        if let Some(edge) = edge_from_record(config, record) {
-                            edges.push(edge);
-                        }
+        for record in &all {
+            if record.object_type == self.object_type {
+                records.push(object_record_to_query_record(&self.source, record));
+            } else if let Some(config) = &self.edges {
+                if record.object_type == config.object_type && config.readable.contains(&record.id)
+                {
+                    if let Some(edge) = edge_from_record(config, record) {
+                        edges.push(edge);
                     }
                 }
-                Ok(())
-            })
-            .map_err(|error| self.source_unavailable(error.to_string()))?;
+            }
+        }
 
         if !edges.is_empty() {
             let mut outgoing = BTreeMap::<String, Vec<RecordRelation>>::new();

@@ -1,23 +1,4 @@
-pub mod asset_model;
-pub mod authorization;
-pub mod cli;
-pub mod clock;
-pub mod crypto;
-pub mod event_query_adapter;
-pub mod ids;
-pub mod journal;
-pub mod outcome;
-pub mod presentation;
-pub mod quality_model;
-pub mod query_adapter;
-pub mod scenario;
-pub mod session;
-pub mod storage;
-pub mod transaction_query_adapter;
-
-#[cfg(test)]
-mod tests;
-
+use open_eqms_demo::{cli, journal, scenario, session};
 use std::io::{IsTerminal, Write};
 
 fn main() {

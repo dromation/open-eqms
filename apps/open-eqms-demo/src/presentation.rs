@@ -129,8 +129,12 @@ fn render_completeness(completeness: &QueryCompleteness) -> String {
 }
 
 pub fn render_asset(asset: &ObjectRecord) -> String {
+    render_object(&format!("Asset {}", asset.id), asset)
+}
+
+pub fn render_object(title: &str, asset: &ObjectRecord) -> String {
     let mut output = String::new();
-    let _ = writeln!(output, "Asset {}", asset.id);
+    let _ = writeln!(output, "{title}");
     let _ = writeln!(
         output,
         "object_type: {}@{}",
@@ -259,7 +263,7 @@ fn record_id(item: &QueryResultItem) -> String {
         .unwrap_or_else(|| "none".to_owned())
 }
 
-fn render_property_value(value: &PropertyValue) -> String {
+pub(crate) fn render_property_value(value: &PropertyValue) -> String {
     match value {
         PropertyValue::Text { value, language } => match language {
             Some(language) => format!("{value} [{language}]"),

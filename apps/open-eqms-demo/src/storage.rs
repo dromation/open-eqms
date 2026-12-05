@@ -24,7 +24,6 @@ pub struct DemoObjectAndTransactionStore {
     inner: Arc<Mutex<DemoObjectAndTransactionState>>,
 }
 
-#[derive(Clone)]
 struct DemoObjectAndTransactionState {
     object_types: BTreeMap<ObjectTypeRef, ObjectTypeDefinition>,
     objects: BTreeMap<ObjectId, ObjectRecord>,
@@ -77,10 +76,10 @@ impl DemoObjectAndTransactionStore {
         C: CryptographicProvider,
     {
         let mut inner = self.lock_transaction()?;
-        let backup = inner.clone();
+        let mark = inner.mark(Some(unit_of_work));
         let result = inner.commit_shared_unit_of_work(unit_of_work, cryptographic_provider);
         if result.is_err() {
-            *inner = backup;
+            inner.undo(mark);
         }
         result
     }
@@ -152,7 +151,53 @@ impl DemoObjectAndTransactionStore {
     }
 }
 
+/// What a failed commit must put back. Taking this instead of cloning the whole state keeps
+/// a commit proportional to its own size, not to everything recorded so far. Objects need no
+/// entry: they are written only after every transaction of the unit has been appended.
+struct StateMark {
+    next_append_index: u64,
+    next_transaction_sequence: u64,
+    flags: (bool, bool, bool),
+    pending: Option<(UnitOfWork, PendingUnit)>,
+}
+
 impl DemoObjectAndTransactionState {
+    fn mark(&self, unit_of_work: Option<&UnitOfWork>) -> StateMark {
+        StateMark {
+            next_append_index: self.next_append_index,
+            next_transaction_sequence: self.next_transaction_sequence,
+            flags: (
+                self.fail_next_transaction_append,
+                self.fail_next_transaction_stage,
+                self.fail_next_transaction_commit,
+            ),
+            pending: unit_of_work.and_then(|uow| {
+                self.pending_units
+                    .get(uow)
+                    .map(|pending| (uow.clone(), pending.clone()))
+            }),
+        }
+    }
+
+    fn undo(&mut self, mark: StateMark) {
+        let appended = self
+            .transaction_order
+            .split_off(&AppendIndex::new(mark.next_append_index));
+        for transaction_id in appended.values() {
+            self.transactions.remove(transaction_id);
+        }
+        self.next_append_index = mark.next_append_index;
+        self.next_transaction_sequence = mark.next_transaction_sequence;
+        (
+            self.fail_next_transaction_append,
+            self.fail_next_transaction_stage,
+            self.fail_next_transaction_commit,
+        ) = mark.flags;
+        if let Some((unit_of_work, pending)) = mark.pending {
+            self.pending_units.insert(unit_of_work, pending);
+        }
+    }
+
     fn commit_shared_unit_of_work<C>(
         &mut self,
         unit_of_work: &UnitOfWork,
@@ -222,10 +267,10 @@ impl DemoObjectAndTransactionState {
     where
         C: CryptographicProvider,
     {
-        let backup = self.clone();
+        let mark = self.mark(None);
         let result = self.finalize_and_insert_inner(prepared, cryptographic_provider);
         if result.is_err() {
-            *self = backup;
+            self.undo(mark);
         }
         result
     }

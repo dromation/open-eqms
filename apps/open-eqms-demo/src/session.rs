@@ -24,6 +24,20 @@ pub struct RecordedCommand {
 
 /// Runs one command and records it in the journal when it changed state.
 pub fn run_recorded(app: &mut DemoApp, journal: &Journal, args: &[String]) -> RecordedCommand {
+    // A state-changing command must not run against state that another process has
+    // already moved past: its identities would collide with the journal.
+    if cli::is_mutating(&args[0]) {
+        if let Err(message) = journal.ensure_current() {
+            return RecordedCommand {
+                output: CommandOutput {
+                    exit_code: JOURNAL_FAILURE_EXIT_CODE,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                },
+                journal_error: Some(message),
+            };
+        }
+    }
     let output = cli::run_command(app, args);
     let reached_app = output.exit_code != cli::USAGE_EXIT_CODE;
     let journal_error = if cli::is_mutating(&args[0]) && reached_app {

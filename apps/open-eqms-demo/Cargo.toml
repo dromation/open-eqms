@@ -5,6 +5,9 @@ edition = "2021"
 description = "Pre-alpha Open-EQMS asset registration and calibration demo"
 license = "GPL-2.0-only"
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "open-eqms-demo"
 path = "src/main.rs"
@@ -17,3 +20,10 @@ open-eqms-query-engine = { path = "../../runtime/query-engine" }
 open-eqms-runtime-contracts = { path = "../../runtime/runtime-contracts" }
 open-eqms-security = { path = "../../runtime/security" }
 open-eqms-transaction-engine = { path = "../../runtime/transaction-engine" }
+
+[dev-dependencies]
+# The storage-provider conformance suites (test code only), run against the demo's stores.
+open-eqms-event-engine = { path = "../../runtime/event-engine", features = ["conformance"] }
+open-eqms-object-runtime = { path = "../../runtime/object-runtime", features = ["conformance"] }
+open-eqms-process-engine = { path = "../../runtime/process-engine", features = ["conformance"] }
+open-eqms-transaction-engine = { path = "../../runtime/transaction-engine", features = ["conformance"] }

@@ -9,6 +9,7 @@ use crate::authorization::{
 use crate::clock::DeterministicClock;
 use crate::crypto::DemoCryptographicProvider;
 use crate::event_query_adapter::EventEngineQuerySource;
+use crate::history::History;
 use crate::ids::{
     DeterministicAppendSequences, DeterministicEventIds, DeterministicObjectIds,
     DeterministicTransactionIds,
@@ -62,6 +63,8 @@ pub type DemoTransactionEngine = TransactionEngine<
     DemoCryptographicProvider,
 >;
 mod characteristics;
+mod history_view;
+mod statistics;
 
 pub type DemoProcessEngine = ProcessEngine<
     DemoObjectAndTransactionStore,
@@ -82,6 +85,12 @@ pub struct DemoApp {
     process_engine: DemoProcessEngine,
     quality_runtime: DemoObjectRuntime,
     quality_objects: BTreeMap<ObjectId, characteristics::QualityObject>,
+    /// Security policy over `quality_objects`, rebuilt only when that set grows.
+    quality_policy_cache: std::cell::RefCell<Option<(usize, open_eqms_security::SecurityEngine)>>,
+    history: History,
+    last_transaction: Option<String>,
+    last_recorded_transaction: Option<String>,
+    view_position: Option<u64>,
     clock: DeterministicClock,
     metadata_registered: bool,
     registration_transactions_by_asset: BTreeMap<ObjectId, TransactionId>,
@@ -137,6 +146,11 @@ impl DemoApp {
             process_engine,
             quality_runtime,
             quality_objects: BTreeMap::new(),
+            quality_policy_cache: std::cell::RefCell::new(None),
+            history: History::new(),
+            last_transaction: None,
+            last_recorded_transaction: None,
+            view_position: None,
             clock: DeterministicClock::demo(),
             metadata_registered: false,
             registration_transactions_by_asset: BTreeMap::new(),
@@ -145,7 +159,7 @@ impl DemoApp {
         }
     }
 
-    pub fn register_asset(&mut self, input: RegisterAssetInput) -> OperationOutcome {
+    fn register_asset_inner(&mut self, input: RegisterAssetInput) -> OperationOutcome {
         if let Err(message) = input.validate() {
             return OperationOutcome::fail_before_mutation(StepId::ValidateAssetInput, message);
         }
@@ -216,15 +230,14 @@ impl DemoApp {
         outcome
             .created_transaction_ids
             .push(registration_transaction.clone());
-        self.appended_transactions
-            .insert(registration_transaction.to_string());
+        self.track_transaction(registration_transaction.to_string());
         self.registration_transactions_by_asset
             .insert(created.object_id, registration_transaction);
         outcome.mark_complete("asset registration complete; all sequential records were created.");
         outcome
     }
 
-    pub fn record_calibration(&mut self, input: RecordCalibrationInput) -> OperationOutcome {
+    fn record_calibration_inner(&mut self, input: RecordCalibrationInput) -> OperationOutcome {
         if let Err(message) = input.validate() {
             return OperationOutcome::fail_before_mutation(
                 StepId::ValidateCalibrationInput,
@@ -399,8 +412,7 @@ impl DemoApp {
         outcome
             .completed_steps
             .push(StepId::CommitCalibrationUnitOfWork);
-        self.appended_transactions
-            .insert(staged_transaction.to_string());
+        self.track_transaction(staged_transaction.to_string());
         outcome.created_transaction_ids.push(staged_transaction);
         outcome.mark_complete(
             "calibration accepted; performed and accepted Events were appended independently, and the Object update plus Level2 transaction committed together.",
@@ -590,7 +602,7 @@ impl DemoApp {
     }
 
     /// Records one caller-initiated asset-review transition through the Process Engine.
-    pub fn transition_asset(
+    fn transition_asset_inner(
         &mut self,
         asset_id: &ObjectId,
         to_node: &str,
@@ -618,8 +630,7 @@ impl DemoApp {
             .record_transition(request)
             .map_err(|error| error.to_string())?;
 
-        self.appended_transactions
-            .insert(outcome.transaction_id.to_string());
+        self.track_transaction(outcome.transaction_id.to_string());
         if let Some(event_id) = &outcome.event_id {
             self.appended_events.insert((
                 process_transition_event_type_ref().name,
@@ -823,7 +834,13 @@ impl DemoApp {
         self.process_engine
             .register_process_definition(asset_review_process_definition())
             .map_err(|error| error.to_string())?;
-        for definition in quality_object_type_definitions() {
+        // The PFMEA is a separate content module; its types are registered with the rest.
+        for definition in quality_object_type_definitions()
+            .into_iter()
+            .chain(crate::fmea_model::fmea_object_type_definitions())
+            .chain(crate::eight_d_model::eight_d_object_type_definitions())
+            .chain(crate::evidence_model::evidence_object_type_definitions())
+        {
             self.quality_runtime
                 .register_object_type(definition)
                 .map_err(|error| error.to_string())?;

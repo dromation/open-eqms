@@ -17,6 +17,7 @@ pub const SUBJECT_TYPE: &str = "quality.subject";
 pub const CHARACTERISTIC_TYPE: &str = "quality.characteristic";
 pub const ASSIGNMENT_TYPE: &str = "quality.assignment";
 pub const DEPENDENCY_TYPE: &str = "quality.dependency";
+pub const CONTROL_TYPE: &str = "quality.control";
 pub const RECORDED_EVENT_TYPE: &str = "quality.recorded";
 
 /// Relation type linking a Subject to the Subject it is part of.
@@ -73,17 +74,29 @@ pub const EVIDENCE_STATUSES: [&str; 4] = [
 ];
 pub const EFFECT_DIRECTIONS: [&str; 3] = ["positive", "negative", "unspecified"];
 
+/// How a characteristic is kept under control (the Control Plan's "control method").
+pub const CONTROL_METHODS: [&str; 7] = [
+    "spc_chart",
+    "check_sheet",
+    "full_inspection",
+    "first_piece",
+    "error_proofing",
+    "audit",
+    "other",
+];
+
 pub fn quality_type_ref(name: &str) -> ObjectTypeRef {
     ObjectTypeRef::new(name, 1)
 }
 
-pub fn quality_type_names() -> [&'static str; 5] {
+pub fn quality_type_names() -> [&'static str; 6] {
     [
         LEVEL_TYPE,
         SUBJECT_TYPE,
         CHARACTERISTIC_TYPE,
         ASSIGNMENT_TYPE,
         DEPENDENCY_TYPE,
+        CONTROL_TYPE,
     ]
 }
 
@@ -168,6 +181,20 @@ pub fn quality_object_type_definitions() -> Vec<ObjectTypeDefinition> {
                 enum_prop("evidence_status", &EVIDENCE_STATUSES, true),
                 enum_prop("effect_direction", &EFFECT_DIRECTIONS, true),
                 prop("note", PropertyValueKind::Text, false),
+            ],
+            BTreeMap::new(),
+        ),
+        definition(
+            CONTROL_TYPE,
+            vec![
+                prop("assignment", PropertyValueKind::Reference, true),
+                prop("technique", PropertyValueKind::Text, true),
+                prop("sample_size", PropertyValueKind::Number, true),
+                prop("frequency", PropertyValueKind::Text, true),
+                enum_prop("method", &CONTROL_METHODS, true),
+                prop("reaction", PropertyValueKind::Text, true),
+                // The measuring equipment used (a registered asset); owner decision 2026-11-29.
+                prop("gauge", PropertyValueKind::Reference, false),
             ],
             BTreeMap::new(),
         ),
