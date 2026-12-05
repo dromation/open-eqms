@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "apps/open-eqms-demo",
+    "apps/open-eqms-desktop",
     "runtime/event-engine",
     "runtime/object-runtime",
     "runtime/process-engine",

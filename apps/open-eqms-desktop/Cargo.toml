@@ -1,0 +1,16 @@
+[package]
+name = "open-eqms-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "Pre-alpha Open-EQMS native desktop renderer (ADR-0007): draws the demo's View Models"
+license = "GPL-2.0-only"
+
+[[bin]]
+name = "open-eqms-desktop"
+path = "src/main.rs"
+
+[dependencies]
+open-eqms-demo = { path = "../open-eqms-demo" }
+# ADR-0008: FLTK (C++, LGPL-2.0 with static-linking exception) through fltk-rs (MIT), built
+# from the bundled source with the local C++ compiler and CMake. No prebuilt binaries.
+fltk = "1.5"
