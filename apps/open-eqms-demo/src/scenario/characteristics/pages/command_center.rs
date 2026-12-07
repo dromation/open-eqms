@@ -216,6 +216,17 @@ impl DemoApp {
             .filter(|asset| field(Some(asset), "status") != "in_service")
             .count();
 
+        for (id, area, what, why) in self.kpis_off_target()? {
+            attention.push(Attention {
+                high: false,
+                area,
+                id: id.clone(),
+                what,
+                why: format!("KPI off target: {why}"),
+                look: format!("page kpi --select={id}"),
+            });
+        }
+
         // Most severe first, then by menu area, then by identity.
         let area_order = ["Quality", "Risks", "Maintenance", "Engineering"];
         attention.sort_by_key(|item| {
@@ -296,6 +307,7 @@ impl DemoApp {
             .map(|action| field(Some(action), "due"))
             .min();
         Ok(Page {
+charts: Vec::new(),
             id: "home".to_owned(),
             title: "Command center".to_owned(),
             description: "What needs attention now, most severe first; every number comes from named records.".to_owned(),
@@ -326,7 +338,7 @@ impl DemoApp {
                     "High risk lines",
                     high_lines.len().to_string(),
                     high_lines.len(),
-                    "PFMEA lines at AP H",
+                    "FMEA lines at AP H",
                     "none at AP H",
                     Tone::Red,
                 ),

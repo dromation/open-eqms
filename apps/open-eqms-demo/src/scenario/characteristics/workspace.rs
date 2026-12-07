@@ -14,6 +14,7 @@ use crate::asset_model::{
     asset_object_type_ref, ASSET_OBJECT_TYPE_NAME,
 };
 use crate::authorization::{demo_query_security_engine, demo_query_security_engine_for_records};
+use crate::claims_model::{CLAIM_CAUSE_TYPE, CLAIM_MEMBER_TYPE, CLAIM_STEP_TYPE, CLAIM_TYPE};
 use crate::eight_d_model::{ANALYSIS_ENTRY_TYPE, EIGHT_D_TYPE};
 use crate::eight_d_model::{ANALYSIS_KINDS, STEPS};
 use crate::event_query_adapter::EventEngineQuerySource;
@@ -24,6 +25,7 @@ use crate::fmea_model::{action_priority, rpn, ACTION_TYPE, FAILURE_CAUSE_TYPE, F
 use crate::fmea_model::{
     ACTION_STATUSES, ACTION_TYPES, CAUSE_STATUSES, CAUSE_TYPES, EFFECT_LEVELS,
 };
+use crate::instruction_model::{INSTRUCTION_TYPE, TRAINING_TYPE};
 use crate::quality_model::{
     BASES, CONTROL_METHODS, DEPENDENCY_KINDS, DOMAINS, EFFECT_DIRECTIONS, EVIDENCE_STATUSES, KINDS,
     ROLES, SIGNIFICANCES, VALUE_SPACES,
@@ -40,7 +42,7 @@ use std::collections::{BTreeSet, VecDeque};
 /// (object type, reference property, referenced type). The thread runs from the referenced
 /// object (upstream) to the referencing one (downstream). `part-of` between subjects is a
 /// structural relation and is followed by traversal instead.
-const THREAD_LINKS: [(&str, &str, &str); 18] = [
+const THREAD_LINKS: [(&str, &str, &str); 20] = [
     (CONTROL_TYPE, "gauge", ASSET_OBJECT_TYPE_NAME),
     (SUBJECT_TYPE, "level", LEVEL_TYPE),
     (ASSIGNMENT_TYPE, "subject", SUBJECT_TYPE),
@@ -59,6 +61,8 @@ const THREAD_LINKS: [(&str, &str, &str); 18] = [
     (EVIDENCE_TYPE, "control", CONTROL_TYPE),
     (VALIDATION_TYPE, "action", ACTION_TYPE),
     (VALIDATION_TYPE, "evidence", EVIDENCE_TYPE),
+    (INSTRUCTION_TYPE, "subject", SUBJECT_TYPE),
+    (TRAINING_TYPE, "instruction", INSTRUCTION_TYPE),
 ];
 
 /// The property that leads one step up the thread, for the breadcrumb. Subjects go up
@@ -71,6 +75,8 @@ fn primary_parent_property(type_name: &str) -> Option<&'static str> {
         FAILURE_CAUSE_TYPE | EIGHT_D_TYPE => Some("failure_mode"),
         ACTION_TYPE => Some("cause"),
         ANALYSIS_ENTRY_TYPE => Some("eight_d"),
+        INSTRUCTION_TYPE => Some("subject"),
+        TRAINING_TYPE => Some("instruction"),
         // Evidence for a control has no action; its breadcrumb stops at the evidence.
         EVIDENCE_TYPE | VALIDATION_TYPE => Some("action"),
         _ => None,
@@ -98,6 +104,10 @@ const LAYERS: [(&str, &str, &[&str]); 11] = [
             ACTION_TYPE,
             EVIDENCE_TYPE,
             VALIDATION_TYPE,
+            CLAIM_TYPE,
+            CLAIM_STEP_TYPE,
+            CLAIM_MEMBER_TYPE,
+            CLAIM_CAUSE_TYPE,
         ],
     ),
     ("fmea", "FMEA", &[FAILURE_MODE_TYPE, FAILURE_CAUSE_TYPE]),
@@ -105,7 +115,7 @@ const LAYERS: [(&str, &str, &[&str]); 11] = [
     ("measurements", "Measurements", &[]),
     ("maintenance", "Maintenance", &[ASSET_OBJECT_TYPE_NAME]),
     ("live-data", "Live Data", &[]),
-    ("documents", "Documents", &[]),
+    ("documents", "Documents", &[INSTRUCTION_TYPE, TRAINING_TYPE]),
     (HISTORY_LAYER, "History", &[]),
 ];
 
@@ -180,6 +190,27 @@ impl DemoApp {
         self.with_view(at, |app| app.workspace_start())
     }
 
+    /// The last `limit` recorded changes of everything, oldest first, for a timeline that is
+    /// not about one object.
+    pub fn recent_changes(&self, limit: usize) -> Vec<TimelineEvent> {
+        let entries = self.history.entries();
+        entries[entries.len().saturating_sub(limit)..]
+            .iter()
+            .map(|entry| TimelineEvent {
+                position: entry.position,
+                layer: if entry.record.object_type.name.starts_with("operations.") {
+                    "operations".to_owned()
+                } else {
+                    layer_of(&entry.record.object_type.name).to_owned()
+                },
+                object_id: entry.record.id.as_str().to_owned(),
+                object_type: type_label(&entry.record.object_type.name),
+                version: entry.record.version.value(),
+                command: entry.cause.clone(),
+            })
+            .collect()
+    }
+
     /// The newest history position, so a renderer can offer every point in time.
     pub fn history_last_position(&self) -> u64 {
         self.history.last_position()
@@ -207,6 +238,7 @@ impl DemoApp {
             });
         }
         Ok(Page {
+charts: Vec::new(),
             id: "workspace".to_owned(),
             title: "Workspace".to_owned(),
             description:
@@ -570,6 +602,7 @@ impl DemoApp {
             })
             .collect::<Vec<_>>();
         Page {
+            charts: Vec::new(),
             id: HISTORY_LAYER.to_owned(),
             title: format!("History of {title}"),
             description:
@@ -712,6 +745,7 @@ impl DemoApp {
             }
         };
         let mut page = Page {
+            charts: Vec::new(),
             id: layer.to_owned(),
             title: format!("{layer_title} layer of {centre_title}"),
             description: format!(
@@ -783,6 +817,15 @@ impl DemoApp {
             FAILURE_CAUSE_TYPE => text("cause"),
             ACTION_TYPE | EIGHT_D_TYPE => text("title"),
             ANALYSIS_ENTRY_TYPE => format!("{} {}: {}", text("kind"), text("order"), text("text")),
+            INSTRUCTION_TYPE => {
+                let subject = self.fetch_quality(SUBJECT_TYPE, &text("subject"))?;
+                format!(
+                    "Work instruction {} rev {}",
+                    subject.text("name").unwrap_or_default(),
+                    text("revision")
+                )
+            }
+            TRAINING_TYPE => text("person"),
             ASSET_OBJECT_TYPE_NAME => text("identity_label"),
             _ => text("name"),
         };
@@ -860,6 +903,8 @@ fn summary(type_name: &str, row: &Row, mode_severity: Option<u8>) -> String {
             text("date"),
         ]),
         VALIDATION_TYPE => joined(vec![text("result").replace('_', " "), text("date")]),
+        INSTRUCTION_TYPE => format!("revision {}", text("revision")),
+        TRAINING_TYPE => joined(vec![text("trained_on"), text("trainer")]),
         EIGHT_D_TYPE => joined(vec![
             format!("owner {}", text("owner")),
             row.text("root_cause")
@@ -884,7 +929,7 @@ fn action(label: &str, command: String) -> PageAction {
     }
 }
 
-fn choices(values: &[&str]) -> FieldKind {
+pub(super) fn choices(values: &[&str]) -> FieldKind {
     FieldKind::Choice(
         values
             .iter()
@@ -897,7 +942,13 @@ fn ratings() -> FieldKind {
     FieldKind::Choice((1..=10).map(|n| (n.to_string(), n.to_string())).collect())
 }
 
-fn field(label: &str, arg: FieldArg, kind: FieldKind, default: &str, required: bool) -> FormArg {
+pub(super) fn field(
+    label: &str,
+    arg: FieldArg,
+    kind: FieldKind,
+    default: &str,
+    required: bool,
+) -> FormArg {
     FormArg::Field(FormField {
         label: label.to_owned(),
         arg,
@@ -907,15 +958,15 @@ fn field(label: &str, arg: FieldArg, kind: FieldKind, default: &str, required: b
     })
 }
 
-fn text_arg(label: &str) -> FormArg {
+pub(super) fn text_arg(label: &str) -> FormArg {
     field(label, FieldArg::Positional, FieldKind::Text, "", true)
 }
 
-fn text_opt(label: &str, name: &'static str, required: bool) -> FormArg {
+pub(super) fn text_opt(label: &str, name: &'static str, required: bool) -> FormArg {
     field(label, FieldArg::Option(name), FieldKind::Text, "", required)
 }
 
-fn form(label: &str, verb: &str, args: Vec<FormArg>) -> ActionForm {
+pub(super) fn form(label: &str, verb: &str, args: Vec<FormArg>) -> ActionForm {
     ActionForm {
         label: label.to_owned(),
         verb: verb.to_owned(),
@@ -923,7 +974,7 @@ fn form(label: &str, verb: &str, args: Vec<FormArg>) -> ActionForm {
     }
 }
 
-fn fixed(id: &str) -> FormArg {
+pub(super) fn fixed(id: &str) -> FormArg {
     FormArg::Fixed(id.to_owned())
 }
 
@@ -957,7 +1008,7 @@ fn evidence_form(id: &str) -> ActionForm {
 
 impl DemoApp {
     /// Objects of one type as (id, "id title") choices, read through the Query Engine.
-    fn object_choices(
+    pub(super) fn object_choices(
         &self,
         type_name: &str,
         predicate: Option<Predicate>,
@@ -1093,7 +1144,7 @@ impl DemoApp {
 
     /// The forms that create or change something from one object, with that object filled
     /// in and every list read through the Query Engine.
-    fn centre_forms(
+    pub(super) fn centre_forms(
         &self,
         id: &str,
         type_name: &str,
@@ -1634,6 +1685,7 @@ impl DemoApp {
                 }
             }
             Ok(Page {
+                charts: Vec::new(),
                 id: "search".to_owned(),
                 title: format!("Search: {text}"),
                 description: "Objects whose identity or name is exactly this (exact match only)"
@@ -1653,7 +1705,7 @@ impl DemoApp {
 }
 
 /// The field each type is known by, for search.
-const SEARCH_FIELDS: [(&str, &str); 11] = [
+const SEARCH_FIELDS: [(&str, &str); 12] = [
     (ASSET_OBJECT_TYPE_NAME, "identity_label"),
     (LEVEL_TYPE, "name"),
     (SUBJECT_TYPE, "name"),
@@ -1665,6 +1717,7 @@ const SEARCH_FIELDS: [(&str, &str); 11] = [
     (ACTION_TYPE, "title"),
     (EIGHT_D_TYPE, "title"),
     (ANALYSIS_ENTRY_TYPE, "text"),
+    (TRAINING_TYPE, "person"),
 ];
 
 const ASSET_SOURCE: &str = "object-runtime.asset";

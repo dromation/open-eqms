@@ -70,7 +70,7 @@ impl Cell {
         Cell::Pill(value, tone)
     }
 
-    fn plain(&self) -> String {
+    pub fn plain(&self) -> String {
         match self {
             Cell::Text(text) | Cell::Link(text) => text.clone(),
             Cell::Pill(text, _) => format!("[{text}]"),
@@ -99,6 +99,70 @@ pub struct Table {
     pub rows: Vec<TableRow>,
 }
 
+impl Table {
+    /// The rows that contain `text` in any cell, whatever the case. In an indented list
+    /// (a structure tree) a match keeps the lines above it and the lines under it.
+    pub fn filtered(&self, text: &str) -> Table {
+        let needle = text.trim().to_lowercase();
+        if needle.is_empty() {
+            return self.clone();
+        }
+        let depth = self
+            .rows
+            .iter()
+            .map(|row| {
+                row.cells.first().map_or(0, |cell| {
+                    let text = cell.plain();
+                    text.len() - text.trim_start_matches(' ').len()
+                })
+            })
+            .collect::<Vec<_>>();
+        let hit = self
+            .rows
+            .iter()
+            .map(|row| {
+                row.cells
+                    .iter()
+                    .any(|cell| cell.plain().to_lowercase().contains(&needle))
+            })
+            .collect::<Vec<_>>();
+        let mut keep = hit.clone();
+        for index in (0..self.rows.len()).filter(|&index| hit[index]) {
+            for under in index + 1..self.rows.len() {
+                if depth[under] <= depth[index] {
+                    break;
+                }
+                keep[under] = true;
+            }
+            let mut level = depth[index];
+            for above in (0..index).rev() {
+                if depth[above] < level {
+                    keep[above] = true;
+                    level = depth[above];
+                }
+            }
+        }
+        let rows = self
+            .rows
+            .iter()
+            .zip(&keep)
+            .filter(|(_, keep)| **keep)
+            .map(|(row, _)| row.clone())
+            .collect::<Vec<_>>();
+        Table {
+            title: format!(
+                "{} ({} of {} shown for \"{}\")",
+                self.title,
+                rows.len(),
+                self.rows.len(),
+                text.trim()
+            ),
+            columns: self.columns.clone(),
+            rows,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct DetailPanel {
     pub title: String,
@@ -118,6 +182,50 @@ pub struct PageAction {
     pub command: String,
 }
 
+/// A line across a chart: a control limit, the centre line, a limit of the requirement.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChartLine {
+    pub label: String,
+    pub value: f64,
+    pub tone: Tone,
+}
+
+/// One set of bars of a chart: a value for each place along the bottom.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChartSeries {
+    pub label: String,
+    pub values: Vec<f64>,
+    pub tone: Tone,
+}
+
+/// A chart of values in the order they come: a line through `points` with horizontal lines
+/// and the points to draw as a signal, and/or sets of `bars` side by side at each place, with
+/// what each place is written under it. The renderers draw it; nothing about the data is decided
+/// there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chart {
+    pub title: String,
+    pub points: Vec<f64>,
+    pub lines: Vec<ChartLine>,
+    /// Indexes into `points`.
+    pub flagged: Vec<usize>,
+    pub bars: Vec<ChartSeries>,
+    /// What each place along the bottom is (a date, a name); may be empty.
+    pub labels: Vec<String>,
+}
+
+impl Chart {
+    /// How many places there are along the bottom.
+    pub fn places(&self) -> usize {
+        self.bars
+            .iter()
+            .map(|series| series.values.len())
+            .chain([self.points.len()])
+            .max()
+            .unwrap_or(0)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
     pub id: String,
@@ -125,6 +233,7 @@ pub struct Page {
     pub description: String,
     pub actions: Vec<PageAction>,
     pub kpis: Vec<Kpi>,
+    pub charts: Vec<Chart>,
     pub tables: Vec<Table>,
     pub detail: Option<DetailPanel>,
     pub findings: Vec<Finding>,
@@ -161,12 +270,23 @@ impl NavSection {
 }
 
 /// Page identities the demo can build.
-pub const AVAILABLE_PAGES: [&str; 19] = [
+pub const AVAILABLE_PAGES: [&str; 30] = [
     "home",
     "systemchars",
     "processflow",
     "processctrl",
+    "spc",
+    "msa",
+    "kpi",
+    "operations",
+    "production",
+    "maintenance",
+    "activity",
+    "claims",
+    "dfmea",
     "pfmea",
+    "instructions",
+    "training",
     "failuremodes",
     "effects",
     "causes",
@@ -196,6 +316,7 @@ const M1_NAVIGATION: [(&str, &[NavArea]); 5] = [
             ("Operations", &[("operations", "Operations")]),
             ("Production", &[("production", "Production")]),
             ("Maintenance", &[("maintenance", "Maintenance")]),
+            ("Activity", &[("activity", "Activity Graph")]),
         ],
     ),
     (
@@ -205,6 +326,8 @@ const M1_NAVIGATION: [(&str, &[NavArea]); 5] = [
                 "Quality",
                 &[
                     ("processctrl", "Control Plan"),
+                    ("spc", "SPC Control Charts"),
+                    ("msa", "MSA Gage R&R"),
                     ("pfmea", "PFMEA"),
                     ("failuremodes", "Failure Modes"),
                     ("effects", "Effects"),
@@ -212,11 +335,14 @@ const M1_NAVIGATION: [(&str, &[NavArea]); 5] = [
                     ("prevention", "Prevention Controls"),
                     ("detection", "Detection Controls"),
                     ("actions", "Actions"),
+                    ("claims", "Customer Claims"),
                     ("eightd", "8D Problem Solving"),
                     ("why", "5 Why"),
                     ("ishikawa", "Ishikawa / 6M"),
                     ("evidence", "Evidence & Tests"),
                     ("validation", "Validation Trajectory"),
+                    ("instructions", "Work Instructions"),
+                    ("training", "Training"),
                 ],
             ),
             (
@@ -249,7 +375,7 @@ const M1_NAVIGATION: [(&str, &[NavArea]); 5] = [
     (
         "SYSTEM",
         &[
-            ("Analytics", &[("analytics", "Analytics")]),
+            ("Analytics", &[("kpi", "KPIs")]),
             ("Administration", &[("administration", "Administration")]),
         ],
     ),
@@ -310,8 +436,158 @@ pub fn render_navigation(sections: &[NavSection]) -> String {
     output
 }
 
-/// Draws a page as text: header, actions, KPI cards, tables with aligned columns, the
-/// detail panel and the findings.
+/// The lowest and the highest value a chart has to show, with a little room around them.
+pub fn chart_range(chart: &Chart) -> (f64, f64) {
+    let values = chart
+        .points
+        .iter()
+        .copied()
+        .chain(chart.lines.iter().map(|line| line.value))
+        .chain(
+            chart
+                .bars
+                .iter()
+                .flat_map(|series| series.values.iter().copied()),
+        )
+        .chain(if chart.bars.is_empty() {
+            None
+        } else {
+            Some(0.0)
+        });
+    let (mut low, mut high) = values.fold((f64::MAX, f64::MIN), |(low, high), value| {
+        (low.min(value), high.max(value))
+    });
+    if low > high {
+        return (0.0, 1.0);
+    }
+    if (high - low).abs() < f64::EPSILON {
+        low -= 1.0;
+        high += 1.0;
+    }
+    let room = (high - low) * 0.05;
+    (low - room, high + room)
+}
+
+/// A chart of bars as text: one line for each place along the bottom, a row of `#` for each set
+/// of bars, as long as the value is.
+fn render_bars(output: &mut String, chart: &Chart) {
+    const WIDTH: f64 = 24.0;
+    const MOST_PLACES: usize = 40;
+    let (_, high) = chart_range(chart);
+    let _ = writeln!(
+        output,
+        "    {}",
+        chart
+            .bars
+            .iter()
+            .map(|series| format!("{} (#)", series.label))
+            .collect::<Vec<_>>()
+            .join(" | ")
+    );
+    let places = chart.places();
+    if places == 0 {
+        let _ = writeln!(output, "    nothing yet");
+        return;
+    }
+    let skipped = places.saturating_sub(MOST_PLACES);
+    for place in skipped..places {
+        let label = chart
+            .labels
+            .get(place)
+            .cloned()
+            .unwrap_or_else(|| (place + 1).to_string());
+        let cells = chart
+            .bars
+            .iter()
+            .map(|series| {
+                let value = series.values.get(place).copied().unwrap_or(0.0);
+                let length = if high > 0.0 {
+                    (value / high * WIDTH).round().max(0.0) as usize
+                } else {
+                    0
+                };
+                format!(
+                    "{:<24} {:>8}",
+                    "#".repeat(length),
+                    crate::spc_model::figure(value)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let _ = writeln!(output, "    {label:<12} {cells}");
+    }
+    if skipped > 0 {
+        let _ = writeln!(output, "    (the last {MOST_PLACES} of {places} places)");
+    }
+}
+
+/// A chart as a plot of characters: `o` a point, `X` a point that is a signal, `-` a limit,
+/// `.` another line.
+fn render_chart(output: &mut String, chart: &Chart) {
+    const ROWS: usize = 9;
+    const MOST_POINTS: usize = 60;
+    let _ = writeln!(output, "  {}", chart.title);
+    if !chart.lines.is_empty() {
+        let _ = writeln!(
+            output,
+            "    {}",
+            chart
+                .lines
+                .iter()
+                .map(|line| format!("{} {}", line.label, crate::spc_model::figure(line.value)))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        );
+    }
+    if !chart.bars.is_empty() {
+        render_bars(output, chart);
+        return;
+    }
+    if chart.points.is_empty() {
+        let _ = writeln!(output, "    no values yet");
+        return;
+    }
+    let (low, high) = chart_range(chart);
+    let skipped = chart.points.len().saturating_sub(MOST_POINTS);
+    let row_of = |value: f64| {
+        (((high - value) / (high - low)) * (ROWS - 1) as f64)
+            .round()
+            .clamp(0.0, (ROWS - 1) as f64) as usize
+    };
+    let mut grid = vec![vec![' '; chart.points.len() - skipped]; ROWS];
+    for line in &chart.lines {
+        let mark = if line.tone == Tone::Red { '-' } else { '.' };
+        grid[row_of(line.value)]
+            .iter_mut()
+            .for_each(|cell| *cell = mark);
+    }
+    for (index, point) in chart.points.iter().enumerate().skip(skipped) {
+        grid[row_of(*point)][index - skipped] = if chart.flagged.contains(&index) {
+            'X'
+        } else {
+            'o'
+        };
+    }
+    for (row, cells) in grid.iter().enumerate() {
+        let value = high - (high - low) * row as f64 / (ROWS - 1) as f64;
+        let _ = writeln!(
+            output,
+            "    {:>9} |{}",
+            crate::spc_model::figure(value),
+            cells.iter().collect::<String>().trim_end()
+        );
+    }
+    if skipped > 0 {
+        let _ = writeln!(
+            output,
+            "    (the last {MOST_POINTS} of {} points)",
+            chart.points.len()
+        );
+    }
+}
+
+/// Draws a page as text: header, actions, KPI cards, charts, tables with aligned columns,
+/// the detail panel and the findings.
 pub fn render_text(page: &Page) -> String {
     let mut output = format!("{}\n  {}\n", page.title, page.description);
     if !page.actions.is_empty() {
@@ -335,6 +611,9 @@ pub fn render_text(page: &Page) -> String {
                 .collect::<Vec<_>>()
                 .join(" | ")
         );
+    }
+    for chart in &page.charts {
+        render_chart(&mut output, chart);
     }
     for table in &page.tables {
         render_table(&mut output, table);
@@ -378,6 +657,22 @@ pub enum FieldKind {
     Text,
     /// One of these (value, label) pairs.
     Choice(Vec<(String, String)>),
+    /// Picked by its icon. With `free`, the icons only fill in a text that can be changed
+    /// or typed from scratch; otherwise one of the offered values must be picked.
+    Pick {
+        options: Vec<PickOption>,
+        free: bool,
+    },
+}
+
+/// One icon of a `Pick` field.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickOption {
+    pub value: &'static str,
+    /// The word under the icon.
+    pub label: &'static str,
+    /// The icon's name in `icons`.
+    pub icon: &'static str,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -441,10 +736,16 @@ impl ActionForm {
                 }
                 continue;
             }
-            if let FieldKind::Choice(choices) = &field.kind {
-                if !choices.iter().any(|(choice, _)| choice == value) {
-                    return Err(format!("{} must be one of the offered values", field.label));
-                }
+            let offered = match &field.kind {
+                FieldKind::Choice(choices) => choices.iter().any(|(choice, _)| choice == value),
+                FieldKind::Pick {
+                    options,
+                    free: false,
+                } => options.iter().any(|option| option.value == value),
+                FieldKind::Text | FieldKind::Pick { free: true, .. } => true,
+            };
+            if !offered {
+                return Err(format!("{} must be one of the offered values", field.label));
             }
             match field.arg {
                 FieldArg::Positional => positional.push(quote_arg(value)?),
@@ -539,6 +840,64 @@ pub struct ObjectCard {
     pub actions: Vec<ActionForm>,
     /// Newest first.
     pub history: Vec<TimelineEvent>,
+}
+
+/// The areas of the easy view, in the order of its buttons: (id, label). The first is the
+/// risk list that was the whole easy view before; the others are the pages of that name.
+pub const EASY_AREAS: [(&str, &str); 9] = [
+    ("risks", "Risks"),
+    ("operations", "Machines"),
+    ("production", "Production"),
+    ("maintenance", "Maintenance"),
+    ("kpi", "KPIs"),
+    ("spc", "SPC"),
+    ("msa", "MSA"),
+    ("claims", "Claims"),
+    ("activity", "Activity"),
+];
+
+/// One button of the easy view.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EasyButton {
+    pub label: &'static str,
+    /// What the button asks for; `None` when it does not apply to the selected line.
+    pub form: Option<ActionForm>,
+    /// The next step for the selected line.
+    pub suggested: bool,
+}
+
+/// The easy view: one list of risks with what prevents and detects them, the selected line
+/// in plain words, and one button per task.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Worksheet {
+    pub hint: String,
+    pub table: Table,
+    /// The record id of the selected row.
+    pub selected: Option<String>,
+    pub detail: Option<DetailPanel>,
+    pub buttons: Vec<EasyButton>,
+    /// Charts of the selected line, drawn between the list and the buttons.
+    pub charts: Vec<Chart>,
+}
+
+/// Draws the easy view as text.
+pub fn render_worksheet_text(worksheet: &Worksheet) -> String {
+    let mut output = format!("Risks and controls\n  {}\n", worksheet.hint);
+    render_table(&mut output, &worksheet.table);
+    if let (Some(detail), Some(selected)) = (&worksheet.detail, &worksheet.selected) {
+        let _ = writeln!(output, "  {} {selected}", detail.title);
+        for (label, value) in &detail.fields {
+            let _ = writeln!(output, "    {label}: {}", value.plain());
+        }
+    }
+    let _ = writeln!(output, "  Can do here:");
+    for button in &worksheet.buttons {
+        if let Some(form) = &button.form {
+            let next = if button.suggested { " (next step)" } else { "" };
+            let _ = writeln!(output, "    {}{next}: {}", button.label, form.template());
+        }
+    }
+    output
 }
 
 /// One semantic layer of an object workspace (PRS-000 Section 26).
@@ -768,14 +1127,114 @@ fn html_table(table: &Table, href: HtmlHref, row_href: &dyn Fn(&str) -> String) 
 }
 
 fn html_document(title: &str, home: &str, body: &str) -> String {
+    let logo = crate::brand::logo_data_uri();
     format!(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title>\
-         <style>{HTML_STYLE}</style></head><body><header><b>Open-EQMS</b> \
+         <link rel=\"icon\" href=\"{logo}\"><style>{HTML_STYLE}</style></head><body><header>\
+         <img src=\"{logo}\" alt=\"Open-EQMS logo\" width=\"24\" height=\"24\" \
+         style=\"vertical-align:middle\"> <b>Open-EQMS</b> \
          <span class=\"muted\">object workspace, HTML view</span> | {}</header>\
          <main>{body}</main></body></html>",
         html_escape(title),
         html_link(home, "Objects")
     )
+}
+
+/// A chart as an inline SVG (no script).
+fn html_chart(chart: &Chart) -> String {
+    const WIDTH: f64 = 640.0;
+    const HEIGHT: f64 = 180.0;
+    const LEFT: f64 = 56.0;
+    const TOP: f64 = 8.0;
+    let (low, high) = chart_range(chart);
+    let bottom = if chart.labels.is_empty() { TOP } else { 20.0 };
+    let y = |value: f64| TOP + (high - value) / (high - low) * (HEIGHT - TOP - bottom);
+    let places = chart.places().max(1);
+    let slot = (WIDTH - LEFT - 12.0) / places as f64;
+    let x = |index: usize| {
+        if chart.bars.is_empty() {
+            let steps = chart.points.len().saturating_sub(1).max(1) as f64;
+            LEFT + index as f64 / steps * (WIDTH - LEFT - 12.0)
+        } else {
+            LEFT + (index as f64 + 0.5) * slot
+        }
+    };
+    let mut body = format!(
+        "<h3>{}</h3><svg viewBox=\"0 0 {WIDTH} {HEIGHT}\" width=\"{WIDTH}\" height=\"{HEIGHT}\"          role=\"img\" aria-label=\"{}\" style=\"background:#fff;border:1px solid #ccd\">",
+        html_escape(&chart.title),
+        html_escape(&chart.title)
+    );
+    for line in &chart.lines {
+        let _ = write!(
+            body,
+            "<line x1=\"{LEFT}\" x2=\"{}\" y1=\"{:.1}\" y2=\"{:.1}\" stroke=\"{}\"              stroke-dasharray=\"{}\"/><text x=\"2\" y=\"{:.1}\" font-size=\"10\" fill=\"{}\">{} {}</text>",
+            WIDTH - 12.0,
+            y(line.value),
+            y(line.value),
+            tone_css(line.tone),
+            if line.tone == Tone::Red { "" } else { "4 3" },
+            y(line.value) + 3.0,
+            tone_css(line.tone),
+            html_escape(&line.label),
+            crate::spc_model::figure(line.value)
+        );
+    }
+    for (set, series) in chart.bars.iter().enumerate() {
+        let width = slot * 0.8 / chart.bars.len() as f64;
+        for (place, value) in series.values.iter().enumerate() {
+            let left = LEFT + place as f64 * slot + slot * 0.1 + set as f64 * width;
+            let (top, base) = (y(value.max(0.0)), y(0.0));
+            let _ = write!(
+                body,
+                "<rect x=\"{left:.1}\" y=\"{top:.1}\" width=\"{width:.1}\" height=\"{:.1}\" fill=\"{}\"><title>{}: {}</title></rect>",
+                (base - top).max(0.0),
+                tone_css(series.tone),
+                html_escape(&series.label),
+                crate::spc_model::figure(*value)
+            );
+        }
+    }
+    let every = places.div_ceil(12).max(1);
+    for (place, label) in chart
+        .labels
+        .iter()
+        .enumerate()
+        .filter(|(place, _)| place % every == 0)
+    {
+        let _ = write!(
+            body,
+            "<text x=\"{:.1}\" y=\"{:.1}\" font-size=\"9\" text-anchor=\"middle\" fill=\"#555\">{}</text>",
+            x(place),
+            HEIGHT - 6.0,
+            html_escape(label)
+        );
+    }
+    if !chart.points.is_empty() {
+        let path = chart
+            .points
+            .iter()
+            .enumerate()
+            .map(|(index, point)| format!("{:.1},{:.1}", x(index), y(*point)))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let _ = write!(
+            body,
+            "<polyline points=\"{path}\" fill=\"none\" stroke=\"#1f4e79\" stroke-width=\"1.5\"/>"
+        );
+        for (index, point) in chart.points.iter().enumerate() {
+            let flagged = chart.flagged.contains(&index);
+            let _ = write!(
+                body,
+                "<circle cx=\"{:.1}\" cy=\"{:.1}\" r=\"{}\" fill=\"{}\"/>",
+                x(index),
+                y(*point),
+                if flagged { 4.0 } else { 2.5 },
+                if flagged { "#c0392b" } else { "#1f4e79" }
+            );
+        }
+    }
+    body.push_str("</svg>");
+    body
 }
 
 fn html_page_body(page: &Page, href: HtmlHref, row_href: &dyn Fn(&str) -> String) -> String {
@@ -793,6 +1252,9 @@ fn html_page_body(page: &Page, href: HtmlHref, row_href: &dyn Fn(&str) -> String
             html_escape(&kpi.value),
             html_escape(&kpi.foot)
         );
+    }
+    for chart in &page.charts {
+        body.push_str(&html_chart(chart));
     }
     for table in &page.tables {
         body.push_str(&html_table(table, href, row_href));
@@ -965,7 +1427,7 @@ mod tests {
         assert!(text.contains("   Quality:\n    * processctrl      Control Plan\n"));
         assert!(text.contains("   Risks:\n    * riskmatrix       Risk Matrix\n"));
         assert!(text.contains("   Documents:\n      documents        Documents\n"));
-        assert!(text.contains("  OPERATIONS\n      operations       Operations\n"));
+        assert!(text.contains("  OPERATIONS\n    * operations       Operations\n"));
         assert!(text.contains("  VALUE CHAIN\n      projects         Projects & tasks\n"));
         let available = sections
             .iter()
@@ -977,7 +1439,13 @@ mod tests {
             available,
             vec![
                 "home",
+                "operations",
+                "production",
+                "maintenance",
+                "activity",
                 "processctrl",
+                "spc",
+                "msa",
                 "pfmea",
                 "failuremodes",
                 "effects",
@@ -985,16 +1453,21 @@ mod tests {
                 "prevention",
                 "detection",
                 "actions",
+                "claims",
                 "eightd",
                 "why",
                 "ishikawa",
                 "evidence",
                 "validation",
+                "instructions",
+                "training",
                 "systemchars",
                 "processflow",
+                "dfmea",
                 "riskmatrix",
                 "risktrajectory",
-                "changeimpact"
+                "changeimpact",
+                "kpi"
             ]
         );
     }
@@ -1002,6 +1475,7 @@ mod tests {
     #[test]
     fn text_renderer_aligns_columns_and_shows_every_part() {
         let page = Page {
+            charts: Vec::new(),
             id: "x".to_owned(),
             title: "Title".to_owned(),
             description: "What it is".to_owned(),

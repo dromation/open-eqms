@@ -3,7 +3,9 @@
 //! (`open_eqms.html`, 2026): a top bar with search, the M1 menu and the objects on the left,
 //! the command center and the other pages or the object workspace in the middle (PRS-000 Section 26: object -> context -> layer -> isolate ->
 //! inspect), a context panel on the right (Properties, Relations, Actions, History), and a
-//! timeline along the bottom. Optionally the same View Models are served as plain HTML (no
+//! timeline along the bottom. The window opens on the easy view: one list of risks with
+//! what prevents and detects them, and one button per task. "Full view" shows the rest.
+//! Optionally the same View Models are served as plain HTML (no
 //! scripts) on this computer only, so any browser can show them.
 //!
 //! The renderer holds no business rules, reads no storage and filters no records: every
@@ -12,9 +14,13 @@
 //! Everything runs on the one UI thread; the HTML server is polled from the event loop.
 
 mod controller;
+mod easy_view;
+mod form_dialog;
+mod friendliness;
 mod html_server;
 mod menu;
 mod page_view;
+mod settings_dialog;
 #[cfg(test)]
 mod snapshot;
 
@@ -26,19 +32,22 @@ use fltk::{
     enums::{Align, Color, Event, Font, FrameType},
     frame::Frame,
     group::Flex,
+    image::{PngImage, SvgImage},
     input::Input,
-    menu::Choice,
+    menu::{MenuButton, MenuFlag},
     prelude::*,
     text::{TextBuffer, TextDisplay},
     valuator::HorNiceSlider,
     window::Window,
 };
+use open_eqms_demo::brand;
 use open_eqms_demo::cli;
+use open_eqms_demo::icons;
 use open_eqms_demo::journal::Journal;
 use open_eqms_demo::scenario::DemoApp;
 use open_eqms_demo::session;
 use open_eqms_demo::view_model::{
-    ActionForm, Cell, FieldKind, ObjectCard, ObjectWorkspace, Page, Table, TimelineEvent, Tone,
+    ActionForm, Cell, ObjectCard, ObjectWorkspace, Page, Table, TimelineEvent, Tone, Worksheet,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -60,10 +69,23 @@ enum Msg {
     ClearSearch,
     OpenForm(usize),
     OpenInBrowser,
+    OpenHtmlVersion,
+    OpenContainer,
+    OpenSettings,
+    EasyArea(usize),
+    SaveContainer,
     RunCommand,
     MenuRow(i32),
     PageRow(usize, i32),
     PageAction(usize),
+    /// Between the easy view and the full view.
+    ToggleView,
+    /// The home page: the command center, in the full view.
+    Home,
+    EasyRow(i32),
+    Easy(usize),
+    /// The text typed into "Find" over the list shown.
+    Filter(String),
 }
 
 /// What the user is looking at. Any change rebuilds the View Models once.
@@ -83,6 +105,16 @@ pub struct ViewState {
     pub page: Option<String>,
     /// The selected record of that page.
     pub page_select: Option<String>,
+    /// The easy view instead of everything else. It shows the current state only.
+    pub simple: bool,
+    /// How friendly the window is, 1 to 5 (see `friendliness`); `simple` follows it.
+    pub level: u8,
+    /// The selected line of the easy view.
+    pub easy_select: Option<String>,
+    /// The area of the easy view: an index into `EASY_AREAS`.
+    pub easy_area: usize,
+    /// Only the rows containing this text are listed.
+    pub filter: String,
 }
 
 impl ViewState {
@@ -96,6 +128,11 @@ impl ViewState {
     }
 
     fn open_page(&mut self, page: &str, select: Option<String>) {
+        // What was searched for stays while looking at the same list in another way.
+        let list = |id: &str| id.split('-').next().unwrap_or(id).to_owned();
+        if self.page.as_deref().map(list) != Some(list(page)) {
+            self.filter.clear();
+        }
         self.page = Some(page.to_owned());
         // The selected record is also inspected; the context panel ignores a selection
         // that is not an object (a matrix cell).
@@ -157,6 +194,7 @@ fn layer_colour(layer: &str) -> Color {
         "fmea" => tone_colour(Tone::Orange),
         "controls" => tone_colour(Tone::Green),
         "quality" => tone_colour(Tone::Red),
+        "operations" => Color::from_rgb(128, 90, 175),
         _ => Color::from_rgb(150, 150, 160),
     }
 }
@@ -201,7 +239,9 @@ fn fill_table(browser: &mut HoldBrowser, table: &Table) -> Vec<Option<String>> {
     for row in &table.rows {
         for (index, cell) in row.cells.iter().enumerate() {
             if let Some(width) = widths.get_mut(index) {
-                *width = (*width).max(cell_text(cell).chars().count() + 2);
+                // A status is drawn in brackets and bold, which takes more room.
+                let extra = if matches!(cell, Cell::Pill(..)) { 4 } else { 2 };
+                *width = (*width).max(cell_text(cell).chars().count() + extra);
             }
         }
     }
@@ -256,8 +296,14 @@ fn fill_table(browser: &mut HoldBrowser, table: &Table) -> Vec<Option<String>> {
     ids
 }
 
+/// FLTK reads `@` in a label as the start of a symbol and drops what follows it, so every
+/// label made from recorded text is written through here ("Porosity @ Press").
+fn plain(text: &str) -> String {
+    text.replace('@', "@@")
+}
+
 fn label(text: &str, size: i32, bold: bool) -> Frame {
-    let mut frame = Frame::default().with_label(text);
+    let mut frame = Frame::default().with_label(&plain(text));
     frame.set_align(Align::Left | Align::Inside | Align::Clip);
     frame.set_label_size(size);
     if bold {
@@ -272,22 +318,19 @@ fn section(text: &str) -> Frame {
     frame
 }
 
-/// FLTK menu labels treat `/`, `&` and a leading `_` specially.
-fn menu_label(text: &str) -> String {
-    text.replace('&', "&&")
-        .replace('/', "\\/")
-        .trim_start_matches('_')
-        .to_owned()
-}
-
 /// What the timeline strip draws: every recorded change of the centre and of what is
 /// connected below it, and the position shown.
 #[derive(Default)]
 struct TimelineData {
     events: Vec<TimelineEvent>,
+    /// The strip shows the latest changes of everything, not those of one object.
+    recent: bool,
     last: u64,
     at: Option<u64>,
 }
+
+/// How many of the latest changes the timeline shows when it is not about one object.
+const RECENT_CHANGES: usize = 60;
 
 fn timeline_x(position: u64, last: u64, x: i32, w: i32) -> i32 {
     if last <= 1 {
@@ -342,9 +385,14 @@ fn build_timeline(sender: app::Sender<Msg>) -> (Frame, Rc<RefCell<TimelineData>>
         draw::set_draw_color(muted());
         let first = data.events.first().map(|event| event.position).unwrap_or(1);
         let newest = data.events.last().map(|event| event.position).unwrap_or(1);
+        let what = if data.recent {
+            "latest changes of everything"
+        } else {
+            "changes"
+        };
         draw::draw_text2(
             &format!(
-                "Timeline: {} changes, history positions {first}-{newest} of {}   (grey: structure, blue: characteristics, orange: FMEA, green: controls, red: quality)",
+                "Timeline: {} {what}, history positions {first}-{newest} of {}   (grey: structure, blue: characteristics, orange: FMEA, green: controls, red: quality, purple: operations)",
                 data.events.len(),
                 data.last
             ),
@@ -380,6 +428,13 @@ fn build_timeline(sender: app::Sender<Msg>) -> (Frame, Rc<RefCell<TimelineData>>
 
 struct Ui {
     window: Window,
+    root: Flex,
+    top: Flex,
+    body: Flex,
+    command_row: Flex,
+    easy: easy_view::EasyWidgets,
+    view_toggle: Button,
+    find: Button,
     search: Input,
     past: CheckButton,
     slider: HorNiceSlider,
@@ -391,6 +446,8 @@ struct Ui {
     centre: Flex,
     workspace_box: Flex,
     page_box: Flex,
+    page_find: Flex,
+    page_find_input: Input,
     title: Frame,
     note: Frame,
     thread_row: Flex,
@@ -426,19 +483,41 @@ struct Shown {
     forms: Vec<ActionForm>,
     menu: Vec<menu::MenuTarget>,
     page: page_view::PageShown,
+    easy: easy_view::EasyShown,
+}
+
+/// The official logo drawn `size` pixels high and wide.
+fn official_logo(size: i32) -> Option<PngImage> {
+    let mut logo = PngImage::from_data(brand::LOGO).ok()?;
+    logo.scale(size, size, true, true);
+    Some(logo)
+}
+
+/// The logo in the title bar and the task bar. Set before the window is shown.
+fn set_window_icon(window: &mut Window) {
+    window.set_icon(PngImage::from_data(brand::LOGO).ok());
 }
 
 fn build_ui(sender: app::Sender<Msg>) -> Ui {
     let mut window = Window::default()
         .with_size(1360, 860)
         .with_label("Open-EQMS");
+    set_window_icon(&mut window);
     let mut root = Flex::default_fill().column();
     root.set_margin(6);
     root.set_pad(6);
 
     let mut top = Flex::default().row();
-    let brand = label("Open-EQMS", 17, true);
-    top.fixed(&brand, 110);
+    let mut logo = Frame::default();
+    logo.set_image(official_logo(30));
+    top.fixed(&logo, 34);
+    let name = label("Open-EQMS", 17, true);
+    top.fixed(&name, 110);
+    let mut home = Button::default().with_label("Home");
+    home.set_tooltip("The home page: what needs attention, and where to go from there");
+    home.emit(sender, Msg::Home);
+    with_icon(&mut home, "home");
+    top.fixed(&home, 90);
     let mut search = Input::default();
     search.set_tooltip("Identity (q-0012) or exact name; Enter to search");
     search.set_trigger(fltk::enums::CallbackTrigger::EnterKeyAlways);
@@ -446,7 +525,8 @@ fn build_ui(sender: app::Sender<Msg>) -> Ui {
     top.fixed(&search, 260);
     let mut find = Button::default().with_label("Search");
     find.emit(sender, Msg::Search);
-    top.fixed(&find, 70);
+    with_icon(&mut find, "magnifier");
+    top.fixed(&find, 92);
     label("", 12, false);
     let mut past = CheckButton::default().with_label("Past state");
     past.set_callback(move |button| sender.send(Msg::Past(button.is_checked())));
@@ -455,12 +535,56 @@ fn build_ui(sender: app::Sender<Msg>) -> Ui {
     slider.set_step(1.0, 1);
     slider.deactivate();
     slider.set_callback(move |slider| sender.send(Msg::At(slider.value().round() as u64)));
-    top.fixed(&slider, 280);
-    let mut open = Button::default().with_label("Open in browser");
-    open.emit(sender, Msg::OpenInBrowser);
-    top.fixed(&open, 140);
+    top.fixed(&slider, 130);
+    let mut browser = MenuButton::default().with_label("Browser");
+    browser.set_tooltip("Show Open-EQMS in your browser");
+    browser.add_emit(
+        "This view, live data",
+        fltk::enums::Shortcut::None,
+        MenuFlag::Normal,
+        sender,
+        Msg::OpenInBrowser,
+    );
+    browser.add_emit(
+        "EQMS browser (HTML version)",
+        fltk::enums::Shortcut::None,
+        MenuFlag::Normal,
+        sender,
+        Msg::OpenHtmlVersion,
+    );
+    with_icon(&mut browser, "link");
+    top.fixed(&browser, 120);
+    let mut container = MenuButton::default().with_label("Container");
+    container.set_tooltip("The file that holds everything recorded: open another, or save a copy");
+    container.add_emit(
+        "Open container...",
+        fltk::enums::Shortcut::None,
+        MenuFlag::Normal,
+        sender,
+        Msg::OpenContainer,
+    );
+    container.add_emit(
+        "Save container as...",
+        fltk::enums::Shortcut::None,
+        MenuFlag::Normal,
+        sender,
+        Msg::SaveContainer,
+    );
+    with_icon(&mut container, "cube");
+    top.fixed(&container, 120);
+    let mut settings = Button::default().with_label("Settings");
+    settings
+        .set_tooltip("How friendly the window is: from everything typed to pictures and buttons");
+    settings.emit(sender, Msg::OpenSettings);
+    with_icon(&mut settings, "gear");
+    top.fixed(&settings, 108);
+    let mut view_toggle = Button::default();
+    view_toggle.emit(sender, Msg::ToggleView);
+    top.fixed(&view_toggle, 120);
     top.end();
     root.fixed(&top, 30);
+
+    let easy = easy_view::EasyWidgets::build(sender);
 
     let mut body = Flex::default().row();
     body.set_pad(8);
@@ -509,6 +633,9 @@ fn build_ui(sender: app::Sender<Msg>) -> Ui {
     let mut layer = HoldBrowser::default();
     layer.set_callback(move |browser| sender.send(Msg::LayerRow(browser.value())));
     workspace_box.end();
+    let (mut page_find, page_find_input) = find_row(sender);
+    centre.fixed(&page_find, 26);
+    page_find.hide();
     let mut page_box = Flex::default().column();
     page_box.set_pad(4);
     page_box.end();
@@ -563,14 +690,15 @@ fn build_ui(sender: app::Sender<Msg>) -> Ui {
     command.set_tooltip("Any demo command, as in the shell. Changes are saved to the journal.");
     let mut run = Button::default().with_label("Run");
     run.emit(sender, Msg::RunCommand);
-    command_row.fixed(&run, 80);
+    with_icon(&mut run, "bolt");
+    command_row.fixed(&run, 90);
     command_row.end();
     root.fixed(&command_row, 28);
     let mut output = TextDisplay::default();
     output.set_buffer(TextBuffer::default());
     output.set_text_size(12);
     output.set_text_font(Font::Courier);
-    root.fixed(&output, 80);
+    root.fixed(&output, 46);
     let status = label("", 12, false);
     root.fixed(&status, 20);
     root.end();
@@ -579,6 +707,13 @@ fn build_ui(sender: app::Sender<Msg>) -> Ui {
 
     Ui {
         window,
+        root,
+        top,
+        body,
+        command_row,
+        easy,
+        view_toggle,
+        find,
         search,
         past,
         slider,
@@ -590,6 +725,8 @@ fn build_ui(sender: app::Sender<Msg>) -> Ui {
         centre,
         workspace_box,
         page_box,
+        page_find,
+        page_find_input,
         title,
         note,
         thread_row,
@@ -612,6 +749,34 @@ fn build_ui(sender: app::Sender<Msg>) -> Ui {
         command,
         output,
     }
+}
+
+/// "Find" over a list: every keystroke narrows the rows to those containing the text.
+fn find_row(sender: app::Sender<Msg>) -> (Flex, Input) {
+    let mut row = Flex::default().row();
+    let name = label("Find:", 13, true);
+    row.fixed(&name, 44);
+    let mut input = Input::default();
+    input.set_tooltip("Type any word: only the rows that contain it stay in the list");
+    input.set_trigger(fltk::enums::CallbackTrigger::Changed);
+    input.set_callback(move |input| sender.send(Msg::Filter(input.value())));
+    row.fixed(&input, 320);
+    label("", 12, false);
+    row.end();
+    (row, input)
+}
+
+/// The icon of that name as an image, `size` pixels square.
+fn icon(name: &str, size: i32, colour: &str) -> Option<SvgImage> {
+    let svg = icons::svg(name, size.unsigned_abs(), colour)?;
+    SvgImage::from_data(&svg).ok()
+}
+
+/// A small picture before the label of a button, when the level of friendliness wants pictures
+/// (always drawn here; the plainest level only hides the menu pictures).
+fn with_icon<W: WidgetExt>(widget: &mut W, name: &str) {
+    widget.set_image(icon(name, 16, icons::INK));
+    widget.set_align(Align::ImageNextToText | Align::Inside);
 }
 
 fn fill_objects(ui: &mut Ui, page: &Result<Page, String>, state: &ViewState, shown: &mut Shown) {
@@ -653,7 +818,7 @@ fn fill_objects(ui: &mut Ui, page: &Result<Page, String>, state: &ViewState, sho
 /// Menu lines that fit in the left column at the window's initial size.
 const MENU_LINES_IN_VIEW: i32 = 18;
 
-fn fill_menu(ui: &mut Ui, state: &ViewState, shown: &mut Shown) {
+fn fill_menu(ui: &mut Ui, state: &ViewState, shown: &mut Shown, counts: &[(&str, usize)]) {
     ui.menu.clear();
     let mut current = 0;
     for (index, line) in menu::menu_lines(state.page.as_deref())
@@ -667,7 +832,28 @@ fn fill_menu(ui: &mut Ui, state: &ViewState, shown: &mut Shown) {
             (_, true) => "@b".to_owned(),
             _ => String::new(),
         };
-        ui.menu.add(&format!("{style}@.{indent}{}", line.text));
+        // How much the entry holds, as in the mockup's number beside each entry.
+        let count = counts
+            .iter()
+            .find(|(name, _)| line.depth == 1 && *name == line.text)
+            .map(|(_, count)| format!("  ({count})"))
+            .unwrap_or_default();
+        ui.menu
+            .add(&format!("{style}@.{indent}{}{count}", line.text));
+        let picture = match (&line.target, line.depth) {
+            (menu::MenuTarget::Heading, _) => None,
+            (_, 1) => Some(icons::area_icon(&line.text)),
+            (menu::MenuTarget::Page(page), _) => Some(icons::page_icon(page)),
+            _ => Some("more"),
+        };
+        if let Some(picture) = picture.filter(|_| friendliness::menu_pictures(state.level)) {
+            let ink = if matches!(line.target, menu::MenuTarget::Empty(_)) {
+                "#8a8a8a"
+            } else {
+                icons::INK
+            };
+            ui.menu.set_icon(index as i32 + 1, icon(picture, 16, ink));
+        }
         if line.current {
             current = index as i32 + 1;
         }
@@ -697,13 +883,19 @@ fn fill_page(
     let Some(id) = state.page.as_deref() else {
         return;
     };
+    if ui.page_find_input.value() != state.filter {
+        ui.page_find_input.set_value(&state.filter);
+    }
     let at = state.at_text();
     let page = demo
         .page_at(id, state.page_select.as_deref(), at.as_deref())
         .or_else(|_| demo.page_at(id, None, at.as_deref()));
     match page {
-        Ok(page) => {
-            ui.title.set_label(&page.title);
+        Ok(mut page) => {
+            for table in &mut page.tables {
+                *table = table.filtered(&state.filter);
+            }
+            ui.title.set_label(&plain(&page.title));
             ui.note.set_label(&match &at {
                 Some(at) => format!("Past state: as of history position {at}"),
                 None => page.description.clone(),
@@ -724,7 +916,7 @@ fn fill_page(
         Err(error) => {
             ui.title.set_label("This page cannot be shown");
             ui.page_box.clear();
-            ui.status.set_label(&error);
+            ui.status.set_label(&plain(&error));
             ui.status.set_label_color(tone_colour(Tone::Red));
         }
     }
@@ -745,7 +937,7 @@ fn fill_card(ui: &mut Ui, sender: app::Sender<Msg>, card: Option<&ObjectCard>, s
         }
         Some(card) => {
             ui.card_type.set_label(&card.object_type);
-            ui.card_title.set_label(&card.title);
+            ui.card_title.set_label(&plain(&card.title));
             ui.card_id.set_label(&match &card.status {
                 Some(status) => format!("{}  -  {}", card.id, cell_text(status)),
                 None => card.id.clone(),
@@ -806,7 +998,99 @@ fn fill_card(ui: &mut Ui, sender: app::Sender<Msg>, card: Option<&ObjectCard>, s
     ui.actions_box.layout();
 }
 
+/// Shows the widgets of the easy view or those of the full view.
+fn show_view(ui: &mut Ui, level: u8) {
+    let simple = friendliness::easy_view(level);
+    fn visible(widget: &mut impl WidgetExt, on: bool) {
+        if on {
+            widget.show();
+        } else {
+            widget.hide();
+        }
+    }
+    visible(&mut ui.easy.root, simple);
+    visible(&mut ui.body, !simple);
+    visible(&mut ui.timeline, !simple && friendliness::timeline(level));
+    visible(
+        &mut ui.command_row,
+        !simple && friendliness::command_line(level),
+    );
+    visible(&mut ui.output, !simple && friendliness::command_line(level));
+    visible(&mut ui.search, !simple);
+    visible(&mut ui.find, !simple);
+    visible(&mut ui.past, !simple);
+    visible(&mut ui.slider, !simple);
+    ui.view_toggle
+        .set_label(if simple { "Full view" } else { "Simple view" });
+    ui.top.layout();
+    ui.root.layout();
+}
+
+/// The easy view's list narrowed to what is searched for. The buttons always act on a
+/// line that is in the list.
+/// The id of an area of the easy view, the risk list for an index that is not one.
+fn easy_area_id(index: usize) -> &'static str {
+    open_eqms_demo::view_model::EASY_AREAS
+        .get(index)
+        .map_or("risks", |(id, _)| id)
+}
+
+fn found_worksheet(demo: &mut DemoApp, state: &ViewState) -> Result<Worksheet, String> {
+    let area = easy_area_id(state.easy_area);
+    let mut sheet = demo.easy_area_sheet(area, state.easy_select.as_deref())?;
+    if state.filter.trim().is_empty() {
+        return Ok(sheet);
+    }
+    let mut table = sheet.table.filtered(&state.filter);
+    let listed = table
+        .rows
+        .iter()
+        .any(|row| Some(&row.id) == sheet.selected.as_ref());
+    if !listed {
+        match table.rows.first() {
+            Some(first) => {
+                sheet = demo.easy_area_sheet(area, Some(&first.id.clone()))?;
+                table = sheet.table.filtered(&state.filter);
+            }
+            None => {
+                sheet.hint = "Nothing matches: clear \"Find\" to see all lines.".to_owned();
+                sheet.selected = None;
+                sheet.detail = None;
+                // In the risk list "New item" needs no line; the tasks of the others all do.
+                for button in sheet
+                    .buttons
+                    .iter_mut()
+                    .skip(usize::from(state.easy_area == 0))
+                {
+                    button.form = None;
+                    button.suggested = false;
+                }
+            }
+        }
+    }
+    sheet.table = table;
+    Ok(sheet)
+}
+
 fn refresh(ui: &mut Ui, sender: app::Sender<Msg>, demo: &mut DemoApp, state: &ViewState) -> Shown {
+    show_view(ui, state.level);
+    if state.simple {
+        ui.status.set_label("");
+        ui.status.set_label_color(Color::Foreground);
+        let mut shown = Shown::default();
+        if ui.easy.find.value() != state.filter {
+            ui.easy.find.set_value(&state.filter);
+        }
+        match found_worksheet(demo, state) {
+            Ok(worksheet) => shown.easy = ui.easy.fill(sender, &worksheet, state.easy_area),
+            Err(error) => {
+                ui.status.set_label(&plain(&error));
+                ui.status.set_label_color(tone_colour(Tone::Red));
+            }
+        }
+        ui.window.redraw();
+        return shown;
+    }
     let (start, workspace) = build(demo, state);
     let at = state.at_text();
     let last_position = demo.history_last_position();
@@ -852,15 +1136,19 @@ fn refresh(ui: &mut Ui, sender: app::Sender<Msg>, demo: &mut DemoApp, state: &Vi
     {
         let mut data = ui.timeline_data.borrow_mut();
         data.events.clear();
+        data.recent = false;
         data.last = last_position;
         data.at = state.at;
     }
 
-    fill_menu(ui, state, &mut shown);
+    let counts = demo.menu_counts();
+    fill_menu(ui, state, &mut shown, &counts);
     if state.page.is_some() {
         ui.workspace_box.hide();
+        ui.page_find.show();
         ui.page_box.show();
     } else {
+        ui.page_find.hide();
         ui.page_box.hide();
         ui.page_box.clear();
         ui.workspace_box.show();
@@ -873,8 +1161,18 @@ fn refresh(ui: &mut Ui, sender: app::Sender<Msg>, demo: &mut DemoApp, state: &Vi
                 ui.timeline_data.borrow_mut().events = workspace.timeline.clone();
             }
             fill_page(ui, sender, demo, state, &mut shown);
+            if ui.timeline_data.borrow().events.is_empty() {
+                let mut data = ui.timeline_data.borrow_mut();
+                data.events = demo.recent_changes(RECENT_CHANGES);
+                data.recent = true;
+            }
         }
         None => {
+            {
+                let mut data = ui.timeline_data.borrow_mut();
+                data.events = demo.recent_changes(RECENT_CHANGES);
+                data.recent = true;
+            }
             ui.title.set_label("Pick an object on the left");
             ui.note.set_label(
                 "It becomes the centre: the thread down to it, everything it is linked to, and its layers.",
@@ -882,7 +1180,7 @@ fn refresh(ui: &mut Ui, sender: app::Sender<Msg>, demo: &mut DemoApp, state: &Vi
         }
         Some(Err(error)) => {
             ui.title.set_label("This object cannot be shown");
-            ui.status.set_label(error);
+            ui.status.set_label(&plain(error));
             ui.status.set_label_color(tone_colour(Tone::Red));
         }
         Some(Ok(workspace)) => {
@@ -902,7 +1200,7 @@ fn refresh(ui: &mut Ui, sender: app::Sender<Msg>, demo: &mut DemoApp, state: &Vi
             thread_label.set_label_size(13);
             ui.thread_row.fixed(&thread_label, 56);
             for (index, step) in workspace.thread.iter().enumerate() {
-                let mut button = Button::default().with_label(&step.title);
+                let mut button = Button::default().with_label(&plain(&step.title));
                 button.set_label_size(13);
                 button.set_tooltip(&step.id);
                 if step.id == workspace.object_id {
@@ -1004,7 +1302,7 @@ fn refresh(ui: &mut Ui, sender: app::Sender<Msg>, demo: &mut DemoApp, state: &Vi
         }
         Some(Err(error)) => {
             fill_card(ui, sender, None, &mut shown);
-            ui.card_id.set_label(&error);
+            ui.card_id.set_label(&plain(&error));
             ui.card_id.set_label_color(tone_colour(Tone::Red));
         }
         None => {
@@ -1027,101 +1325,6 @@ fn refresh(ui: &mut Ui, sender: app::Sender<Msg>, demo: &mut DemoApp, state: &Vi
     ui.timeline.redraw();
     ui.window.redraw();
     shown
-}
-
-/// Shows a form as a modal dialog. Returns the command line when the user confirms.
-fn form_dialog(form: &ActionForm) -> Option<String> {
-    let fields = form.fields();
-    let height = 110 + fields.len() as i32 * 32;
-    let mut dialog = Window::default()
-        .with_size(560, height)
-        .with_label(&form.label);
-    dialog.make_modal(true);
-    let mut column = Flex::default_fill().column();
-    column.set_margin(12);
-    column.set_pad(6);
-    let heading = label(&form.label, 15, true);
-    column.fixed(&heading, 24);
-    let mut getters: Vec<Box<dyn Fn() -> String>> = Vec::new();
-    for field in &fields {
-        let mut row = Flex::default().row();
-        let marker = if field.required { " *" } else { "" };
-        let name = label(&format!("{}{marker}", field.label), 13, false);
-        row.fixed(&name, 170);
-        match &field.kind {
-            FieldKind::Text => {
-                let mut input = Input::default();
-                input.set_value(&field.default);
-                getters.push(Box::new(move || input.value()));
-            }
-            FieldKind::Choice(choices) => {
-                let mut menu = Choice::default();
-                let mut values = Vec::new();
-                if !field.required {
-                    menu.add_choice("(none)");
-                    values.push(String::new());
-                }
-                for (value, text) in choices {
-                    menu.add_choice(&menu_label(text));
-                    values.push(value.clone());
-                }
-                let selected = values
-                    .iter()
-                    .position(|value| value == &field.default)
-                    .unwrap_or(0);
-                menu.set_value(selected as i32);
-                getters.push(Box::new(move || {
-                    usize::try_from(menu.value())
-                        .ok()
-                        .and_then(|index| values.get(index).cloned())
-                        .unwrap_or_default()
-                }));
-            }
-        }
-        row.end();
-        column.fixed(&row, 26);
-    }
-    let mut message = label("", 12, false);
-    message.set_label_color(tone_colour(Tone::Red));
-    column.fixed(&message, 18);
-    let mut buttons = Flex::default().row();
-    Frame::default();
-    let mut cancel = Button::default().with_label("Cancel");
-    buttons.fixed(&cancel, 90);
-    let mut ok = Button::default().with_label("Confirm");
-    buttons.fixed(&ok, 90);
-    buttons.end();
-    column.fixed(&buttons, 28);
-    column.end();
-    dialog.end();
-
-    let result = Rc::new(RefCell::new(None::<String>));
-    let form_copy = form.clone();
-    let chosen = result.clone();
-    let mut closing = dialog.clone();
-    ok.set_callback(move |_| {
-        let values = getters.iter().map(|get| get()).collect::<Vec<_>>();
-        match form_copy.command_line(&values) {
-            Ok(line) => {
-                *chosen.borrow_mut() = Some(line);
-                closing.hide();
-            }
-            Err(error) => {
-                message.set_label(&error);
-                message.redraw();
-            }
-        }
-    });
-    let mut cancelled = dialog.clone();
-    cancel.set_callback(move |_| cancelled.hide());
-    dialog.show();
-    while dialog.shown() {
-        if app::wait_for(0.05).is_err() {
-            break;
-        }
-    }
-    let line = result.borrow_mut().take();
-    line
 }
 
 fn open_in_browser(url: &str) -> Result<(), String> {
@@ -1155,6 +1358,15 @@ fn show_output(ui: &mut Ui, text: &str) {
     }
 }
 
+/// The file that keeps the settings between runs: `OPEN_EQMS_SETTINGS`, else a file beside
+/// the journal's default place.
+fn settings_path() -> std::path::PathBuf {
+    std::env::var_os("OPEN_EQMS_SETTINGS")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("open-eqms-desktop.settings"))
+}
+
 fn main() {
     let fltk_app = app::App::default().with_scheme(app::Scheme::Gtk);
     let (sender, receiver) = app::channel::<Msg>();
@@ -1167,9 +1379,18 @@ fn main() {
         sender,
         demo,
         journal,
-        Box::new(form_dialog),
+        Box::new(form_dialog::ask),
         Box::new(open_in_browser),
     );
+    let settings = settings_path();
+    if let Some(level) = std::fs::read_to_string(&settings)
+        .ok()
+        .and_then(|text| friendliness::from_settings(&text))
+    {
+        controller.set_level(level);
+        controller.redraw();
+    }
+    controller.settings_file = Some(settings);
     controller.ui.window.show();
     if let Some(problem) = problem {
         controller.set_status(&problem);
@@ -1289,12 +1510,6 @@ mod tests {
         // Centring on an object leaves the page for the workspace.
         state.centre_on("q-0012");
         assert_eq!(state.page, None);
-    }
-
-    #[test]
-    fn menu_labels_are_escaped() {
-        assert_eq!(menu_label("a/b & c"), "a\\/b && c");
-        assert_eq!(menu_label("_x"), "x");
     }
 
     #[test]

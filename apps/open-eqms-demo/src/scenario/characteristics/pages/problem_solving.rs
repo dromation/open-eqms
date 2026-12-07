@@ -191,6 +191,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+            charts: Vec::new(),
             id: "why".to_owned(),
             title: "5 Why".to_owned(),
             description:
@@ -347,6 +348,7 @@ impl DemoApp {
         columns.extend(six_m().map(title_case));
         columns.push("Categories".to_owned());
         Ok(Page {
+charts: Vec::new(),
             id: "ishikawa".to_owned(),
             title: "Ishikawa / 6M".to_owned(),
             description: "Possible causes of each 8D problem by category: man, machine, method, material, measurement, environment.".to_owned(),

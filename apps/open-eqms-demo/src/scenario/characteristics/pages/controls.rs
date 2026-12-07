@@ -125,6 +125,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+            charts: Vec::new(),
             id: "prevention".to_owned(),
             title: "Prevention Controls".to_owned(),
             description:
@@ -367,6 +368,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+charts: Vec::new(),
             id: "detection".to_owned(),
             title: "Detection Controls".to_owned(),
             description: "Control Plan controls that find failure causes before the part leaves, and the detection they give.".to_owned(),

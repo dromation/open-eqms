@@ -132,6 +132,69 @@ impl DemoApp {
         outcome
     }
 
+    pub fn easy_item(
+        &mut self,
+        subject_name: &str,
+        characteristic_name: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.easy_item_inner(subject_name, characteristic_name, args);
+        self.record_history("easy-item");
+        outcome
+    }
+
+    pub fn easy_risk(
+        &mut self,
+        assignment_id: &str,
+        mode: &str,
+        cause: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.easy_risk_inner(assignment_id, mode, cause, args);
+        self.record_history("easy-risk");
+        outcome
+    }
+
+    pub fn easy_detection(&mut self, cause_id: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.easy_detection_inner(cause_id, args);
+        self.record_history("easy-detection");
+        outcome
+    }
+
+    pub fn set_prevention(
+        &mut self,
+        cause_id: &str,
+        prevention: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.set_prevention_inner(cause_id, prevention, args);
+        self.record_history("set-prevention");
+        outcome
+    }
+
+    pub fn issue_instruction(&mut self, subject_id: &str) -> Result<String, String> {
+        let outcome = self.issue_instruction_inner(subject_id);
+        self.record_history("issue-instruction");
+        outcome
+    }
+
+    pub fn record_training(
+        &mut self,
+        instruction_id: &str,
+        person: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.record_training_inner(instruction_id, person, args);
+        self.record_history("record-training");
+        outcome
+    }
+
+    pub fn correct_text(&mut self, line_id: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.correct_text_inner(line_id, args);
+        self.record_history("correct-text");
+        outcome
+    }
+
     pub fn add_action(
         &mut self,
         cause_id: &str,
@@ -157,6 +220,111 @@ impl DemoApp {
     ) -> Result<String, String> {
         let outcome = self.add_evidence_inner(target_id, title, args);
         self.record_history("add-evidence");
+        outcome
+    }
+
+    pub fn add_production_order(&mut self, title: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_production_order_inner(title, args);
+        self.record_history("add-production-order");
+        outcome
+    }
+
+    pub fn report_production(&mut self, order_id: &str, done: &str) -> Result<String, String> {
+        let outcome = self.report_production_inner(order_id, done);
+        self.record_history("report-production");
+        outcome
+    }
+
+    pub fn set_order_status(&mut self, order_id: &str, status: &str) -> Result<String, String> {
+        let outcome = self.set_order_status_inner(order_id, status);
+        self.record_history("set-order-status");
+        outcome
+    }
+
+    pub fn add_maintenance(&mut self, title: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_maintenance_inner(title, args);
+        self.record_history("add-maintenance");
+        outcome
+    }
+
+    pub fn set_maintenance_status(&mut self, id: &str, status: &str) -> Result<String, String> {
+        let outcome = self.set_maintenance_status_inner(id, status);
+        self.record_history("set-maintenance-status");
+        outcome
+    }
+
+    pub fn add_activity(&mut self, what: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_activity_inner(what, args);
+        self.record_history("add-activity");
+        outcome
+    }
+
+    pub fn trace_claim(&mut self, claim_id: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.trace_claim_inner(claim_id, args);
+        self.record_history("trace-claim");
+        outcome
+    }
+
+    pub fn add_claim(&mut self, title: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_claim_inner(title, args);
+        self.record_history("add-claim");
+        outcome
+    }
+
+    pub fn add_claim_member(
+        &mut self,
+        claim_id: &str,
+        name: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_claim_member_inner(claim_id, name, args);
+        self.record_history("add-claim-member");
+        outcome
+    }
+
+    pub fn set_claim_step(
+        &mut self,
+        claim_id: &str,
+        step: &str,
+        status: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.set_claim_step_inner(claim_id, step, status, args);
+        self.record_history("set-claim-step");
+        outcome
+    }
+
+    pub fn add_claim_cause(
+        &mut self,
+        claim_id: &str,
+        failure: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_claim_cause_inner(claim_id, failure, args);
+        self.record_history("add-claim-cause");
+        outcome
+    }
+
+    pub fn close_claim(&mut self, claim_id: &str, lessons: &str) -> Result<String, String> {
+        let outcome = self.close_claim_inner(claim_id, lessons);
+        self.record_history("close-claim");
+        outcome
+    }
+
+    pub fn set_kpi_target(
+        &mut self,
+        kpi: &str,
+        target: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.set_kpi_target_inner(kpi, target, args);
+        self.record_history("set-kpi-target");
+        outcome
+    }
+
+    pub fn add_msa_study(&mut self, title: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_msa_study_inner(title, args);
+        self.record_history("add-msa-study");
         outcome
     }
 

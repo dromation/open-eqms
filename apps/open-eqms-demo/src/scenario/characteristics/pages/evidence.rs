@@ -174,6 +174,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+            charts: Vec::new(),
             id: "evidence".to_owned(),
             title: "Evidence & Tests".to_owned(),
             description: "Recorded proof for PFMEA actions and Control Plan controls.".to_owned(),
@@ -421,6 +422,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+charts: Vec::new(),
             id: "validation".to_owned(),
             title: "Validation Trajectory".to_owned(),
             description: "Whether each completed action worked, validation by validation, and what happened to its PFMEA line.".to_owned(),

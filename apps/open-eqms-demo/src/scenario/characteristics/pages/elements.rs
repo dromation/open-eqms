@@ -293,6 +293,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+charts: Vec::new(),
             id: "failuremodes".to_owned(),
             title: "Failure Modes".to_owned(),
             description: "Every failure mode with the risk of its causes, the actions on them and the 8D reports opened on it.".to_owned(),
@@ -477,6 +478,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+charts: Vec::new(),
             id: "effects".to_owned(),
             title: "Effects".to_owned(),
             description: "What the failure modes lead to, how severe it is, and whether the risk went down since first rated.".to_owned(),
@@ -646,6 +648,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+            charts: Vec::new(),
             id: "causes".to_owned(),
             title: "Causes".to_owned(),
             description: "Failure causes by type, with their prevention and detection controls."

@@ -252,6 +252,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+charts: Vec::new(),
             id: "processflow".to_owned(),
             title: "Process Flow".to_owned(),
             description: "Every subject in order, the product and process characteristics at each one, and how far the Control Plan and the PFMEA cover them.".to_owned(),

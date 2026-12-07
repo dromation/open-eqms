@@ -107,10 +107,26 @@ cargo fmt -p <crate>
 
 ## Current state (2026-12-05)
 
-- Test counts, all passing (run 2026-12-05): demo 107 (+1 ignored, decision 15), desktop 9
+- Test counts, all passing (run 2026-12-06): demo 117 (+1 ignored, decision 15), desktop 10
   (+1 ignored: the window snapshot, run on request), event-engine 26, object-runtime 30,
   process-engine 16, query-engine 66, runtime-contracts 15, security 18, transaction-engine 22.
   fmt and clippy `--workspace --all-targets --all-features -D warnings` clean.
+- **Not committed:** the easy view, correcting wording, DFMEA, work instructions and
+  training (last log entries) are in the working tree on top of
+  `feature/demo-quality-model-and-desktop`.
+- **What runs behind (owner, 2026-12-05).** FMEA and the characteristics diagram (the
+  owner's "SDFC") work in the background; the FMEA the user opens is DFMEA and PFMEA only.
+  Predictive and other FMEA kinds come later (not started, on purpose). Quality must also
+  produce work instructions, trainings and the like.
+  - One analysis, two views: a cause of type `design` is a DFMEA line, every other cause a
+    PFMEA line (`page dfmea`, `page pfmea`).
+  - "New risk" may name the characteristic it comes from; that records the diagram link
+    (`influences`, hypothesized). Lines show what influences them.
+  - Work instructions (`scenario/characteristics/instructions.rs`, `instruction_model.rs`):
+    text derived per part or process; `issue-instruction` keeps a revision; a change of the
+    records makes it out of date by comparison, nothing is stored for that; `record-training`
+    is per revision, and who has only an earlier one is listed to train again. The easy
+    view's next step leads there once every line of the part is dealt with.
 - **Committed 2026-12-05, not pushed:** all work since `87edbae` is on the local branch
   `feature/demo-quality-model-and-desktop` (runtime conformance suites `b37b43a`; SPEC-009 /
   ADR-0006 drafts `405e520`; demo `7790e25`; desktop window `21110a7`; then this file).
@@ -120,11 +136,19 @@ cargo fmt -p <crate>
 - **GUI.** Derived from PRS-000 (object-centric, digital thread, layers, timeline) and laid
   out after the owner's Open-EQMS M1 design `apps\open_eqms\open-eqms-html\open_eqms.html`
   (concepts only, no code). The Open FMEA HTML versions were examples only.
+  - **Easy view (owner, 2026-12-05: a simpler way and a simpler GUI).** The window opens on
+    one list (item, what can go wrong, cause, prevention, detection, priority, next step), one
+    button per task with a short form, and the selected line in plain words. "Full view" shows
+    everything described below; "Simple view" goes back. Demo: `scenario/characteristics/easy.rs`
+    (`easy-item`, `easy-risk`, `easy-detection`, `set-prevention`, `correct-text`,
+    `show-worksheet`);
+    desktop: `easy_view.rs`, `form_dialog.rs`.
   - View Models (`apps/open-eqms-demo/src/view_model.rs`, toolkit-neutral): `ObjectWorkspace`
     (centre, thread, context, PRS-000 layers, isolated layer page, forms, timeline),
     `ObjectCard`, `ActionForm`, start page, search page; renderers: text, HTML.
   - Command line: `workspace [<object-id>] [--layer=..] [--select=..] [--as-of=..]`.
-  - Window: `cargo run -p open-eqms-desktop` (FLTK, ADR-0008). Opens on the command center.
+  - Window, full view: `cargo run -p open-eqms-desktop` (FLTK, ADR-0008), then "Full view";
+    it opens on the command center.
     Left: the M1 menu (the open entry lists its pages) and the object list. Centre: a page
     (KPI cards, action buttons, tables, detail, findings) or the object workspace (thread,
     layer tabs on two lines, context, layer). Right: context panel (Properties / Relations /
@@ -137,7 +161,7 @@ cargo fmt -p <crate>
     driving the real widgets without showing the window (`controller.rs`, Windows only);
     nobody has tried it by hand yet, and the modal form dialog, the timeline strip and the
     past-state slider drag are not covered.
-  - There are 19 built pages (`AVAILABLE_PAGES`); `page <id> [--select=..] [--as-of=..]` shows
+  - There are 22 built pages (`AVAILABLE_PAGES`); `page <id> [--select=..] [--as-of=..]` shows
     one on the command line, `page` alone the command center.
 - **Evidence and validation.** `quality.evidence` and `quality.validation` are implemented
   in the demo, with journalled `add-evidence` / `validate-action`, pages, workspace thread
@@ -1250,3 +1274,531 @@ Newest entry last. Earlier history is in `git log` and in `architecture/product/
   ownership" on drive D:), so it proved nothing and was redone with `git archive`; no git
   setting was changed.
 - Left open: merge and push; the other owner items listed above.
+
+### 2026-12-05 - Claude - easy view: simpler detection, prevention and control
+- Owner: "continue, but we must also add a simpler way to do detection and with it
+  prevention, as well as control and others; above all a simpler GUI" (Slovene).
+- Did (demo, add-on module `easy.rs`): `easy-item` (level, part, characteristic and assignment
+  in one step, reusing what exists and refusing contradicting values), `easy-risk` (failure
+  mode and first cause), `easy-detection` (Control Plan control and its link to the cause),
+  `set-prevention` (new capability: prevention could only be written when a cause was created).
+  Each checks all input before writing and is one journal and history line. `show-worksheet`
+  and the `Worksheet` View Model give every line a next step by a fixed rule: risk, cause,
+  prevention, detection, then an action when AP is H and none is live.
+- Did (desktop): the window opens on the easy view; nine buttons, enabled by the selected line,
+  next step highlighted; a refused form comes back with the reason and what was typed.
+- Fixed (full view too): a required list with no default silently started at its first entry,
+  so severity, occurrence or detection could be saved as 1 untouched. It now starts at
+  "(choose)".
+- Choices made, for the owner to change: easy view is the start view; a new part goes to the
+  most detailed structure level (or a level "Part" is created); effect level "end" and cause
+  type "process" are the defaults of `easy-risk`; sample size starts at 1.
+- Verified: fmt, clippy `--workspace --all-targets --all-features -D warnings`, `cargo test
+  --workspace`; the widgets driven from an empty application to a complete line (window not
+  shown); view and dialog drawn to images and looked at; the new commands run as separate
+  processes and replayed from a throwaway journal; release window started and closed. No new
+  dependency. Not committed.
+- Left open: nobody has used it by hand; UI text is English only (localizable text, AGENTS.md
+  rule 16); the easy view cannot rename or delete anything (no commands for that yet).
+
+### 2026-12-05 - Claude - correcting wording from the easy view
+- Owner: "ok, continue". Took the first gap the previous entry left: nothing could be fixed.
+- Did: `correct-text <line-id>` (part or process name, failure mode, effect, cause,
+  prevention, the linked check's name, frequency and reaction) and a "Correct text" button
+  with every text of the line filled in. Only what differs is written; each record gets a new
+  version and an audit transaction with old and new wording; duplicate names are refused;
+  everything is checked before the first write.
+- Fixed with it: 8D closing (D7) took any change of the cause as "PFMEA line updated", so a
+  corrected spelling would have satisfied it. Corrections are now not counted. (A change of
+  status alone still counts, as before.)
+- Not offered, on purpose: characteristic names (assignments pin the definition version,
+  SPEC-008 5.1), requirement, ratings, action text, who and due.
+- Verified: fmt, clippy `--workspace --all-targets --all-features -D warnings`, `cargo test
+  --workspace`; the button driven in the window test; view and dialog drawn to images.
+  Not committed.
+- Left open, for the owner:
+  - Taking a line off the list. `end-assignment` exists (full view), and the easy view,
+    `show-fmea` and `show-control-plan` leave ended assignments out, but the PFMEA and risk
+    pages still list their causes (since before the easy view). Decide what ended items
+    should do there before the easy view offers it. Single causes and failure modes have no
+    way to be retired at all.
+  - Whether a characteristic's name may be corrected.
+  - Slovene (or other) UI text, with a localization approach (AGENTS.md rule 16).
+
+### 2026-12-05 - Claude - DFMEA, diagram links, work instructions and training
+- Owner: FMEA and the SDFC (system diagram of functional characteristics) must for some
+  things work behind, not in front; FMEA is accessed, but only DFMEA and PFMEA, predictive
+  and others later; look at the HTML version; in Quality, instructions, trainings and other
+  things must be created too.
+- Read: the Open FMEA HTML version has the characteristics base and "Characteristics Flow"
+  as the shared base of DFMEA and PFMEA; it has no work instructions or training. Concepts
+  only; nothing copied.
+- Did: what "Current state" lists under "What runs behind": `page dfmea` / PFMEA split;
+  `easy-risk --from=<assignment>`; types `quality.work_instruction` and `quality.training`;
+  commands `issue-instruction`, `record-training`, `show-instruction`; pages Work
+  Instructions (changed lines marked before a new revision) and Training; buttons
+  "Instruction" and "Training" in the easy view (now two rows), "Where the cause lies" and
+  "Comes from" in "New risk". Command center says "FMEA lines at AP H".
+- Fixed with it: the window dropped everything after `@` in titles and form headings
+  ("Porosity @ Press" showed as "Porosity"); a page's short list could be squeezed to
+  nothing by longer tables below it (the longest table now takes the free space).
+- Content only: new Object Types registered by the demo; no Runtime change, no dependency.
+- Verified: fmt, clippy `--workspace --all-targets --all-features -D warnings`, `cargo test
+  --workspace`; the new buttons driven in the window test and replayed from its journal;
+  views drawn to images and looked at; release window built, not started. Not committed.
+- Left open, for the owner:
+  - Is the DFMEA/PFMEA rule (by type of cause) right?
+  - Revisions are not approved or signed by anyone. Who releases an instruction?
+  - What else Quality must produce (checklists, one-point lessons, control plan print,
+    audit plan, ...). No print or export of an instruction yet.
+  - Whether the Failure Modes / Effects / Causes / Controls pages should leave the menu,
+    now that FMEA is reached through DFMEA and PFMEA. They are still there.
+  - The characteristics diagram is filled and listed, not drawn in the window
+    (`export-characteristics` gives Graphviz).
+  - Earlier items stay open (ended items on risk pages, names, UI language).
+
+### 2026-12-05 - Claude - the official logo
+- Owner: "use the official Open EQMS logo".
+- Source: `apps\open_eqms\old\openeqms\v02\open_eqms\logo\OEQMS_logo.png`, the logo without a
+  background (transparent around and inside the ring). The first attempt used the brochure's
+  `logo_trimmed.png`, which has a white background; the owner pointed that out.
+- Square copies, scaled down and otherwise unchanged:
+  `apps/open-eqms-demo/assets/open-eqms-logo-256.png` and `-64.png`; code in
+  `apps/open-eqms-demo/src/brand.rs`.
+- Shown in the window header (both views), as the icon of the window and its dialogs, and
+  in the HTML view (header and tab icon, held in the page itself).
+- Verified: fmt, clippy, `cargo test --workspace`; header drawn to an image and looked at.
+  The title-bar and task-bar icon and the browser view were not looked at. Not committed.
+- Left open, for the owner: the `.exe` file itself has no icon in Explorer (that needs a
+  resource build step, a new build dependency). The repository is GPL-2.0 and public: say
+  whether the logo is covered by that licence or reserved, before it is pushed.
+
+
+### 2026-12-06 - Claude - FMEA views from the HTML version, icons to pick, forms on pages, Find
+- Owner: copy the other contents of the Open FMEA HTML version; Open-EQMS must be very
+  user friendly; SPC and MSA must be added; icons for functions, failures, control methods
+  and detection; there are GUI pictures to follow.
+- References read: `apps\open_fmea\open_fmea.html` (2026-10-01) and the GUI mockups in
+  `apps\open_fmea\architecture\mockups\` (mockup-04 home, mockup-11 DFMEA).
+- DFMEA and PFMEA: table has Effect, Prevention and Detection columns; new views Structure
+  tree, Risk ranking and Action tracker (`page dfmea-structure`, `-ranking`, `-actions`),
+  built from the same records (`scenario/characteristics/pages/fmea.rs`).
+- Page buttons open the same form as the easy view for the selected row, instead of putting
+  a command into the command box (`DemoApp::easy_form`). From the DFMEA a new cause starts
+  as a design cause.
+- Icons to pick (own SVG line icons, `apps/open-eqms-demo/src/icons.rs`, no new
+  dependency): common defects, ways of detection, control methods, where a cause lies,
+  what a characteristic is about (`FieldKind::Pick`); icons on the easy view's buttons.
+  The text an icon fills in can be changed.
+- "Find" over the easy view's list and over page tables.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features`, release
+  build, window and dialogs drawn to images and looked at. Not used by hand. Not committed.
+- Not done, next in this order: (1) diagram in the window where functions/characteristics
+  and failures are drawn with icons and connected by clicking; (2) SPC (control charts,
+  Cp/Cpk); (3) MSA (gauge R&R). From the HTML still missing: Functions, Interface Matrix,
+  Parameter Diagram, Poka-Yoke page, engineering context tree, FMEA projects and team,
+  RPN trend and charts, import/export. System FMEA and preventive FMEA stay later (owner).
+
+### 2026-12-06 - Claude - More icons ("Še več jih dodaj")
+- About 45 new line icons in `icons.rs`. Lists to start a text from are longer: 24 defects,
+  20 ways of detection, 20 properties. Four more fields are now icon picks with closed lists:
+  Measured as, Special class (optional: click the icon again to take it back), Type of
+  action, New status. The lists equal the model constants (test).
+- The menu on the left has an icon per area and per page (`icons::area_icon`, `page_icon`).
+- The dialog shows 8 icons to a row and is wider (1060).
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features`, release
+  build, snapshots looked at. Not used by hand. Not committed.
+
+### 2026-12-06 - Claude - SPC and MSA
+- New page "SPC Control Charts" (`page spc`, views `spc-xbar3|4|5`): I-MR and Xbar-R control
+  charts and Cp, Cpk, Pp, Ppk of the numeric values recorded with `record-value`, with
+  signals (beyond a limit, 8 on one side, 6 in a trend). Values are read through the Query
+  Engine (measurement source, sorted by position); the limits of the requirement are read from
+  its text (`<= 30`, `>= 55`, `20-30`, `10 +/- 0.5`). Pure arithmetic in `spc_model.rs`.
+- New page "MSA Gage R&R" (`page msa`) and command `add-msa-study <title> --appraisers=N
+  --parts=N --trials=N --values=.. --date=YYYY-MM-DD [--control=<id>] [--tolerance=x]`
+  (record `quality.msa-study`, added and never changed; 32 mutating commands now). Gage R&R by
+  the AIAG average and range method (`msa_model.rs`): repeatability, reproducibility, part
+  variation, categories, share of the tolerance, range chart, points to look at. The "New
+  study" button opens a form. Figures are worked out when the page is shown.
+- New in the View Model: `Chart` (`Page.charts`), drawn as a text plot, an inline SVG and by
+  hand in the window (`page_view.rs`). Every `Page` literal got `charts`.
+- Demo-level: the Baseline puts statistics in a Statistics Engine that has no SPEC; both
+  models move there when it does (decision for the owner: SPEC and ADR for it).
+- The text box under Command is lower (46 instead of 80) so the page gets more room.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features`, snapshots
+  looked at. Not used by hand. Not committed.
+- Found: `open-eqms-html\open_eqms.container` (JSON, `open-eqms-container` v1, demo company
+  with 41 objects) and `open_eqms.html`, the owner's M1 prototype. The Rust apps neither read
+  nor write that container; import/export waits for the owner's decision on the format.
+- Not done: diagram with icon linking, the look of the mockups, Functions, Interface Matrix,
+  Parameter Diagram, Poka-Yoke, context tree, MSA other methods (ANOVA), attribute MSA.
+
+### 2026-12-06 - Claude - Operations, Production, Maintenance
+- The three entries of the OPERATIONS menu group are pages now (`operations`, `production`,
+  `maintenance`), after the owner's M1 HTML (orders and machines; maintenance). A machine is a
+  registered asset of class `machine` (the asset register of the first slice); orders and
+  maintenance point at it. What a machine is doing now (running an order, in maintenance, out
+  of service, idle) is worked out when the page is shown, never stored.
+- New records (`operations_model.rs`, `quality`-style content types): `operations.production-order`
+  (title, product, quantity, done, due, machine, customer, status) and `operations.maintenance`
+  (title, machine, kind preventive|corrective|inspection, planned, status). Statuses for both:
+  planned -> in_progress -> completed, or cancelled from planned/in_progress; a finished one
+  stays so.
+- New commands (37 mutating now): `add-production-order`, `report-production <order> <done>`
+  (the first piece starts the order, the last completes it; more than ordered is refused),
+  `set-order-status` (completing needs everything reported), `add-maintenance`,
+  `set-maintenance-status`.
+- Pages: Operations (machines with their state now, open orders, next maintenance; pick a
+  machine for its orders and maintenance), Production (orders by due date with progress),
+  Maintenance (by planned date). A finding on each page names open work planned on a machine
+  that is in maintenance or out of service. Buttons open forms with icons (kind, next status);
+  "New order" and "New maintenance" preset the machine picked on the Operations page.
+- Not done: no "today", so no overdue (open owner decision on the definition of today);
+  no operators, shifts, scrap or downtime reasons, no link from an order to a Control Plan or
+  to the product's FMEA, no OEE; the owner's container objects (`production_order`, `machine`,
+  `maintenance`) are not imported.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features`, snapshots looked
+  at. Not used by hand. Not committed.
+
+### 2026-12-06 - Claude - KPIs
+
+- Added a KPI layer (demo-level, `kpi_model.rs`): a catalogue of 10 KPIs, each counted from
+  named records at display time (nothing derived is stored): risks of priority High,
+  actions done, done actions proved effective, special characteristics without a control,
+  gauges in service, characteristics with Cpk of 1.33 or more, measurement systems not
+  rejected (Gage R&R), machines available, corrective maintenance open and orders on a stopped machine. Each
+  has a direction (at most / at least), a target and a warning line.
+- Targets are records (`kpi.target`, added and never changed, the newest wins) set with
+  `set-kpi-target <kpi-id> <target> [--warning=n]` (38 mutating commands now) or the "Set
+  target" button. The starting targets are in the catalogue.
+- Page KPIs (Analytics): cards on target / watch / off target / no data, a table with value,
+  target, status, area and what was counted, a panel showing how the picked KPI is counted
+  and which records to look at, and a finding listing the off-target ones. KPIs that are off
+  target also appear in the command centre attention list.
+- Not done: the Baseline's Statistics Engine and KPI Engine have no SPEC, so this is
+  demo-level arithmetic to be moved there (owner decision: SPEC and ADR); no trends over time,
+  no user-defined KPIs, no OEE; the KPI ids are not objects, so the right panel stays empty.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features`, release build,
+  snapshot looked at. Not used by hand. Not committed.
+
+### 2026-12-06 - Claude - HTML version button
+
+- The owner confirmed `open-eqms-html\open_eqms.html` as the GUI mockup and wants the desktop
+  app to open it as well as keep "Open in browser" (the plain desktop app and the container
+  stay as they are). New top-bar button "HTML version" opens that file in the default browser.
+- The file is the owner's and is not in this repository (it holds a demo company): it is the
+  file `OPEN_EQMS_HTML` names, or else `open_eqms.html` / `open-eqms-html/open_eqms.html` found
+  in the working directory, beside the program and in the folders above them. Not found: the
+  status line says so and names the variable. No server, no dependency (PRS-000 section 14).
+- Not connected: the HTML version shows its own demo data, not this application's. Exporting
+  the application's state as an `open-eqms-container` the HTML can open waits for the owner's
+  decision on the exchange format.
+- Verified: fmt, clippy `-D warnings`, desktop tests (a test of the file search), release build,
+  snapshot looked at. The browser was not started from the window by hand. Not committed.
+
+### 2026-12-06 - Claude - SHARK button
+
+- The owner supplied `open_shark.html` (Open SHARK: a prototype of a hunt for causes with BLOOD
+  signals, PREY hypotheses with evidence maturity R0-R5, an evidence matrix, an influence graph
+  and a timeline; simulated data) and asked for a top-bar button for it. New button "SHARK"
+  opens it in the default browser, found like the HTML version: `OPEN_EQMS_SHARK` names the
+  file, else `open_shark.html` is looked for beside the program, in the working directory and
+  the folders above them (also inside `open-eqms-html`). The file was copied beside
+  `open_eqms.html` in the owner's `open-eqms-html` folder; it is not in this repository.
+- The search is now one function for any such file (`find_html_file`), tested once.
+- Not done: SHARK as a module of the application (signals, hypotheses, evidence maturity
+  recorded by Rust) would need a SPEC and an ADR, and a decision on how it relates to the
+  8D / Five-Why / Ishikawa pages and the evidence model; nothing written yet.
+- Verified: fmt, clippy `-D warnings`, desktop tests, release build. The button was not pressed
+  by hand. Not committed.
+
+### 2026-12-06 - Claude - SHARK in the menu, EQMS browser, Container menu
+
+- Owner corrections: Open SHARK belongs in the side menu directly below Quality (not a button in
+  the top bar); the button that opens `open_eqms.html` is to be called "EQMS browser" (it is
+  not the plain "Open in browser" of the page being shown); and the Container is to be in the
+  top bar as in the mockup.
+- Menu: a line "SHARK" (new fin icon) right below Quality, also when Quality is open and lists
+  its pages; a click opens `open_shark.html` in the browser (found as before). It is not a page
+  of the application, so the line is made in the desktop menu, not in `navigation()`.
+- Top bar: "EQMS browser" (was "HTML version"), and a "Container" menu with "Open container..."
+  and "Save container as...". The container is the file that holds everything recorded (the
+  journal): saving copies it, opening rebuilds the application from another one and records to
+  it from then on. This is NOT the `open-eqms-container` JSON of the HTML mockup: converting
+  to and from that, so the EQMS browser shows this application's data, still waits for the
+  owner's decision on the exchange format.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features` (menu test for
+  SHARK, window test for the Container menu with the file dialog stood in for), release build.
+  The system file dialog and the browser start were not used by hand. Not committed.
+
+### 2026-12-06 - Claude - One Browser button
+
+- Owner: "Open in browser" and "EQMS browser" should be one button. They are now one top-bar
+  menu button "Browser" with two entries: "This view, live data" (the page shown, served as
+  HTML as before) and "EQMS browser (HTML version)" (`open_eqms.html`). Chosen over a single
+  click that opens one of them because the two show different data (this application's, and the
+  mockup's demo data); if the owner meant a switch that opens only one, say so. The button is
+  now also shown in the simple view, where "Open in browser" was hidden.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features`, release build,
+  snapshot looked at. Not committed.
+
+### 2026-12-06 - Claude - Settings: friendliness slider 1 to 5
+
+- Owner: a really user friendly GUI, raised like a slider from 1 to 5, where 5 has many more
+  icons and less typing, and 1 is the detailed micromanagement.
+- Top-bar button "Settings" opens a dialog with one slider, 1 to 5, and the meaning of the
+  level written below it as it moves (Default button = 4). The level is kept in
+  `open-eqms-desktop.settings` (`OPEN_EQMS_SETTINGS` names another file; line
+  `friendliness=3`; the older `interface=simple|detailed` is still read). New module
+  `friendliness.rs` is the one place that says what a level means:
+  1 Micromanagement: full view, command line and output, timeline, plain menu without pictures,
+  every field; 2 Detailed: the same with menu pictures; 3 Balanced: full view without the
+  command line (all by mouse); 4 Friendly (default): the easy view, one list and a large picture
+  button per task, every field of a form; 5 Very friendly: the easy view, and a form asks only
+  what must be answered, every other field takes its default.
+- The old "Simple view" / "Full view" button is a quick switch between 4 and 2.
+- Not done: levels differ by what is shown and asked, not yet by how much is drawn as pictures
+  inside forms and pages (more picks instead of typed fields, larger buttons); level 5 is the
+  easy view, which covers the risks and controls only, not the other pages; the dialog was not
+  looked at (no snapshot of it) and the system was not used by hand.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features` (what each level
+  shows in the window, the settings file, the form reduction), release build. Not committed.
+
+### 2026-12-07 - Claude - Easy view: Machines, Production, Maintenance, KPIs
+
+- The easy view (friendliness 4 and 5) was only the risk list. It now has a row of five large
+  picture buttons at the top: Risks, Machines, Production, Maintenance, KPIs; the one shown is
+  pressed in blue. Each area is the same screen: a list, the selected line in plain words (one
+  line for each column, the page's own detail and findings) and one large button per task with
+  an icon (New order, Report production, Order status, New maintenance, Maintenance status,
+  Set target), each opening the form the page button opens.
+- Built from the pages, not counted again: `easy_area_sheet` (new file `easy_areas.rs`, in the
+  boundary test) takes the page's first table as the list and the page's task buttons as
+  buttons; `EASY_AREAS` in `view_model.rs` names the areas. The heading is now "What do you want
+  to do?" (a heading that followed the area did not redraw in the snapshot, so it was dropped
+  as the area buttons already say where you are).
+- Not done: SPC, MSA, Quality pages, Risks pages (matrix, trajectory) and the other pages are not
+  in the easy view; the "Now" column of the machine list is cut at its width; level 5 hides
+  optional fields in these forms too, which was not looked at in a dialog; no pick-by-picture
+  for the machine in the order form beyond what it had.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features` (demo: the areas
+  and their buttons; window: switching area, reporting production through the form),
+  snapshots of the three areas and of the Settings dialog looked at, release build. Not used
+  by hand. Not committed.
+
+### 2026-12-07 - Claude - Easy view: SPC and MSA, charts, status columns
+
+- Two more areas of the easy view (now seven buttons): SPC (characteristics with recorded
+  values, Cpk and reading in plain words, signals; task "Record value") and MSA (Gage R&R
+  studies; task "New study"). `Worksheet` gained `charts`: the page's charts come along and are
+  drawn between the list and the buttons, so the individuals and moving-range charts and the
+  range chart of a study are seen in the easy view too (the chart code of the page view is
+  shared, `page_view::charts`). "Record value" is the form of the assignment (`centre_forms`,
+  now `pub(super)`), not a new one.
+- Status columns are wider (a status is drawn in brackets and bold): "[in maintenance]" and
+  "[running q-0027]" are no longer cut.
+- Not done: the other SPC views (subgroup charts) and the capability charts are only on the full
+  page; Risks pages (matrix, trajectory), Quality lists and the rest are not in the easy view;
+  the MSA easy form is the page form, not a picture-based one.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features` (demo tests of
+  both areas), snapshots of both looked at, release build. Not used by hand. Not committed.
+
+### 2026-12-07 - Claude - Menu counts and a timeline that is never empty
+
+- From the mockup (`open_eqms.html`): a number beside each menu entry that holds something, and
+  an event timeline with dots. Menu: `menu_counts` (in `easy_areas.rs`) counts machines
+  (Operations), production orders, maintenance, controls (Quality), characteristics
+  (Engineering) and risk lines (Risks); an entry with nothing in it shows no number. Counts come
+  from the Query Engine through the existing helpers; they follow the current state.
+- Timeline: on menu pages and when nothing is centred it was an empty strip saying "pick an
+  object". It now shows the latest 60 changes of everything (`recent_changes`), dot by layer
+  (a new purple one for operations), and a click goes to that change as before. With an object
+  centred it still shows that object's own changes.
+- Not done: Quality and Engineering numbers are a choice of one count each (controls,
+  characteristics), not the mockup's quality events; the dots have no labels or dates (the
+  demo has no clock); the mockup's top bar (company / site scope, user chip) and the AI copilot
+  box are not built.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features` (a demo test for
+  both), snapshots looked at, release build. Not used by hand. Not committed.
+
+### 2026-12-07 - Claude - Customer Claims: the workflow of a claim, from the owner's workbook
+
+- The owner shared a claims workbook (kept outside the repository) and asked for its forms and
+  its logic only, plus whatever Open-EQMS did not have. Nothing of its data, customers, parts
+  or people is in the repository; only the shape of the workflow. The "worth more than 5000
+  needs the deeper analysis" rule is the owner's rule of thumb, kept as the constant
+  `DEEP_ANALYSIS_ABOVE` with the note that a Content Package would set it.
+- New demo content `claims_model.rs` (four object types: claim, claim step, claim team member,
+  claim cause) and the logic as pure functions: ten steps in four parts (intake: information,
+  drawing and parameters, charts; parts: receive and sort, visual against the defect
+  catalogue, measure; cause and action: root cause, action plan, 8D report; closure with
+  lessons learned). The state of a claim (new, in progress, closed), how far it is, and the next
+  step are worked out from the steps when a page is shown, never stored.
+- Rules (`can_set`, `can_close`): a skipped step needs a reason in `--note`; the action plan
+  (3-2) needs at least one cause; the 8D (3-3) follows the plan; the last step is completed only
+  by `close-claim`, which needs the lessons learned and every other step finished or skipped;
+  a closed claim changes no more (steps, causes, team). The cause table is the 5M+E (man,
+  machine, method, material, measurement, environment) with severity 1-10 and a focus flag.
+- Five new journaled commands (`MUTATING_COMMANDS` is now 43): `add-claim` (also makes the ten
+  steps), `set-claim-step`, `add-claim-cause`, `add-claim-member`, `close-claim`; each with
+  usage text and help lines.
+- New page `claims` ("Customer Claims", under Quality, before 8D Problem Solving): the list with
+  progress and the step to do now; for a claim picked the steps with status, responsible, due
+  and evidence, the causes, the detail (what was reported, analysis, team, lessons) and
+  findings (next step and what to put in it, a large claim needs Ishikawa as well as 5 Why,
+  analysis begun without a cause, steps in progress with nobody responsible). The cards give way
+  to the steps once a claim is picked (the page has no scrolling, so the steps need the room).
+  The team is a line in the detail, not a table, for the same reason.
+- New easy-view area "Claims" (eight areas now) with the buttons New claim, Step status (a
+  picture for each step, the next one preselected), Claim cause (a picture for each class of
+  the 5M+E), Add member, Close claim; the steps are told line by line in the detail. The cause
+  button is called "Claim cause" because "Add cause" already belongs to the FMEA.
+- Not done: a claims KPI (claims open, age, time to close) belongs with the Statistics/KPI
+  Engine decision; dates in the workflow (overdue steps) wait for the decision on what "today"
+  is; the workbook's own document layout (the printed 8D sheet) is not reproduced, the 8D
+  report of the existing `eightd` page is separate and is not yet linked to a claim; evidence
+  is a text, not a link to an Evidence object; customer is a text, not an object of a customer
+  register.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features` (350 tests; a demo
+  test walks a claim from creation to closure and the refusals on the way), snapshots of the
+  page and the easy area looked at, release build. Not used by hand. Not committed.
+
+### 2026-12-07 - Claude - Activity Graph: events on the line, what stands out, where scrap is going
+
+- The owner showed the graph of the claims workbook that matters most to them ("Graphic display
+  of traceability of activities and events in production related to claims": events in
+  production over time, quantity made and scrap at each event, the activity written under each
+  date, a share of scrap as a ring, and the period before the claim). Only its shape is kept; no
+  figure, name or text of the workbook is in the repository (the PDF was read from the owner's
+  folder and only looked at).
+- New demo content `activity_model.rs`: the object type `operations.activity` (what happened, a
+  kind - start-up, running, tool change, cleaning, adjustment, material change, stop,
+  inspection - a date, made, scrap, and optional order, machine and claim) and the analysis as
+  pure functions (`analyse`): the share of scrap of all events, the events whose share stands out
+  (more than 2x the share of all, at least 3 events with output), the kinds of activity that go
+  with scrap (at least 2 events of the kind, worst first) and the direction of the share over the
+  latest 5 events (rising / steady / falling, from the slope of a line through them, read against
+  the overall share). The constants (`STAND_OUT_FACTOR`, `LEAST_EVENTS`, `TREND_EVENTS`) are
+  stated rules of thumb that a Content Package would set; nothing is stored, it is worked out
+  when the page is shown.
+- Two journaled commands (`MUTATING_COMMANDS` is now 45): `add-activity` and `trace-claim`
+  (traces the activities of a period, optionally of an order or a machine, to a claim; an
+  activity already traced to another claim stays with it; a closed claim is refused).
+- New page `activity` ("Activity Graph", a menu entry under Operations): five cards (activities,
+  made, scrap, scrap share, direction), two charts side by side (made and scrapped at each
+  activity as bars with the dates under them; the share of scrap at each activity as a line with
+  the average and the 2x line, the events that stand out in red), the table (with a running
+  total of what was made and the claim) and findings: the events that stand out, the kinds of
+  activity that go with scrap with what to expect at the next one, a rising share, and what is
+  traced to the claim. The page can be opened for a claim, an order or a machine
+  (`page activity <id>`), which shows only their activities.
+- Charts: `Chart` gained `bars` (sets of bars side by side at each place) and `labels` (what each
+  place is); text, HTML (inline SVG) and window all draw them; charts that were drawn before
+  are unchanged.
+- New easy-view area "Activity" (nine areas now) with the buttons New activity (a picture for
+  each kind) and Trace to claim.
+- Not done: the ring chart of made against scrap (the share is a card); the cumulative lines of
+  the workbook (the running total is a table column); events are typed in one by one (no import
+  of the line's records); no unit (the quantity is as the order counts it); the prediction is a
+  rule of thumb on the recorded events, not a model, and it is only as good as the events the
+  line records; the activity graph of a claim is not yet drawn on the claim page itself (a
+  button opens it); automatic suggestion of the period to trace from the claim date is not done.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features` (355 tests; a demo
+  test records events, checks what stands out and the kinds, traces a period to a claim and the
+  refusals), snapshots of the page and the easy area looked at, release build. Not used by hand.
+  Not committed.
+
+### 2026-12-07 - Claude - Activity Graph: first-pass yield and scrap that stands out as KPIs
+
+- The figures of the Activity Graph are now two KPIs of the catalogue (area Operations): "First-pass
+  yield" (what the recorded activities made without scrap, of all they made; default target 95,
+  warning 90, the records behind it are the activities that stand out) and "Activities whose scrap
+  stands out" (a count, target 0). Both have settable targets like the others (`set-kpi-target`).
+  The second is off target as soon as one activity stands out, so it shows on the KPI page and as
+  an attention row on the command center, which is how the graph's finding reaches the front
+  page. The default targets are the demo's; a Content Package would supply them.
+- Not done: a KPI of the direction of the share (rising), because the direction is a reading of
+  the latest events, not a count; first-pass yield per machine or per order.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features` (the activity test
+  now checks the KPI and the command center row). Not used by hand. Not committed.
+
+### 2026-12-07 - Claude - Predictive Ppk: the running Ppk warns before the limit is broken
+
+- From the owner's pasted overview (predictive Pp/Ppk). `spc_model::ppk_trend`: the Ppk of each
+  window of 10 values, sliding by one value, and the straight line through the latest 20 windows.
+  It says whether the Ppk is falling (the line moves down by more than 0.1 over its span), and,
+  when it is still capable (above 1.33), in about how many more values it would be below 1.33 at
+  that pace. It needs a limit in the requirement and at least 14 values; without, it says
+  nothing. The window, the 0.1 and the 1.33 are stated rules of thumb (constants) a Content
+  Package would set; it is a straight-line reading of the recorded values, not a model.
+- The SPC page shows a finding "the Ppk is falling and is heading for not capable" with the Ppk
+  at the start and now and the number of values until it is below 1.33 (or that it is below
+  already). A new KPI "Characteristics whose Ppk is falling" (area Quality, target 0, one is a
+  watch, two or more off target) counts them, so it is on the KPI page and, when off target, on
+  the command center. The easy view shows the finding with the SPC line.
+- Not done: a chart of the running Ppk (the page has two charts and no room for a third); a
+  trend of Cpk; a different window per characteristic; a warning about the mean drifting toward
+  a limit as such (the Ppk falling is the sign of it).
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features` (model tests for
+  falling, steady, below already, too few values, no limit; an app test through the page and
+  the KPI), release build. Not used by hand. Not committed.
+
+### 2026-12-07 - Claude - Hand-off: state at the end of the session
+
+- State: everything of this session is uncommitted on `feature/demo-quality-model-and-desktop`
+  (HEAD `95ede5f`). Last full check: fmt, clippy `-D warnings`, `cargo test --workspace
+  --all-features` (357 tests), release build, all clean. The window was never used by hand (only
+  tests and snapshots).
+- Done this session (each has its own entry above): KPIs, HTML version / EQMS browser / SHARK
+  menu line / Container menu, Settings friendliness slider 1-5, easy view areas (Machines,
+  Production, Maintenance, KPIs, SPC, MSA, Claims, Activity), menu counts and a never-empty
+  timeline, Customer Claims, Activity Graph with its two KPIs, predictive Ppk.
+- Next, in the order the owner is asked to choose: (1) import of the line's records for the
+  Activity Graph (needs the owner's source: machine, MES or spreadsheet; Rust only); (2) ring of
+  made against scrap and cumulative lines in the Activity Graph, as in the owner's graph; (3) the
+  activity graph on the claim page itself; (4) an SQCDP board as an easy-view area; (5) KPI
+  cascade by level; (6) ESG KPI. Ideas not for the core: computer vision, digital twins, agentic AI
+  (AI stays outside the Runtime).
+- Open question: the "Ppk falling" KPI is a watch at one characteristic and off target (and so on
+  the command center) at two; set its warning to 0 if the owner wants the early warning on the
+  front page at once.
+- Open owner decisions from before (not started): container import/export format; whether
+  "Browser" is a one-click switch; Statistics/KPI Engine SPEC + ADR; the definition of "today"
+  (overdue); DFMEA/PFMEA split; who approves work instructions; logo licence before any push;
+  `.exe` icon; Slovene UI; merge/push; SHARK as a real module; WORKLOG decisions 12, 14, 15.
+- Reference material (the claims workbook and its PDF, kept outside the repository by the owner) was
+  only looked at; none of its data is in the repository (checked by search).
+
+### 2026-12-07 - Claude - Claim page: button to the activities traced to it
+
+- When a claim is picked, its page has an "Activity graph" button that opens the Activity Graph
+  for that claim (`page activity --select=<claim>`), so the claim leads to what happened on the
+  line. A page test checks the button. Nothing else changed; the graph itself is not drawn on the
+  claim page (it has no room). fmt, clippy `-D warnings` and all tests clean. Not committed.
+
+### 2026-12-07 - Claude - Pictures on the top bar and on every page button
+
+- The owner asked for more icons and a higher level of the application GUI. The top bar buttons
+  (Search, Browser, Container, Settings) and Run now have a picture before the label, and every
+  button of a page has one: a place button (`page X`) shows the icon of that page (the one in the
+  menu), a task button the icon of its task (the same as in the easy view; `task_icon` is now
+  shared). The buttons are a little wider for it.
+- Not done: pictures on the KPI cards, the table headers and the right-hand panel buttons; a
+  theme (dark) and the other mockup parity items (company scope, user chip, AI copilot box); a
+  friendliness level that hides these pictures at level 1 (they are always drawn; only the menu
+  pictures follow the level).
+- Verified: fmt, clippy `-D warnings`, all tests, snapshot of the claims page looked at. Not used
+  by hand. Not committed.
+
+### 2026-12-07 - Claude - Home page: the window opens on it, and a Home button gets back to it
+
+- The window starts on the home page (Command center) and so does a container that is opened;
+  before, the full view started on "Pick an object on the left".
+- New **Home** button (house picture) at the left of the top bar. In the easy view it switches to
+  the full view (interface level 2, as the Simple/Full switch does) and shows the home page; in the
+  full view it goes back to it from any page.
+- Checked: fmt, clippy `-D warnings`, all tests, snapshot `home` viewed. Not used by hand in the live
+  window.
+- Not done: a home page inside the easy view itself (the easy view still opens on its area list);
+  say if the owner wants the Command center content there too.

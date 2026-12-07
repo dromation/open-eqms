@@ -7,7 +7,7 @@ pub const PRE_ALPHA_BANNER: &str =
     "Open-EQMS demo: pre-alpha, local, single-process, non-production reference application.";
 
 /// Commands that change Runtime state. Only these are recorded in the journal.
-const MUTATING_COMMANDS: [&str; 24] = [
+const MUTATING_COMMANDS: [&str; 45] = [
     "register-asset",
     "record-calibration",
     "transition-asset",
@@ -27,11 +27,32 @@ const MUTATING_COMMANDS: [&str; 24] = [
     "set-action-status",
     "add-evidence",
     "validate-action",
+    "add-msa-study",
+    "set-kpi-target",
+    "add-production-order",
+    "report-production",
+    "set-order-status",
+    "add-maintenance",
+    "set-maintenance-status",
+    "add-activity",
+    "trace-claim",
+    "add-claim",
+    "add-claim-member",
+    "set-claim-step",
+    "add-claim-cause",
+    "close-claim",
     "open-8d",
     "set-8d-step",
     "add-8d-analysis",
     "set-8d-root-cause",
     "close-8d",
+    "easy-item",
+    "easy-risk",
+    "easy-detection",
+    "set-prevention",
+    "correct-text",
+    "issue-instruction",
+    "record-training",
 ];
 
 /// Exit code for a command line that was rejected before it reached the app.
@@ -193,6 +214,68 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
                 "rate-failure-cause requires <cause-id> [--occurrence=..] [--detection=..] [--detection-control=..] [--status=..]",
             ),
         },
+        "easy-item" => match (args.get(1), args.get(2)) {
+            (Some(subject), Some(characteristic)) => {
+                CommandOutput::from_result(app.easy_item(subject, characteristic, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "easy-item requires <part-or-process> <characteristic> [--requirement=..] [--significance=..] [--value-space=..] [--unit=..] [--kind=..] [--level=..]",
+            ),
+        },
+        "easy-risk" => match (args.get(1), args.get(2), args.get(3)) {
+            (Some(assignment), Some(mode), Some(cause)) => {
+                CommandOutput::from_result(app.easy_risk(assignment, mode, cause, &args[4..]))
+            }
+            _ => CommandOutput::usage(
+                "easy-risk requires <assignment-id> <mode> <cause> --effect=.. --severity=<1-10> --occurrence=<1-10> --detection=<1-10> [--prevention=..] [--effect-level=..] [--type=..]",
+            ),
+        },
+        "easy-detection" => match args.get(1) {
+            Some(cause) => CommandOutput::from_result(app.easy_detection(cause, &args[2..])),
+            None => CommandOutput::usage(
+                "easy-detection requires <cause-id> --technique=.. --method=.. --sample=<n> --frequency=.. --reaction=.. [--detection=<1-10>] [--gauge=<asset-id>]",
+            ),
+        },
+        "set-prevention" => match (args.get(1), args.get(2)) {
+            (Some(cause), Some(prevention)) => {
+                CommandOutput::from_result(app.set_prevention(cause, prevention, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "set-prevention requires <cause-id> <prevention> [--occurrence=<1-10>]",
+            ),
+        },
+        "correct-text" => match args.get(1) {
+            Some(line) => CommandOutput::from_result(app.correct_text(line, &args[2..])),
+            None => CommandOutput::usage(
+                "correct-text requires <line-id> [--part=..] [--mode=..] [--effect=..] [--cause=..] [--prevention=..] [--technique=..] [--frequency=..] [--reaction=..]",
+            ),
+        },
+        "issue-instruction" => match (args.get(1), args.get(2)) {
+            (Some(subject), None) => CommandOutput::from_result(app.issue_instruction(subject)),
+            _ => CommandOutput::usage("issue-instruction requires <part-id>"),
+        },
+        "record-training" => match (args.get(1), args.get(2)) {
+            (Some(instruction), Some(person)) => {
+                CommandOutput::from_result(app.record_training(instruction, person, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "record-training requires <instruction-id> <person> --date=YYYY-MM-DD [--trainer=..]",
+            ),
+        },
+        "show-instruction" => match args.get(2) {
+            None => CommandOutput::from_result(
+                app.show_instruction(args.get(1).map(String::as_str)),
+            ),
+            Some(_) => CommandOutput::usage("show-instruction takes at most <part-id>"),
+        },
+        "show-worksheet" => match extract_option(&args[1..], "select") {
+            Ok((select, rest)) if rest.is_empty() => CommandOutput::from_result(
+                app.worksheet(select.as_deref())
+                    .map(|worksheet| crate::view_model::render_worksheet_text(&worksheet)),
+            ),
+            Ok(_) => CommandOutput::usage("show-worksheet takes only --select=<id>"),
+            Err(message) => CommandOutput::usage(message),
+        },
         "add-action" => match (args.get(1), args.get(2)) {
             (Some(cause), Some(title)) => {
                 CommandOutput::from_result(app.add_action(cause, title, &args[3..]))
@@ -213,6 +296,92 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
             }
             _ => CommandOutput::usage(
                 "add-evidence requires <action-or-control-id> <title> --kind=.. --result=pass|fail|inconclusive --date=YYYY-MM-DD [--reference=..]",
+            ),
+        },
+        "add-production-order" => match args.get(1) {
+            Some(title) => CommandOutput::from_result(app.add_production_order(title, &args[2..])),
+            None => CommandOutput::usage(
+                "add-production-order requires <title> --product=.. --quantity=N --due=YYYY-MM-DD [--machine=<asset-id>] [--customer=..]",
+            ),
+        },
+        "report-production" => match (args.get(1), args.get(2)) {
+            (Some(order), Some(done)) => CommandOutput::from_result(app.report_production(order, done)),
+            _ => CommandOutput::usage("report-production requires <order-id> <number-done>"),
+        },
+        "set-order-status" => match (args.get(1), args.get(2)) {
+            (Some(order), Some(status)) => {
+                CommandOutput::from_result(app.set_order_status(order, status))
+            }
+            _ => CommandOutput::usage("set-order-status requires <order-id> <status>"),
+        },
+        "add-maintenance" => match args.get(1) {
+            Some(title) => CommandOutput::from_result(app.add_maintenance(title, &args[2..])),
+            None => CommandOutput::usage(
+                "add-maintenance requires <title> --machine=<asset-id> --kind=preventive|corrective|inspection --planned=YYYY-MM-DD",
+            ),
+        },
+        "set-maintenance-status" => match (args.get(1), args.get(2)) {
+            (Some(id), Some(status)) => {
+                CommandOutput::from_result(app.set_maintenance_status(id, status))
+            }
+            _ => CommandOutput::usage("set-maintenance-status requires <maintenance-id> <status>"),
+        },
+        "add-activity" => match args.get(1) {
+            Some(what) => CommandOutput::from_result(app.add_activity(what, &args[2..])),
+            None => CommandOutput::usage(
+                "add-activity requires <what-happened> --kind=start_up|running|tool_change|cleaning|adjustment|material_change|stop|inspection --date=YYYY-MM-DD [--produced=N] [--scrap=N] [--order=<id>] [--machine=<asset-id>] [--claim=<id>] [--note=..]",
+            ),
+        },
+        "trace-claim" => match args.get(1) {
+            Some(claim) => CommandOutput::from_result(app.trace_claim(claim, &args[2..])),
+            None => CommandOutput::usage(
+                "trace-claim requires <claim-id> --from=YYYY-MM-DD --to=YYYY-MM-DD [--order=<id>] [--machine=<asset-id>]",
+            ),
+        },
+        "add-claim" => match args.get(1) {
+            Some(title) => CommandOutput::from_result(app.add_claim(title, &args[2..])),
+            None => CommandOutput::usage(
+                "add-claim requires <title> --customer=.. --received=YYYY-MM-DD [--reference=..] [--product=..] [--quantity=N] [--value=N] [--description=..]",
+            ),
+        },
+        "add-claim-member" => match (args.get(1), args.get(2)) {
+            (Some(claim), Some(name)) => {
+                CommandOutput::from_result(app.add_claim_member(claim, name, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "add-claim-member requires <claim-id> <name> --role=.. [--department=..] [--contact=..]",
+            ),
+        },
+        "set-claim-step" => match (args.get(1), args.get(2), args.get(3)) {
+            (Some(claim), Some(step), Some(status)) => {
+                CommandOutput::from_result(app.set_claim_step(claim, step, status, &args[4..]))
+            }
+            _ => CommandOutput::usage(
+                "set-claim-step requires <claim-id> <step> <open|in_progress|done|skipped> [--responsible=..] [--due=YYYY-MM-DD] [--note=..] [--evidence=..]",
+            ),
+        },
+        "add-claim-cause" => match (args.get(1), args.get(2)) {
+            (Some(claim), Some(failure)) => {
+                CommandOutput::from_result(app.add_claim_cause(claim, failure, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "add-claim-cause requires <claim-id> <failure> --cause=.. --category=man|machine|method|material|measurement|environment --severity=1-10 --action=.. [--focus=yes|no] [--responsible=..] [--due=YYYY-MM-DD] [--comment=..]",
+            ),
+        },
+        "close-claim" => match (args.get(1), args.get(2)) {
+            (Some(claim), Some(lessons)) => CommandOutput::from_result(app.close_claim(claim, lessons)),
+            _ => CommandOutput::usage("close-claim requires <claim-id> <lessons-learned>"),
+        },
+        "set-kpi-target" => match (args.get(1), args.get(2)) {
+            (Some(kpi), Some(target)) => {
+                CommandOutput::from_result(app.set_kpi_target(kpi, target, &args[3..]))
+            }
+            _ => CommandOutput::usage("set-kpi-target requires <kpi-id> <target> [--warning=<number>]"),
+        },
+        "add-msa-study" => match args.get(1) {
+            Some(title) => CommandOutput::from_result(app.add_msa_study(title, &args[2..])),
+            None => CommandOutput::usage(
+                "add-msa-study requires <title> --appraisers=N --parts=N --trials=N --values=<numbers> --date=YYYY-MM-DD [--control=<id>] [--tolerance=<number>]",
             ),
         },
         "validate-action" => match (args.get(1), args.get(2)) {
@@ -494,7 +663,31 @@ pub fn help_text() -> String {
         "  rate-failure-cause <cause-id> [--occurrence=..] [--detection=..] [--detection-control=..] [--status=open|in_progress|closed]",
         "  add-action <cause-id> <title> --type=design|process|detection|supplier --responsible=.. --due=YYYY-MM-DD",
         "  set-action-status <action-id> open|in_progress|completed|closed|cancelled",
+        "  The easy way in (one step each):",
+        "  show-worksheet [--select=<id>]        risks, prevention, detection and the next step",
+        "  show-instruction [<part-id>]          work instructions, trainings, what is out of date",
+        "  issue-instruction <part-id>           keep what is recorded now as the next revision",
+        "  record-training <instruction-id> <person> --date=YYYY-MM-DD [--trainer=..]",
+        "  easy-item <part-or-process> <characteristic> [--requirement=..] [--significance=..]",
+        "  easy-risk <assignment-id> <mode> <cause> --effect=.. --severity= --occurrence= --detection= [--prevention=..]",
+        "  easy-detection <cause-id> --technique=.. --method=.. --sample=<n> --frequency=.. --reaction=.. [--detection=<1-10>]",
+        "  set-prevention <cause-id> <prevention> [--occurrence=<1-10>]",
+        "  correct-text <line-id> [--part=..] [--mode=..] [--cause=..] ...   fix wording; the old text stays in the history",
         "  add-evidence <action-or-control-id> <title> --kind=test|measurement|capability_study|audit|inspection|trial_run|document --result=pass|fail|inconclusive --date=YYYY-MM-DD [--reference=..]",
+        "  add-production-order <title> --product=.. --quantity=N --due=YYYY-MM-DD [--machine=<asset-id>] [--customer=..]   a production order, planned",
+        "  report-production <order-id> <number-done>   how many are done; the first starts the order, the last completes it",
+        "  set-order-status <order-id> <in_progress|completed|cancelled>",
+        "  add-maintenance <title> --machine=<asset-id> --kind=preventive|corrective|inspection --planned=YYYY-MM-DD   maintenance of a machine, planned",
+        "  set-maintenance-status <maintenance-id> <in_progress|completed|cancelled>",
+        "  add-activity <what-happened> --kind=start_up|running|tool_change|cleaning|adjustment|material_change|stop|inspection --date=YYYY-MM-DD [--produced=N] [--scrap=N] [--order=<id>] [--machine=<asset-id>] [--claim=<id>] [--note=..]   one event on the line (see: page activity)",
+        "  trace-claim <claim-id> --from=YYYY-MM-DD --to=YYYY-MM-DD [--order=<id>] [--machine=<asset-id>]   trace the activities of a period to a claim",
+        "  add-claim <title> --customer=.. --received=YYYY-MM-DD [--reference=..] [--product=..] [--quantity=N] [--value=N] [--description=..]   a customer claim with its ten steps",
+        "  set-claim-step <claim-id> <step> <open|in_progress|done|skipped> [--responsible=..] [--due=YYYY-MM-DD] [--note=..] [--evidence=..]   steps 1-1 to 3-3; skipping needs --note",
+        "  add-claim-cause <claim-id> <failure> --cause=.. --category=man|machine|method|material|measurement|environment --severity=1-10 --action=.. [--focus=yes|no] ...   a row of the cause table",
+        "  add-claim-member <claim-id> <name> --role=.. [--department=..] [--contact=..]   a person of the claim team",
+        "  close-claim <claim-id> <lessons-learned>   when every other step is finished",
+        "  set-kpi-target <kpi-id> <target> [--warning=<number>]   the target a KPI is judged against (see: page kpi)",
+        "  add-msa-study <title> --appraisers=N --parts=N --trials=N --values=<numbers> --date=YYYY-MM-DD [--control=<id>] [--tolerance=<number>]   a Gage R&R study; values appraiser by appraiser, part by part, trial by trial",
         "  validate-action <action-id> <evidence-id> --result=effective|not_effective --date=YYYY-MM-DD [--note=..]   was a completed action effective",
         "  show-fmea [<subject-id>] [--as-of=<point>]   failure modes, causes, risk, actions and findings",
         "  GUI pages (View Models laid out like the Open FMEA HTML application, drawn as text):",

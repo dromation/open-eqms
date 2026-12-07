@@ -235,6 +235,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+charts: Vec::new(),
             id: "risktrajectory".to_owned(),
             title: "Risk Trajectory".to_owned(),
             description: "How each PFMEA line's risk moved since it was first rated, step by step from the history.".to_owned(),
@@ -485,6 +486,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+charts: Vec::new(),
             id: "changeimpact".to_owned(),
             title: "Change Impact".to_owned(),
             description: "What a change to one characteristic reaches through the dependencies, and what it depends on.".to_owned(),

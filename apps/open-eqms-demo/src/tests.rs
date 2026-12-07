@@ -2649,6 +2649,7 @@ fn application_layers_do_not_bypass_runtime_engine_apis() {
     let app_layer_sources = [
         ("asset_model.rs", include_str!("asset_model.rs")),
         ("authorization.rs", include_str!("authorization.rs")),
+        ("brand.rs", include_str!("brand.rs")),
         ("cli.rs", include_str!("cli.rs")),
         ("clock.rs", include_str!("clock.rs")),
         ("crypto.rs", include_str!("crypto.rs")),
@@ -2681,6 +2682,10 @@ fn application_layers_do_not_bypass_runtime_engine_apis() {
             include_str!("scenario/characteristics.rs"),
         ),
         (
+            "scenario/characteristics/easy.rs",
+            include_str!("scenario/characteristics/easy.rs"),
+        ),
+        (
             "scenario/characteristics/control_plan.rs",
             include_str!("scenario/characteristics/control_plan.rs"),
         ),
@@ -2689,7 +2694,75 @@ fn application_layers_do_not_bypass_runtime_engine_apis() {
             include_str!("scenario/characteristics/fmea.rs"),
         ),
         ("fmea_model.rs", include_str!("fmea_model.rs")),
+        ("icons.rs", include_str!("icons.rs")),
+        ("spc_model.rs", include_str!("spc_model.rs")),
+        ("msa_model.rs", include_str!("msa_model.rs")),
+        ("kpi_model.rs", include_str!("kpi_model.rs")),
+        (
+            "scenario/characteristics/easy_areas.rs",
+            include_str!("scenario/characteristics/easy_areas.rs"),
+        ),
+        (
+            "scenario/characteristics/kpi.rs",
+            include_str!("scenario/characteristics/kpi.rs"),
+        ),
+        (
+            "scenario/characteristics/pages/kpi.rs",
+            include_str!("scenario/characteristics/pages/kpi.rs"),
+        ),
+        ("activity_model.rs", include_str!("activity_model.rs")),
+        (
+            "scenario/characteristics/activity.rs",
+            include_str!("scenario/characteristics/activity.rs"),
+        ),
+        (
+            "scenario/characteristics/pages/activity.rs",
+            include_str!("scenario/characteristics/pages/activity.rs"),
+        ),
+        ("claims_model.rs", include_str!("claims_model.rs")),
+        (
+            "scenario/characteristics/claims.rs",
+            include_str!("scenario/characteristics/claims.rs"),
+        ),
+        (
+            "scenario/characteristics/pages/claims.rs",
+            include_str!("scenario/characteristics/pages/claims.rs"),
+        ),
+        ("operations_model.rs", include_str!("operations_model.rs")),
+        (
+            "scenario/characteristics/operations.rs",
+            include_str!("scenario/characteristics/operations.rs"),
+        ),
+        (
+            "scenario/characteristics/pages/operations.rs",
+            include_str!("scenario/characteristics/pages/operations.rs"),
+        ),
+        (
+            "scenario/characteristics/msa.rs",
+            include_str!("scenario/characteristics/msa.rs"),
+        ),
+        (
+            "scenario/characteristics/pages/msa.rs",
+            include_str!("scenario/characteristics/pages/msa.rs"),
+        ),
+        (
+            "scenario/characteristics/pages/spc.rs",
+            include_str!("scenario/characteristics/pages/spc.rs"),
+        ),
+        (
+            "scenario/characteristics/pages/fmea.rs",
+            include_str!("scenario/characteristics/pages/fmea.rs"),
+        ),
         ("eight_d_model.rs", include_str!("eight_d_model.rs")),
+        ("instruction_model.rs", include_str!("instruction_model.rs")),
+        (
+            "scenario/characteristics/instructions.rs",
+            include_str!("scenario/characteristics/instructions.rs"),
+        ),
+        (
+            "scenario/characteristics/pages/documents.rs",
+            include_str!("scenario/characteristics/pages/documents.rs"),
+        ),
         ("evidence_model.rs", include_str!("evidence_model.rs")),
         (
             "scenario/characteristics/evidence.rs",
@@ -3254,12 +3327,12 @@ fn eight_d_inputs_are_validated() {
 #[test]
 fn gui_pages_show_kpis_tables_detail_and_findings_like_the_html_layout() {
     let mut app = fmea_app();
-    let pfmea = app.page_pfmea(None).unwrap();
+    let pfmea = app.page_fmea(false, None).unwrap();
     assert_eq!(pfmea.tables[0].rows.len(), 1);
     assert_eq!(pfmea.kpis[1].label, "AP High");
     assert_eq!(pfmea.kpis[1].value, "1");
     assert_eq!(
-        pfmea.tables[0].rows[0].cells[10],
+        pfmea.tables[0].rows[0].cells[13],
         crate::view_model::Cell::Pill("H".to_owned(), crate::view_model::Tone::Red)
     );
     assert_eq!(
@@ -3269,7 +3342,10 @@ fn gui_pages_show_kpis_tables_detail_and_findings_like_the_html_layout() {
     assert_eq!(pfmea.detail.as_ref().unwrap().title, "Selected line q-0017");
 
     let text = run_ok(&mut app, "page pfmea --select=q-0017");
-    assert!(text.contains("q-0017  Quench step  Water temperature  Temperature too high  7  Cooling pump failure  6  8  336  [Very High]  [H]  [open]  0/0"));
+    // Columns are padded to their widest value; the line is compared without the padding.
+    let words = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(text.lines().any(|line| words(line)
+        == "q-0017 Quench step Water temperature Temperature too high Soft parts 7 Cooling pump failure 6 Pump maintenance plan 8 336 [Very High] [H] [open] 0/0"));
     assert!(text.contains("    Detection control: [not linked]\n"));
     assert!(
         run_rejected(&mut app, "page pfmea --select=q-0001").contains("q-0001 is not a PFMEA line")
@@ -3282,7 +3358,7 @@ fn gui_pages_show_kpis_tables_detail_and_findings_like_the_html_layout() {
     // Home is the M1 command center: KPI signals and a ranked, traceable attention list.
     let home = run_ok(&mut app, "page");
     assert!(home.starts_with("Command center\n"));
-    assert!(home.contains("Open quality events: 1 (8D reports need disposition) | High risk lines: 1 (PFMEA lines at AP H) | Open actions: 0 (none open)"));
+    assert!(home.contains("Open quality events: 1 (8D reports need disposition) | High risk lines: 1 (FMEA lines at AP H) | Open actions: 0 (none open)"));
     let attention = |page: &str, id: &str| {
         page.lines()
             .find(|line| line.trim_start().starts_with("[") && line.contains(id))
@@ -3309,7 +3385,7 @@ fn gui_pages_show_kpis_tables_detail_and_findings_like_the_html_layout() {
     let home = run_ok(&mut app, "page");
     assert!(attention(&home, "q-0017").is_none());
     assert!(home.contains("Open actions: 1 (earliest due 2026-12-15)"));
-    let after = app.page_pfmea(Some("q-0017")).unwrap();
+    let after = app.page_fmea(false, Some("q-0017")).unwrap();
     assert!(after.findings.is_empty());
     assert!(after
         .detail
@@ -3318,7 +3394,7 @@ fn gui_pages_show_kpis_tables_detail_and_findings_like_the_html_layout() {
         .iter()
         .any(|(label, _)| label == "Action q-0019"));
 
-    assert!(run_rejected(&mut app, "page dfmea").contains("page dfmea is not built yet"));
+    assert!(run_rejected(&mut app, "page documents").contains("page documents is not built yet"));
     assert!(run_rejected(&mut app, "page home --select=q-0017").contains("no selection"));
     assert!(run_ok(&mut app, "navigation").contains("    * pfmea            PFMEA\n"));
     assert!(!cli::is_mutating("page") && !cli::is_mutating("navigation"));
@@ -3914,7 +3990,7 @@ Risk Trajectory
     assert!(past.contains("Total RPN: 336 > 336 (0 since first rated)"));
     assert!(!past.contains("RPN 84"), "{past}");
     let past_home = run_ok(&mut app, &format!("page --as-of={before}"));
-    assert!(past_home.contains("High risk lines: 1 (PFMEA lines at AP H)"));
+    assert!(past_home.contains("High risk lines: 1 (FMEA lines at AP H)"));
 
     // The view is only for the one call.
     let now = run_ok(&mut app, "page risktrajectory");
@@ -4305,4 +4381,1716 @@ fn a_control_names_its_gauge_and_the_thread_reaches_the_calibration() {
         .rows
         .iter()
         .any(|row| row.id == "asset-0001"));
+}
+
+#[test]
+fn the_easy_way_records_a_risk_prevention_and_detection_in_one_step_each() {
+    let mut app = DemoApp::new();
+    let empty = run_ok(&mut app, "show-worksheet");
+    assert!(empty.contains("Start with \"New item\""));
+    assert!(empty.contains("New item (next step): easy-item"));
+
+    // One step from nothing: level, part, characteristic and assignment.
+    let item = run_ok(
+        &mut app,
+        r#"easy-item "Moulding press" "Porosity" --requirement="no voids" --significance=critical --value-space=boolean"#,
+    );
+    assert!(item.contains("created quality.structure_level q-0001: Part"));
+    assert!(item.contains("created quality.assignment q-0004: Porosity @ Moulding press"));
+    let sheet = app.worksheet(None).unwrap();
+    assert_eq!(sheet.selected.as_deref(), Some("q-0004"));
+    let next = |sheet: &crate::view_model::Worksheet| {
+        sheet
+            .buttons
+            .iter()
+            .find(|button| button.suggested)
+            .map(|button| button.label)
+    };
+    assert_eq!(next(&sheet), Some("New risk"));
+
+    // A failure mode and its first cause together; selecting the item finds that line.
+    let risk = run_ok(
+        &mut app,
+        r#"easy-risk q-0004 "Voids in part" "Mould too cold" --effect="Part leaks" --severity=8 --occurrence=6 --detection=8"#,
+    );
+    assert!(risk.contains("S8 O6 D8"));
+    let sheet = app.worksheet(Some("q-0004")).unwrap();
+    assert_eq!(sheet.selected.as_deref(), Some("q-0006"));
+    assert_eq!(next(&sheet), Some("Prevention"));
+
+    // Prevention can be written on a cause that exists, with the new occurrence.
+    run_ok(
+        &mut app,
+        r#"set-prevention q-0006 "Mould temperature controller" --occurrence=3"#,
+    );
+    let sheet = app.worksheet(Some("q-0006")).unwrap();
+    assert_eq!(next(&sheet), Some("Detection"));
+    let detection = run_ok(
+        &mut app,
+        r#"easy-detection q-0006 --technique="X-ray" --method=check_sheet --sample=5 --frequency="each shift" --reaction="quarantine lot" --detection=4"#,
+    );
+    assert!(detection.contains("created quality.control q-0007"));
+    assert!(detection.contains("S8 O3 D4"));
+    let text = run_ok(&mut app, "show-worksheet --select=q-0006");
+    assert!(text.contains("Prevention: Mould temperature controller"));
+    assert!(text.contains("Detection: X-ray (check sheet, sample 5, each shift)"));
+    assert!(text.contains("severity 8, occurrence 3, detection 4"));
+    // The line is dealt with; what is left is the paper for the people doing the work.
+    assert!(text.contains("issue instruction"));
+
+    // The ordinary views see the same records.
+    let fmea = run_ok(&mut app, "show-fmea");
+    assert!(fmea.contains("detection: q-0007 check_sheet (X-ray, sample 5, each shift)"));
+    assert!(fmea.contains("prevention: Mould temperature controller"));
+    assert!(run_ok(&mut app, "show-control-plan").contains("q-0007 check_sheet: X-ray"));
+}
+
+#[test]
+fn the_easy_commands_write_nothing_when_they_refuse() {
+    let mut app = fmea_app();
+    let last = app.history_last_position();
+    for (line, why) in [
+        (
+            r#"easy-item "New part" "Part hardness" --significance=safety"#,
+            "already defined with significance critical",
+        ),
+        (
+            r#"easy-item "New part" "Flash" --value-space=nothing"#,
+            "not allowed",
+        ),
+        (
+            r#"easy-risk q-0011 "Too slow" "Worn pump" --effect="Late" --severity=5 --occurrence=11 --detection=4"#,
+            "occurrence",
+        ),
+        (
+            r#"easy-risk q-0011 "Too slow" "Worn pump" --effect="Late" --severity=5 --occurrence=3 --detection=4 --type=weather"#,
+            "not allowed",
+        ),
+        (
+            r#"easy-detection q-0017 --technique=probe --method=check_sheet --sample=1 --frequency=daily --reaction=stop --detection=0"#,
+            "detection",
+        ),
+        // The assignment already has an SPC chart: that check is linked, not recorded twice.
+        (
+            r#"easy-detection q-0017 --technique=probe --method=spc_chart --sample=1 --frequency=daily --reaction=stop"#,
+            "already controlled",
+        ),
+        (
+            r#"set-prevention q-0017 "Pump maintenance plan""#,
+            "nothing changes",
+        ),
+        (r#"set-prevention q-0017 "  ""#, "must not be empty"),
+    ] {
+        let output = cli::run_command(&mut app, &cli::split_command_line(line).unwrap());
+        assert_ne!(output.exit_code, 0, "{line}");
+        assert!(output.stderr.contains(why), "{line}: {}", output.stderr);
+    }
+    assert_eq!(
+        app.history_last_position(),
+        last,
+        "a refusal wrote something"
+    );
+
+    // The existing check is offered for the cause and links it.
+    let sheet = app.worksheet(Some("q-0017")).unwrap();
+    assert!(sheet.hint.starts_with("This item already has a check"));
+    assert_eq!(
+        sheet
+            .buttons
+            .iter()
+            .filter(|button| button.suggested)
+            .map(|button| button.label)
+            .collect::<Vec<_>>(),
+        vec!["Detection", "Existing check"]
+    );
+    let existing = sheet
+        .buttons
+        .iter()
+        .find(|button| button.label == "Existing check")
+        .and_then(|button| button.form.clone())
+        .expect("a control exists on the assignment");
+    let line = existing
+        .command_line(&["q-0015".to_owned(), "3".to_owned()])
+        .unwrap();
+    assert_eq!(
+        line,
+        "rate-failure-cause q-0017 --detection-control=q-0015 --detection=3"
+    );
+    run_ok(&mut app, &line);
+    // Detection is there now; the only step that can remain is an action.
+    let sheet = app.worksheet(Some("q-0017")).unwrap();
+    assert!(sheet
+        .buttons
+        .iter()
+        .all(|button| !button.suggested || button.label == "New action"));
+}
+
+#[test]
+fn wording_can_be_corrected_and_the_old_wording_stays_in_the_history() {
+    // fmea_app: part q-0006, failure mode q-0016, cause q-0017, no detection control linked.
+    let mut app = fmea_app();
+    let last = app.history_last_position();
+    for (line, why) in [
+        (
+            r#"correct-text q-0017 --cause="Cooling pump failure""#,
+            "nothing changes",
+        ),
+        // One field that cannot be written stops the whole correction.
+        (
+            r#"correct-text q-0017 --cause="Pump worn" --technique=probe"#,
+            "has no technique to correct",
+        ),
+        (
+            r#"correct-text q-0017 --cause="Pump worn" --part="Cooling process""#,
+            "already used by q-0005",
+        ),
+        (
+            r#"correct-text q-0016 --mode=Hot"#,
+            "is not a line of the list",
+        ),
+        (r#"correct-text q-0017 --severity=1"#, "unknown option"),
+        (r#"correct-text q-0017 --cause="  ""#, "must not be empty"),
+    ] {
+        let output = cli::run_command(&mut app, &cli::split_command_line(line).unwrap());
+        assert_ne!(output.exit_code, 0, "{line}");
+        assert!(output.stderr.contains(why), "{line}: {}", output.stderr);
+    }
+    assert_eq!(
+        app.history_last_position(),
+        last,
+        "a refusal wrote something"
+    );
+
+    let report = run_ok(
+        &mut app,
+        r#"correct-text q-0017 --part="Quench station" --mode="Water too hot" --cause="Cooling pump worn" --effect="Soft parts""#,
+    );
+    assert!(report.contains("q-0006: name Quench step -> Quench station"));
+    assert!(report.contains("q-0016: mode Temperature too high -> Water too hot"));
+    assert!(report.contains("q-0017: cause Cooling pump failure -> Cooling pump worn"));
+    // The effect was given as it already reads, so it is not written again.
+    assert!(!report.contains("effect"));
+    let fmea = run_ok(&mut app, "show-fmea");
+    assert!(fmea.contains("Water too hot") && fmea.contains("Cooling pump worn"));
+    assert!(fmea.contains("Quench station (q-0006)"));
+    // The old wording is still there to be read.
+    let history = run_ok(&mut app, "export-history");
+    assert!(history.contains("Cooling pump failure"));
+    assert!(history.contains("correct-text"));
+
+    // The form offers every text the line has, as it reads now.
+    let sheet = app.worksheet(Some("q-0017")).unwrap();
+    let form = sheet
+        .buttons
+        .iter()
+        .find(|button| button.label == "Correct text")
+        .and_then(|button| button.form.clone())
+        .expect("a line is selected");
+    assert_eq!(
+        form.fields()
+            .iter()
+            .map(|field| field.default.as_str())
+            .collect::<Vec<_>>(),
+        vec![
+            "Quench station",
+            "Water too hot",
+            "Soft parts",
+            "Cooling pump worn",
+            "Pump maintenance plan"
+        ]
+    );
+}
+
+#[test]
+fn a_correction_of_wording_does_not_count_as_updating_the_pfmea_for_an_8d() {
+    let mut app = fmea_app();
+    run_ok(
+        &mut app,
+        "rate-failure-cause q-0017 --detection-control=q-0015",
+    );
+    run_ok(
+        &mut app,
+        r#"open-8d q-0016 "Soft parts at customer" --owner=QE --team=QE"#,
+    );
+    run_ok(&mut app, "set-8d-root-cause q-0018 q-0017");
+    let not_updated = "PFMEA line q-0017 was not updated after the 8D was opened (D7)";
+    run_ok(
+        &mut app,
+        r#"correct-text q-0017 --cause="Cooling pump worn""#,
+    );
+    assert!(run_ok(&mut app, "show-8d q-0018").contains(not_updated));
+    // A new prevention is an update.
+    run_ok(&mut app, r#"set-prevention q-0017 "Flow monitoring""#);
+    assert!(!run_ok(&mut app, "show-8d q-0018").contains(not_updated));
+}
+
+/// The button the easy view highlights as the next step.
+fn next_button(app: &mut DemoApp, select: &str) -> Option<&'static str> {
+    app.worksheet(Some(select))
+        .unwrap()
+        .buttons
+        .iter()
+        .find(|button| button.suggested)
+        .map(|button| button.label)
+}
+
+#[test]
+fn the_work_instruction_follows_the_records_and_training_is_per_revision() {
+    // Fixture ids: part q-0002, assignment q-0004, cause q-0006, control q-0007.
+    let mut app = DemoApp::new();
+    run_ok(
+        &mut app,
+        r#"easy-item "Moulding press" "Porosity" --requirement="no voids" --significance=critical --value-space=boolean"#,
+    );
+    assert!(run_ok(&mut app, "show-instruction").contains("nothing to instruct yet"));
+    assert!(run_rejected(&mut app, "issue-instruction q-0002").contains("record a check"));
+    run_ok(
+        &mut app,
+        r#"easy-risk q-0004 "Voids in part" "Mould too cold" --effect="Part leaks" --severity=8 --occurrence=3 --detection=8"#,
+    );
+    run_ok(
+        &mut app,
+        r#"set-prevention q-0006 "Mould temperature controller""#,
+    );
+    // Paper is not suggested while the analysis of the part lacks something.
+    assert_eq!(next_button(&mut app, "q-0006"), Some("Detection"));
+    run_ok(
+        &mut app,
+        r#"easy-detection q-0006 --technique="X-ray" --method=check_sheet --sample=5 --frequency="each shift" --reaction="quarantine lot" --detection=4"#,
+    );
+    assert_eq!(next_button(&mut app, "q-0006"), Some("Instruction"));
+
+    // The text is written from the records; nobody types it.
+    let draft = run_ok(&mut app, "show-instruction q-0002");
+    assert!(draft.contains("Moulding press: not issued"));
+    assert!(draft.contains(
+        "1. Porosity [critical]\n   Must be: no voids\n   Watch for: Voids in part\n   Prevent:\n     - Mould temperature controller\n   Check:\n     - X-ray (check sheet), sample 5, each shift\n       If not OK: quarantine lot"
+    ));
+
+    let issued = run_ok(&mut app, "issue-instruction q-0002");
+    assert!(issued.contains("created quality.work_instruction q-0008"));
+    assert!(issued.contains("revision 1"));
+    assert!(run_rejected(&mut app, "issue-instruction q-0002").contains("already current"));
+    assert_eq!(next_button(&mut app, "q-0006"), Some("Training"));
+
+    let last = app.history_last_position();
+    for (line, why) in [
+        ("record-training q-0008 Ana", "--date is required"),
+        (
+            "record-training q-0008 Ana --date=monday",
+            "must be a date YYYY-MM-DD",
+        ),
+        (
+            r#"record-training q-0008 " " --date=2026-12-07"#,
+            "must not be empty",
+        ),
+        (
+            "record-training q-0002 Ana --date=2026-12-07",
+            "is not a quality.work_instruction",
+        ),
+    ] {
+        assert!(run_rejected(&mut app, line).contains(why), "{line}");
+    }
+    assert_eq!(
+        app.history_last_position(),
+        last,
+        "a refusal wrote something"
+    );
+    run_ok(
+        &mut app,
+        "record-training q-0008 Ana --date=2026-12-07 --trainer=Boris",
+    );
+    assert!(
+        run_rejected(&mut app, "record-training q-0008 Ana --date=2026-12-08")
+            .contains("already recorded")
+    );
+    assert_eq!(next_button(&mut app, "q-0006"), None);
+
+    // A change of what is done makes the instruction out of date without anyone marking it.
+    run_ok(
+        &mut app,
+        r#"set-prevention q-0006 "Mould heating interlock""#,
+    );
+    assert_eq!(next_button(&mut app, "q-0006"), Some("Instruction"));
+    let stale = run_ok(&mut app, "show-instruction q-0002");
+    assert!(stale.contains("revision 1, out of date"));
+    // The revision in force still reads as it was issued.
+    assert!(stale.contains("- Mould temperature controller"));
+    assert!(stale.contains("What it would say now:"));
+    assert!(stale.contains("- Mould heating interlock"));
+
+    let again = run_ok(&mut app, "issue-instruction q-0002");
+    assert!(again.contains("revision 2"));
+    assert!(again.contains("train again: Ana"));
+    assert!(
+        run_rejected(&mut app, "record-training q-0008 Cene --date=2026-12-09")
+            .contains("is the one in force")
+    );
+    assert_eq!(next_button(&mut app, "q-0006"), Some("Training"));
+    let training = run_ok(&mut app, "page training");
+    assert!(training.contains("train again"));
+    assert!(training.contains("Ana: Moulding press"));
+    // Before it is issued again, the page marks what the next revision would change.
+    run_ok(&mut app, r#"set-prevention q-0006 "Mould heater alarm""#);
+    let changed = run_ok(&mut app, "page instructions --select=q-0002");
+    assert!(
+        changed.contains("[-      - Mould heating interlock]"),
+        "{changed}"
+    );
+    assert!(
+        changed.contains("[+      - Mould heater alarm]"),
+        "{changed}"
+    );
+    run_ok(
+        &mut app,
+        r#"set-prevention q-0006 "Mould heating interlock""#,
+    );
+    let instructions = run_ok(&mut app, "page instructions --select=q-0002");
+    assert!(instructions.contains("revision 2, current"));
+    assert!(instructions.contains("Moulding press: revision 2, in force"));
+
+    let form = app
+        .worksheet(Some("q-0006"))
+        .unwrap()
+        .buttons
+        .into_iter()
+        .find(|button| button.label == "Training")
+        .and_then(|button| button.form)
+        .expect("an instruction is in force");
+    let line = form
+        .command_line(&["Ana".to_owned(), "2026-12-09".to_owned(), String::new()])
+        .unwrap();
+    run_ok(&mut app, &line);
+    assert_eq!(next_button(&mut app, "q-0006"), None);
+}
+
+#[test]
+fn a_design_cause_is_a_dfmea_line_and_a_risk_can_say_where_it_comes_from() {
+    // fmea_app: process cause q-0017 on water temperature (q-0012); hardness is q-0013.
+    let mut app = fmea_app();
+    let last = app.history_last_position();
+    let risk = |from: &str| {
+        format!(
+            r#"easy-risk q-0013 "Too soft" "Wrong steel grade" --effect="Wears early" --severity=7 --occurrence=2 --detection=5 --type=design --from={from}"#
+        )
+    };
+    for (from, why) in [("q-0013", "cannot depend on itself"), ("q-0006", "is not")] {
+        assert!(run_rejected(&mut app, &risk(from)).contains(why), "{from}");
+    }
+    assert_eq!(
+        app.history_last_position(),
+        last,
+        "a refusal wrote something"
+    );
+
+    let done = run_ok(&mut app, &risk("q-0012"));
+    assert!(done.contains("q-0012 --influences/hypothesized/unspecified--> q-0013"));
+
+    let dfmea = app.page_fmea(true, None).unwrap();
+    let pfmea = app.page_fmea(false, None).unwrap();
+    assert_eq!(dfmea.tables[0].rows.len(), 1);
+    assert_eq!(pfmea.tables[0].rows.len(), 1);
+    assert_eq!(pfmea.tables[0].rows[0].id, "q-0017");
+    let design = dfmea.tables[0].rows[0].id.clone();
+    assert!(app
+        .page_fmea(false, Some(&design))
+        .unwrap_err()
+        .contains("is not a PFMEA line"));
+    assert!(dfmea
+        .detail
+        .unwrap()
+        .fields
+        .iter()
+        .any(|(label, _)| label == "Influenced by"));
+
+    // The diagram link is seen from the line, and is not made twice.
+    let sheet = run_ok(&mut app, &format!("show-worksheet --select={design}"));
+    assert!(sheet.contains("Influenced by: Water temperature @ Quench step"));
+    assert!(sheet.contains("Analysed in: DFMEA"));
+    let second = run_ok(
+        &mut app,
+        r#"easy-risk q-0013 "Case too thin" "Quench too short" --effect="Wears early" --severity=6 --occurrence=2 --detection=5 --from=q-0012"#,
+    );
+    assert!(!second.contains("quality.dependency"));
+}
+
+#[test]
+fn an_fmea_can_be_looked_at_as_a_tree_a_ranking_and_a_list_of_actions() {
+    let mut app = fmea_app();
+    run_ok(
+        &mut app,
+        r#"add-action q-0017 "Second pump" --type=process --responsible=E --due=2027-01-15"#,
+    );
+
+    let table = app.page("pfmea", None).unwrap();
+    let column = |name: &str| {
+        let index = table.tables[0].columns.iter().position(|c| c == name);
+        table.tables[0].rows[0].cells[index.unwrap()].clone()
+    };
+    assert_eq!(
+        column("Effect"),
+        crate::view_model::Cell::text("Soft parts")
+    );
+    assert_eq!(
+        column("Cause"),
+        crate::view_model::Cell::text("Cooling pump failure")
+    );
+
+    let tree = app.page("pfmea-structure", None).unwrap();
+    assert_eq!(tree.id, "pfmea-structure");
+    let text = run_ok(&mut app, "page pfmea-structure");
+    for expected in [
+        "Quench step",
+        "Failure: Temperature too high -> Soft parts",
+        "Cause: Cooling pump failure",
+        "Detection: none",
+        "Action: Second pump",
+    ] {
+        assert!(text.contains(expected), "{expected}\n{text}");
+    }
+    // Every row of the tree leads to the line it belongs to.
+    for row in &tree.tables[0].rows {
+        let shown = app.page("pfmea-structure", Some(&row.id)).unwrap();
+        assert_eq!(shown.detail.unwrap().title, "Selected line q-0017");
+    }
+    // Searching the tree keeps what a match hangs on and what hangs on it.
+    let found = tree.tables[0].filtered("pump failure");
+    assert_eq!(found.rows.len(), tree.tables[0].rows.len());
+    assert!(found.title.contains("shown for \"pump failure\""));
+    assert!(tree.tables[0].filtered("no such word").rows.is_empty());
+    assert_eq!(tree.tables[0].filtered("  "), tree.tables[0]);
+
+    let ranking = app.page("pfmea-ranking", None).unwrap();
+    assert_eq!(ranking.tables[0].rows[0].id, "q-0017");
+    let actions = app.page("pfmea-actions", None).unwrap();
+    assert_eq!(actions.tables[0].rows.len(), 1);
+    assert_eq!(actions.tables[0].rows[0].id, "q-0017");
+    assert!(actions
+        .actions
+        .iter()
+        .all(|action| action.command != "page pfmea-actions"));
+    // A design analysis without a line still shows all of its views.
+    for view in ["dfmea", "dfmea-structure", "dfmea-ranking", "dfmea-actions"] {
+        assert!(
+            app.page(view, None).unwrap().tables[0].rows.is_empty(),
+            "{view}"
+        );
+    }
+}
+
+#[test]
+fn pages_ask_with_the_same_forms_and_icons_as_the_easy_view() {
+    use crate::view_model::{FieldArg, FieldKind};
+    let mut app = fmea_app();
+
+    let cause = app.easy_form(Some("q-0017"), "Add cause", false).unwrap();
+    assert_eq!(cause.verb, "add-failure-cause");
+    // The part, the failure mode or the item stand for the line.
+    for record in ["q-0016", "q-0012"] {
+        assert!(
+            app.easy_form(Some(record), "New risk", false).is_ok(),
+            "{record}"
+        );
+    }
+    assert!(app
+        .easy_form(Some("q-0001"), "New action", false)
+        .unwrap_err()
+        .contains("pick another row"));
+
+    // From the DFMEA a new cause starts as a design cause.
+    let preset = |design: bool, app: &mut DemoApp| {
+        let form = app.easy_form(Some("q-0017"), "New risk", design).unwrap();
+        form.fields()
+            .into_iter()
+            .find(|field| field.arg == FieldArg::Option("type"))
+            .unwrap()
+            .default
+            .clone()
+    };
+    assert_eq!(preset(true, &mut app), "design");
+    assert_eq!(preset(false, &mut app), "process");
+
+    // An action exists, so that its status can be asked for too.
+    run_ok(
+        &mut app,
+        r#"add-action q-0017 "Add flow sensor" --type=process --responsible=me --due=2026-12-15"#,
+    );
+    // Every icon offered exists, and the closed lists offer exactly what the model accepts.
+    let mut offered = std::collections::BTreeMap::new();
+    for button in [
+        "New item",
+        "New risk",
+        "Detection",
+        "Control",
+        "New action",
+        "Action status",
+    ] {
+        let form = app.easy_form(Some("q-0017"), button, false).unwrap();
+        for field in form.fields() {
+            if let FieldKind::Pick { options, free } = &field.kind {
+                for option in options {
+                    let drawn = crate::icons::svg(option.icon, 28, crate::icons::INK);
+                    assert!(drawn.is_some(), "no icon {}", option.icon);
+                }
+                let mut values = options.iter().map(|o| o.value).collect::<Vec<_>>();
+                // A text to start from is free; no value is offered twice.
+                let count = values.len();
+                values.sort_unstable();
+                values.dedup();
+                assert_eq!(values.len(), count, "{}", field.label);
+                offered.insert(field.label.clone(), (*free, values));
+            }
+        }
+    }
+    let closed = |label: &str| {
+        let (free, values) = &offered[label];
+        assert!(!free, "{label}");
+        values.clone()
+    };
+    let sorted = |values: &[&'static str]| {
+        let mut values = values.to_vec();
+        values.sort_unstable();
+        values
+    };
+    use crate::quality_model::{CONTROL_METHODS, SIGNIFICANCES, VALUE_SPACES};
+    assert_eq!(closed("Kind of check"), sorted(&CONTROL_METHODS));
+    assert_eq!(
+        closed("Where the cause lies"),
+        sorted(&crate::fmea_model::CAUSE_TYPES)
+    );
+    assert_eq!(
+        closed("Type of action"),
+        sorted(&crate::fmea_model::ACTION_TYPES)
+    );
+    assert_eq!(
+        closed("New status"),
+        sorted(&crate::fmea_model::ACTION_STATUSES)
+    );
+    assert_eq!(closed("Measured as"), sorted(&VALUE_SPACES));
+    // "none" is no pick: leaving the special class empty is how it is none.
+    let class = closed("Special class");
+    assert!(class.iter().all(|value| SIGNIFICANCES.contains(value)));
+    assert!(!class.contains(&"none"));
+    // The lists to start a text from are long enough to be worth an icon each.
+    assert!(offered["What can go wrong"].1.len() >= 24);
+    assert!(offered["How it is detected"].1.len() >= 20);
+    assert!(offered["What must be right"].1.len() >= 20);
+
+    // A picked text goes into the command as typed; a closed list refuses anything else.
+    let detection = app.easy_form(Some("q-0017"), "Detection", false).unwrap();
+    let mut values = [
+        "Go / no-go gauge",
+        "check_sheet",
+        "1",
+        "hourly",
+        "stop",
+        "4",
+        "",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    assert!(detection
+        .command_line(&values)
+        .unwrap()
+        .contains("--technique=\"Go / no-go gauge\""));
+    values[1] = "guesswork".to_owned();
+    assert!(detection
+        .command_line(&values)
+        .unwrap_err()
+        .contains("must be one of the offered values"));
+}
+
+#[test]
+fn a_falling_running_ppk_is_a_finding_and_a_kpi_before_the_limit_is_broken() {
+    let mut app = quality_app();
+    // A steady process says nothing about the trend.
+    for i in 0..30 {
+        let value = 25.0 + if i % 2 == 0 { 0.4 } else { -0.4 };
+        run_ok(
+            &mut app,
+            &format!("record-value q-0012 {value:.2} --basis=measured --reference=gauge"),
+        );
+    }
+    let steady = app.page("spc", Some("q-0012")).unwrap();
+    assert!(!steady
+        .findings
+        .iter()
+        .any(|finding| finding.title.contains("Ppk is falling")));
+    assert!(app
+        .page("kpi", Some("ppk-falling"))
+        .unwrap()
+        .detail
+        .is_some());
+    // The mean then drifts toward the limit of 30: still inside it, and the Ppk is falling.
+    for i in 0..30 {
+        let value = 25.0 + 0.1 * i as f64 + if i % 2 == 0 { 0.4 } else { -0.4 };
+        run_ok(
+            &mut app,
+            &format!("record-value q-0012 {value:.2} --basis=measured --reference=gauge"),
+        );
+    }
+    let drifting = app.page("spc", Some("q-0012")).unwrap();
+    let finding = drifting
+        .findings
+        .iter()
+        .find(|finding| finding.title.contains("Ppk is falling"))
+        .expect("a finding about the falling Ppk");
+    assert!(finding.items[0].starts_with("the Ppk of 10 values at a time went from"));
+    // The KPI counts it (one is a watch, not yet off target).
+    let kpis = app.page("kpi", None).unwrap();
+    let row = kpis.tables[0]
+        .rows
+        .iter()
+        .find(|row| row.id == "ppk-falling")
+        .unwrap();
+    assert!(row.cells.iter().any(|cell| matches!(
+        cell,
+        crate::view_model::Cell::Text(text) if text.contains("1 characteristics whose Ppk is falling")
+    )));
+}
+
+#[test]
+fn spc_charts_and_capability_come_from_the_recorded_values() {
+    let mut app = quality_app();
+    // Nothing recorded: the page says so and offers nothing to select.
+    let empty = app.page("spc", None).unwrap();
+    assert!(empty.tables[0].rows.is_empty());
+    assert!(empty.findings[0].title.contains("record numeric values"));
+    assert!(app.page("spc", Some("q-0012")).is_err());
+
+    let record = |app: &mut DemoApp, value: &str| {
+        run_ok(
+            app,
+            &format!("record-value q-0012 {value} --basis=measured --reference=gauge"),
+        )
+    };
+    for value in ["24", "25", "23", "26", "24", "25", "27", "24", "25", "26"] {
+        record(&mut app, value);
+    }
+    // The values of the other kinds are not numbers to chart.
+    let list = app.page("spc", None).unwrap();
+    assert_eq!(list.tables[0].rows.len(), 1);
+    assert_eq!(list.tables[0].rows[0].id, "q-0012");
+    assert!(list.charts.is_empty());
+
+    // The assignment, its characteristic or its element each select it.
+    for select in ["q-0012", "q-0008", "q-0006"] {
+        let page = app.page("spc", Some(select)).unwrap();
+        assert_eq!(page.charts.len(), 2, "{select}");
+    }
+    let page = app.page("spc", Some("q-0012")).unwrap();
+    // Mean 24.9, average moving range 16 / 9: sigma 1.576, limits 20 to 30.
+    let kpi = |label: &str| {
+        page.kpis
+            .iter()
+            .find(|kpi| kpi.label == label)
+            .map(|kpi| (kpi.value.clone(), kpi.foot.clone()))
+            .unwrap()
+    };
+    assert_eq!(kpi("Cpk"), ("1.036".to_owned(), "marginal".to_owned()));
+    assert_eq!(kpi("Cp").0, "1.058");
+    assert_eq!(kpi("Mean").0, "24.9");
+    assert_eq!(kpi("Signals").0, "0");
+    let main = &page.charts[0];
+    assert_eq!(main.points.len(), 10);
+    assert_eq!(
+        main.lines
+            .iter()
+            .map(|line| line.label.as_str())
+            .collect::<Vec<_>>(),
+        ["UCL", "CL", "LCL"]
+    );
+    assert_eq!(page.charts[1].points.len(), 9);
+    assert!(page.findings.is_empty());
+
+    // Subgroups of three: three whole groups, the tenth value is left out.
+    let grouped = app.page("spc-xbar3", Some("q-0012")).unwrap();
+    assert_eq!(grouped.charts[0].points.len(), 3);
+    assert_eq!(grouped.charts[1].points.len(), 3);
+    assert!(grouped.title.contains("subgroups of 3"));
+    // Too few values for subgroups of five twice over: the individuals chart is drawn.
+    assert!(
+        app.page("spc-xbar5", Some("q-0012")).unwrap().charts[0]
+            .points
+            .len()
+            == 2
+    );
+
+    // The same page as text and as HTML.
+    let text = run_ok(&mut app, "page spc --select=q-0012");
+    assert!(text.contains("UCL ") && text.contains("o") && text.contains("Individual values"));
+    let html = crate::view_model::render_start_html(&page, "/", &|id, _, _| format!("/x/{id}"));
+    assert!(html.contains("<svg") && html.contains("<polyline") && !html.contains("<script"));
+
+    // A value far away is a signal: the page names the point.
+    record(&mut app, "40");
+    let signalled = app.page("spc", Some("q-0012")).unwrap();
+    assert_eq!(signalled.charts[0].flagged, vec![10]);
+    assert!(signalled.findings[0].items[0].contains("point 11 (40): beyond a control limit"));
+    assert_eq!(
+        signalled
+            .kpis
+            .iter()
+            .find(|kpi| kpi.label == "Signals")
+            .unwrap()
+            .value,
+        "1"
+    );
+    // An earlier state shows the earlier chart: the position of the value before the last.
+    let history = run_ok(&mut app, "history q-0012");
+    let lines = history
+        .lines()
+        .filter(|line| {
+            line.split_whitespace()
+                .next()
+                .is_some_and(|word| word.parse::<u64>().is_ok())
+        })
+        .collect::<Vec<_>>();
+    let before = lines[lines.len() - 2].split_whitespace().next().unwrap();
+    let earlier = app.page_at("spc", Some("q-0012"), Some(before)).unwrap();
+    assert_eq!(earlier.charts[0].points.len(), 10);
+    assert!(earlier.findings.is_empty());
+}
+
+#[test]
+fn a_gage_rr_study_is_recorded_and_worked_out_when_shown() {
+    let mut app = quality_app();
+    let empty = app.page("msa", None).unwrap();
+    assert!(empty.tables[0].rows.is_empty());
+    assert!(empty.findings[0].title.contains("no study yet"));
+    assert!(app.page("msa", Some("q-0001")).is_err());
+
+    let study = r#"add-msa-study "Thermocouple study" --appraisers=2 --parts=3 --trials=2 --date=2026-12-01 --tolerance=60 --values="10 12 20 21 30 30 11 12 20 22 31 29""#;
+    // A study needs all its values, a real date and a control that exists.
+    for (line, expected) in [
+        (
+            study.replace("--appraisers=2", "--appraisers=1"),
+            "appraisers must be",
+        ),
+        (study.replace("29\"", "\""), "need 12"),
+        (study.replace("2026-12-01", "01.12.2026"), "YYYY-MM-DD"),
+        (study.replace("--tolerance=60", "--tolerance=0"), "above 0"),
+        (
+            format!("{study} --control=q-0001"),
+            "not a Control Plan control",
+        ),
+    ] {
+        assert!(run_rejected(&mut app, &line).contains(expected), "{line}");
+    }
+    let usage = run_line(&mut app, "add-msa-study");
+    assert_eq!(usage.exit_code, cli::USAGE_EXIT_CODE);
+    let before = run_ok(&mut app, "show-characteristics");
+    assert!(run_ok(&mut app, study).contains("created quality.msa-study"));
+    assert_eq!(run_ok(&mut app, "show-characteristics"), before);
+
+    let list = app.page("msa", None).unwrap();
+    assert_eq!(list.tables[0].rows.len(), 1);
+    let id = list.tables[0].rows[0].id.clone();
+    assert!(list.charts.is_empty());
+
+    let page = app.page("msa", Some(&id)).unwrap();
+    let kpi = |label: &str| {
+        page.kpis
+            .iter()
+            .find(|kpi| kpi.label == label)
+            .map(|kpi| (kpi.value.clone(), kpi.foot.clone()))
+            .unwrap()
+    };
+    // Worked out by hand in msa_model's tests: GRR 11.96% of the total variation.
+    assert_eq!(kpi("GRR"), ("12%".to_owned(), "conditional".to_owned()));
+    assert_eq!(kpi("Reproducibility").0, "0%");
+    assert_eq!(kpi("Categories").0, "11");
+    // 6 x 1.18 against a tolerance of 60.
+    assert_eq!(kpi("Of tolerance").0, "11.8%");
+    assert_eq!(page.charts.len(), 1);
+    assert_eq!(page.charts[0].points.len(), 6);
+    assert_eq!(page.tables[1].rows.len(), 5);
+    assert!(page.findings[0].items[0].contains("acceptable only for some uses"));
+    let text = run_ok(&mut app, &format!("page msa --select={id}"));
+    assert!(text.contains("Gage R&R") && text.contains("Part to part"));
+
+    // The form of "New study" asks for what the command needs, and no line is needed.
+    let form = app.easy_form(None, "New study", false).unwrap();
+    assert_eq!(form.verb, "add-msa-study");
+    let labels = form
+        .fields()
+        .iter()
+        .map(|field| field.label.clone())
+        .collect::<Vec<_>>();
+    assert!(labels.iter().any(|label| label.starts_with("Values:")));
+    assert!(labels.iter().any(|label| label.starts_with("Appraisers")));
+
+    // Wrong values do not leave a half-recorded study behind.
+    assert!(app.page("msa", None).unwrap().tables[0].rows.len() == 1);
+}
+
+#[test]
+fn operations_follow_orders_and_maintenance_on_the_machines_of_the_register() {
+    use crate::view_model::FieldKind;
+    let mut app = DemoApp::new();
+    // Nothing yet: each page says what to do.
+    assert!(app.page("operations", None).unwrap().findings[0]
+        .title
+        .contains("no machine"));
+    assert!(app.page("production", None).unwrap().findings[0]
+        .title
+        .contains("no production order"));
+    assert!(app.page("maintenance", None).unwrap().findings[0]
+        .title
+        .contains("no maintenance"));
+
+    run_ok(
+        &mut app,
+        r#"register-asset --identity-label="Press P-1" --asset-class=machine --serial-number=P1"#,
+    );
+    run_ok(
+        &mut app,
+        r#"register-asset --identity-label="Lathe L-1" --asset-class=machine --serial-number=L1"#,
+    );
+    run_ok(
+        &mut app,
+        r#"register-asset --identity-label="Caliper C-1" --asset-class=measuring_equipment --serial-number=C1"#,
+    );
+    let order = r#"add-production-order "Housing run" --product=Housing --quantity=500 --due=2026-12-20 --machine=asset-0001"#;
+    for (line, expected) in [
+        (order.replace("--quantity=500", "--quantity=0"), "above 0"),
+        (
+            order.replace("--quantity=500", "--quantity=many"),
+            "whole number",
+        ),
+        (order.replace("2026-12-20", "20.12.2026"), "YYYY-MM-DD"),
+        (order.replace("asset-0001", "asset-0003"), "not a machine"),
+        (
+            order.replace("asset-0001", "asset-0099"),
+            "not registered equipment",
+        ),
+        (
+            order.replace("--product=Housing ", ""),
+            "--product is required",
+        ),
+    ] {
+        assert!(run_rejected(&mut app, &line).contains(expected), "{line}");
+    }
+    assert_eq!(
+        run_line(&mut app, "add-production-order").exit_code,
+        cli::USAGE_EXIT_CODE
+    );
+    run_ok(&mut app, order);
+    run_ok(
+        &mut app,
+        r#"add-production-order "Shaft run" --product=Shaft --quantity=100 --due=2026-12-10 --machine=asset-0002"#,
+    );
+
+    // Orders are listed in the order they are due.
+    let production = app.page("production", None).unwrap();
+    let ids = production.tables[0]
+        .rows
+        .iter()
+        .map(|row| row.id.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(ids.len(), 2);
+    assert!(production.tables[0].rows[0]
+        .cells
+        .iter()
+        .any(|cell| matches!(cell, crate::view_model::Cell::Text(text) if text == "Shaft run")));
+    let (housing, shaft) = (ids[1].clone(), ids[0].clone());
+
+    // Reporting production starts and completes an order; a wrong number changes nothing.
+    assert!(
+        run_rejected(&mut app, &format!("report-production {housing} 501"))
+            .contains("more than the 500")
+    );
+    assert!(
+        run_rejected(&mut app, &format!("report-production {housing} lots"))
+            .contains("whole number")
+    );
+    assert!(run_rejected(&mut app, &format!("report-production {housing} 0")).contains("already"));
+    assert!(
+        run_ok(&mut app, &format!("report-production {housing} 310"))
+            .contains("310 of 500 done (in_progress)")
+    );
+    assert!(
+        run_rejected(&mut app, &format!("set-order-status {housing} completed"))
+            .contains("report the production first")
+    );
+    assert!(
+        run_rejected(&mut app, &format!("set-order-status {shaft} completed"))
+            .contains("it can become in_progress or cancelled")
+    );
+    assert!(
+        run_rejected(&mut app, &format!("set-order-status {housing} finished"))
+            .contains("not allowed")
+    );
+    assert!(run_ok(&mut app, &format!("report-production {housing} 500")).contains("(completed)"));
+    assert!(
+        run_rejected(&mut app, &format!("report-production {housing} 400"))
+            .contains("is completed")
+    );
+    assert!(
+        run_rejected(&mut app, &format!("set-order-status {housing} cancelled"))
+            .contains("stays so")
+    );
+    run_ok(&mut app, &format!("set-order-status {shaft} in_progress"));
+
+    // Maintenance stops a machine and the page says what that does to the work planned on it.
+    let task = r#"add-maintenance "Spindle service" --machine=asset-0002 --kind=corrective --planned=2026-12-09"#;
+    assert!(run_rejected(&mut app, &task.replace("corrective", "random")).contains("--kind"));
+    assert!(
+        run_rejected(&mut app, &task.replace("asset-0002", "asset-0003")).contains("not a machine")
+    );
+    assert!(
+        run_rejected(&mut app, &task.replace(" --machine=asset-0002", ""))
+            .contains("--machine is required")
+    );
+    run_ok(&mut app, task);
+    let maintenance = app.page("maintenance", None).unwrap();
+    let service = maintenance.tables[0].rows[0].id.clone();
+    assert_eq!(
+        maintenance
+            .kpis
+            .iter()
+            .find(|k| k.label == "Corrective open")
+            .unwrap()
+            .value,
+        "1"
+    );
+    assert!(app.page("operations", None).unwrap().findings.is_empty());
+    run_ok(
+        &mut app,
+        &format!("set-maintenance-status {service} in_progress"),
+    );
+
+    let operations = app.page("operations", None).unwrap();
+    let now = |page: &crate::view_model::Page, machine: &str| {
+        let row = page.tables[0]
+            .rows
+            .iter()
+            .find(|row| row.id == machine)
+            .unwrap();
+        match &row.cells[4] {
+            crate::view_model::Cell::Pill(text, _) => text.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(now(&operations, "asset-0002"), "in maintenance");
+    assert_eq!(now(&operations, "asset-0001"), "idle");
+    assert_eq!(
+        operations.tables[0].rows.len(),
+        2,
+        "measuring equipment is not a machine"
+    );
+    assert!(operations.findings[0].items[0]
+        .contains("Shaft run is in progress on asset-0002 Lathe L-1, which is in maintenance"));
+    assert_eq!(
+        operations
+            .kpis
+            .iter()
+            .find(|k| k.label == "In maintenance")
+            .unwrap()
+            .value,
+        "1"
+    );
+    // The same finding on the other two pages.
+    assert_eq!(
+        app.page("production", None).unwrap().findings,
+        operations.findings
+    );
+    assert_eq!(
+        app.page("maintenance", None).unwrap().findings,
+        operations.findings
+    );
+    run_ok(
+        &mut app,
+        &format!("set-maintenance-status {service} completed"),
+    );
+    assert!(run_rejected(
+        &mut app,
+        &format!("set-maintenance-status {service} in_progress")
+    )
+    .contains("stays so"));
+    let after = app.page("operations", Some("asset-0002")).unwrap();
+    assert_eq!(now(&after, "asset-0002"), "running ".to_owned() + &shaft);
+    assert_eq!(
+        after.tables.len(),
+        3,
+        "the machine's orders and its maintenance"
+    );
+    assert!(after.findings.is_empty());
+    assert!(app.page("operations", Some("asset-0003")).is_err());
+    assert!(app.page("production", Some("nothing")).is_err());
+
+    // The forms of the buttons.
+    let form = |app: &mut DemoApp, select: Option<&str>, button: &str| {
+        app.easy_form(select, button, false)
+    };
+    let new_order = form(&mut app, Some("asset-0002"), "New order").unwrap();
+    assert_eq!(new_order.verb, "add-production-order");
+    let machine = new_order
+        .fields()
+        .into_iter()
+        .find(|field| field.label == "Machine")
+        .unwrap();
+    assert_eq!(machine.default, "asset-0002");
+    assert!(matches!(&machine.kind, FieldKind::Choice(choices) if choices.len() == 2));
+    let status = form(&mut app, Some(&shaft), "Order status").unwrap();
+    let FieldKind::Pick { options, free } = &status.fields()[0].kind else {
+        panic!()
+    };
+    assert!(!free);
+    assert_eq!(
+        options.iter().map(|o| o.value).collect::<Vec<_>>(),
+        ["completed", "cancelled"]
+    );
+    assert!(options
+        .iter()
+        .all(|o| crate::icons::svg(o.icon, 28, crate::icons::INK).is_some()));
+    assert!(form(&mut app, Some(&housing), "Order status")
+        .unwrap_err()
+        .contains("stays so"));
+    assert!(form(&mut app, Some("asset-0001"), "Report production")
+        .unwrap_err()
+        .contains("not a production order"));
+    assert!(form(&mut app, None, "Report production")
+        .unwrap_err()
+        .contains("none is picked"));
+    let report = form(&mut app, Some(&shaft), "Report production").unwrap();
+    assert_eq!(report.fields()[0].default, "0");
+    assert!(report.fields()[0].label.contains("of 100"));
+    let maintenance_form = form(&mut app, None, "New maintenance").unwrap();
+    let kind = maintenance_form
+        .fields()
+        .into_iter()
+        .find(|field| field.label == "Kind")
+        .unwrap();
+    let FieldKind::Pick { options, .. } = &kind.kind else {
+        panic!()
+    };
+    assert_eq!(
+        options.iter().map(|o| o.value).collect::<Vec<_>>(),
+        crate::operations_model::MAINTENANCE_KINDS
+    );
+
+    // An earlier state shows the earlier orders.
+    let early = app.page_at("production", None, Some("1")).unwrap();
+    assert!(early.tables[0].rows.is_empty());
+}
+
+#[test]
+fn kpis_are_counted_from_records_and_judged_against_targets() {
+    use crate::view_model::{Cell, Page};
+    // Value, target and status of a KPI row.
+    fn row(page: &Page, id: &str) -> (String, String, String) {
+        let row = page.tables[0].rows.iter().find(|row| row.id == id).unwrap();
+        let text = |cell: &Cell| match cell {
+            Cell::Text(text) | Cell::Link(text) | Cell::Pill(text, _) => text.clone(),
+        };
+        (
+            text(&row.cells[1]),
+            text(&row.cells[2]),
+            text(&row.cells[3]),
+        )
+    }
+    let mut app = DemoApp::new();
+    let empty = app.page("kpi", None).unwrap();
+    assert_eq!(
+        empty.tables[0].rows.len(),
+        crate::kpi_model::CATALOGUE.len()
+    );
+    // Nothing recorded: counts are 0 and on target, shares have nothing to count.
+    assert_eq!(
+        row(&empty, "risk-ap-high"),
+        ("0".into(), "<= 0".into(), "on target".into())
+    );
+    assert_eq!(row(&empty, "actions-done").2, "no data");
+    assert_eq!(row(&empty, "machines-available").0, "-");
+    assert!(empty.findings.is_empty());
+
+    let mut app = fmea_app();
+    // One line of Action Priority H: above the target of 0, inside the warning line of 2.
+    let page = app.page("kpi", None).unwrap();
+    assert_eq!(
+        row(&page, "risk-ap-high"),
+        ("1".into(), "<= 0".into(), "watch".into())
+    );
+    run_ok(
+        &mut app,
+        r#"add-action q-0017 "Add flow sensor" --type=process --responsible=me --due=2026-12-15"#,
+    );
+    let page = app.page("kpi", None).unwrap();
+    assert_eq!(
+        row(&page, "actions-done"),
+        ("0%".into(), ">= 90%".into(), "off target".into())
+    );
+    assert!(
+        page.findings[0].items[0].contains("Actions done: 0% against >= 90% (0 of 1 actions done)")
+    );
+    let action = app.page("actions", None).unwrap().tables[0].rows[0]
+        .id
+        .clone();
+    run_ok(&mut app, &format!("set-action-status {action} completed"));
+    let page = app.page("kpi", None).unwrap();
+    assert_eq!(row(&page, "actions-done").2, "on target");
+    assert_eq!(
+        row(&page, "actions-validated"),
+        ("0%".into(), ">= 90%".into(), "off target".into())
+    );
+    let tally = |page: &Page, label: &str| {
+        page.kpis
+            .iter()
+            .find(|kpi| kpi.label == label)
+            .unwrap()
+            .value
+            .clone()
+    };
+    assert_eq!(
+        ["On target", "Watch", "Off target", "No data"]
+            .iter()
+            .map(|label| tally(&page, label).parse::<usize>().unwrap())
+            .sum::<usize>(),
+        crate::kpi_model::CATALOGUE.len()
+    );
+
+    // A KPI shows how it is counted and which records it counts.
+    let detail = app
+        .page("kpi", Some("actions-validated"))
+        .unwrap()
+        .detail
+        .unwrap();
+    assert!(detail.fields[0]
+        .1
+        .plain()
+        .contains("newest validation says effective"));
+    assert!(detail.fields[2].1.plain().contains(&action));
+    assert!(detail.fields[3].1.plain().contains("the starting target"));
+    assert!(app.page("kpi", Some("nothing")).is_err());
+
+    // A target is set, never changed: the newest counts, and the page says which set it.
+    assert!(run_ok(&mut app, "set-kpi-target risk-ap-high 1").contains("created kpi.target"));
+    let page = app.page("kpi", Some("risk-ap-high")).unwrap();
+    assert_eq!(
+        row(&page, "risk-ap-high"),
+        ("1".into(), "<= 1".into(), "on target".into())
+    );
+    assert!(page.detail.unwrap().fields[3].1.plain().contains("set by"));
+    for (line, expected) in [
+        ("set-kpi-target nothing 1", "not a KPI"),
+        ("set-kpi-target risk-ap-high -1", "0 or more"),
+        ("set-kpi-target risk-ap-high many", "0 or more"),
+        ("set-kpi-target actions-done 101", "at most 100"),
+        (
+            "set-kpi-target actions-done 80 --warning=90",
+            "warning line must be at or below",
+        ),
+        ("set-kpi-target actions-done 50", "give --warning as well"),
+        ("set-kpi-target risk-ap-high 3 --warning=2", "at or above"),
+    ] {
+        assert!(run_rejected(&mut app, line).contains(expected), "{line}");
+    }
+    assert_eq!(
+        run_line(&mut app, "set-kpi-target actions-done").exit_code,
+        cli::USAGE_EXIT_CODE
+    );
+    run_ok(&mut app, "set-kpi-target actions-done 50 --warning=40");
+    assert_eq!(
+        row(&app.page("kpi", None).unwrap(), "actions-done").1,
+        ">= 50%"
+    );
+
+    // The form of "Set target" starts from the target in force.
+    let form = app
+        .easy_form(Some("actions-done"), "Set target", false)
+        .unwrap();
+    assert_eq!(form.verb, "set-kpi-target");
+    let fields = form.fields();
+    assert_eq!(fields[0].default, "50");
+    assert_eq!(fields[1].default, "40");
+    assert!(app.easy_form(None, "Set target", false).is_err());
+    assert!(app.easy_form(Some("q-0001"), "Set target", false).is_err());
+}
+
+#[test]
+fn the_easy_view_covers_machines_production_maintenance_and_kpis() {
+    use crate::view_model::EASY_AREAS;
+    let mut app = DemoApp::new();
+    // Every area answers, even with nothing recorded, and the risk list is the first.
+    assert_eq!(EASY_AREAS.len(), 9);
+    for (area, _) in EASY_AREAS {
+        let sheet = app.easy_area_sheet(area, None).unwrap();
+        assert!(!sheet.hint.is_empty(), "{area}");
+    }
+    assert!(app.easy_area_sheet("nowhere", None).is_err());
+    let kpis = app.easy_area_sheet("kpi", None).unwrap();
+    assert_eq!(kpis.table.rows.len(), crate::kpi_model::CATALOGUE.len());
+    assert_eq!(kpis.selected.as_deref(), Some("risk-ap-high"));
+    assert_eq!(
+        kpis.buttons.iter().map(|b| b.label).collect::<Vec<_>>(),
+        ["Set target"]
+    );
+    assert!(kpis.buttons[0].form.is_some());
+
+    run_ok(
+        &mut app,
+        r#"register-asset --identity-label="Press P-1" --asset-class=machine --serial-number=P1"#,
+    );
+    run_ok(
+        &mut app,
+        r#"add-production-order "Housing run" --product=Housing --quantity=500 --due=2026-12-20 --machine=asset-0001"#,
+    );
+    run_ok(
+        &mut app,
+        r#"add-maintenance "Oil change" --machine=asset-0001 --kind=preventive --planned=2026-12-10"#,
+    );
+    let machines = app.easy_area_sheet("operations", None).unwrap();
+    assert_eq!(machines.selected.as_deref(), Some("asset-0001"));
+    let labels = |sheet: &crate::view_model::Worksheet| {
+        sheet.buttons.iter().map(|b| b.label).collect::<Vec<_>>()
+    };
+    assert_eq!(labels(&machines), ["New order", "New maintenance"]);
+    // The line is told in plain words, one field for each column of the list.
+    let detail = machines.detail.unwrap();
+    assert!(detail.fields.iter().any(|(name, _)| name == "Machine"));
+
+    let production = app.easy_area_sheet("production", None).unwrap();
+    assert_eq!(
+        labels(&production),
+        ["New order", "Report production", "Order status"]
+    );
+    let order = production.selected.clone().unwrap();
+    // The buttons ask for the forms of the page buttons, for the line selected.
+    let form = production.buttons[1].form.as_ref().unwrap();
+    assert_eq!(form.verb, "report-production");
+    assert!(form.template().contains(&order));
+    // A line that is not in the list falls back to the first one.
+    assert_eq!(
+        app.easy_area_sheet("production", Some("nope"))
+            .unwrap()
+            .selected,
+        Some(order)
+    );
+    let upkeep = app.easy_area_sheet("maintenance", None).unwrap();
+    assert_eq!(labels(&upkeep), ["New maintenance", "Maintenance status"]);
+}
+
+#[test]
+fn a_claim_is_worked_through_ten_steps_and_closed_with_lessons() {
+    use crate::view_model::Cell;
+    let mut app = DemoApp::new();
+    let empty = app.page("claims", None).unwrap();
+    assert!(empty.tables[0].rows.is_empty());
+    assert!(empty.findings[0].title.contains("no claim yet"));
+
+    assert_eq!(
+        run_line(&mut app, "add-claim").exit_code,
+        cli::USAGE_EXIT_CODE
+    );
+    assert!(
+        run_rejected(&mut app, "add-claim Rattle --received=2026-12-01")
+            .contains("--customer is required")
+    );
+    assert!(run_rejected(
+        &mut app,
+        "add-claim Rattle --customer=Acme --received=1.12.2026"
+    )
+    .contains("YYYY-MM-DD"));
+    assert!(run_rejected(
+        &mut app,
+        "add-claim Rattle --customer=Acme --received=2026-12-01 --value=lots"
+    )
+    .contains("number"));
+    run_ok(
+        &mut app,
+        r#"add-claim Rattle --customer=Acme --received=2026-12-01 --product=Housing --quantity=40 --value=8000 --description="Rattles when shaken""#,
+    );
+    let list = app.page("claims", None).unwrap();
+    let claim = list.tables[0].rows[0].id.clone();
+    assert_eq!(list.tables[0].rows.len(), 1);
+    assert!(list.tables[0].rows[0]
+        .cells
+        .iter()
+        .any(|cell| matches!(cell, Cell::Text(text) if text.ends_with("0 of 10"))));
+    assert!(list.tables[0].rows[0]
+        .cells
+        .iter()
+        .any(|cell| matches!(cell, Cell::Pill(text, _) if text == "new")));
+
+    // The claim picked shows its ten steps, its team, its causes and what to do next.
+    let page = app.page("claims", Some(&claim)).unwrap();
+    assert_eq!(page.tables.len(), 3);
+    assert_eq!(page.tables[1].rows.len(), 10);
+    assert!(page
+        .findings
+        .iter()
+        .any(|finding| finding.title.starts_with("next: step 1-1")));
+    assert!(page
+        .findings
+        .iter()
+        .any(|finding| finding.title.contains("Ishikawa")));
+    // A step's row selects its claim too.
+    let step_row = page.tables[1].rows[0].id.clone();
+    assert!(app.page("claims", Some(&step_row)).is_ok());
+    // The claim page leads to the activities traced to it.
+    assert!(page
+        .actions
+        .iter()
+        .any(|action| action.command == format!("page activity --select={claim}")));
+    assert!(app.page("claims", Some("nope")).is_err());
+
+    // A step moves through its statuses; the same status again, or an unknown one, is refused.
+    assert!(run_ok(
+        &mut app,
+        &format!("set-claim-step {claim} 1-1 done --responsible=Ana --evidence=photo-1")
+    )
+    .contains("1 of 10 steps finished"));
+    assert!(
+        run_rejected(&mut app, &format!("set-claim-step {claim} 1-1 done")).contains("already")
+    );
+    assert!(
+        run_rejected(&mut app, &format!("set-claim-step {claim} 9-9 done")).contains("not a step")
+    );
+    assert!(
+        run_rejected(&mut app, &format!("set-claim-step {claim} 1-2 late")).contains("not allowed")
+    );
+    assert!(
+        run_rejected(&mut app, &format!("set-claim-step {claim} 1-2 skipped")).contains("reason")
+    );
+    assert!(run_rejected(
+        &mut app,
+        &format!("set-claim-step {claim} 1-2 done --due=soon")
+    )
+    .contains("YYYY-MM-DD"));
+    run_ok(
+        &mut app,
+        &format!(r#"set-claim-step {claim} 1-2 skipped --note="no drawing for this part""#),
+    );
+    run_ok(&mut app, &format!("set-claim-step {claim} 1-3 in_progress"));
+    let page = app.page("claims", Some(&claim)).unwrap();
+    assert!(page
+        .findings
+        .iter()
+        .any(|finding| finding.title.contains("no one is responsible")));
+    assert!(page.tables[0].rows[0]
+        .cells
+        .iter()
+        .any(|cell| matches!(cell, Cell::Pill(text, _) if text == "in progress")));
+
+    // The plan needs a cause, and a cause is well formed; the 8D follows the plan.
+    assert!(run_rejected(&mut app, &format!("set-claim-step {claim} 3-2 done")).contains("cause"));
+    assert!(run_rejected(&mut app, &format!("set-claim-step {claim} 3-3 done")).contains("3-2"));
+    let cause = format!(
+        r#"add-claim-cause {claim} "Rattle" --cause="Loose rivet" --action="Torque check""#
+    );
+    assert!(run_rejected(&mut app, &format!("{cause} --category=method")).contains("--severity"));
+    assert!(run_rejected(
+        &mut app,
+        &format!("{cause} --category=method --severity=11")
+    )
+    .contains("1 to 10"));
+    assert!(
+        run_rejected(&mut app, &format!("{cause} --category=luck --severity=5"))
+            .contains("not allowed")
+    );
+    run_ok(
+        &mut app,
+        &format!("{cause} --category=method --severity=7 --focus=yes"),
+    );
+    let page = app.page("claims", Some(&claim)).unwrap();
+    assert_eq!(page.tables[2].rows.len(), 1);
+    run_ok(
+        &mut app,
+        &format!("add-claim-member {claim} Ana --role=Lead --department=Quality"),
+    );
+    assert!(run_rejected(
+        &mut app,
+        &format!("add-claim-member {claim} Ana --role=Lead")
+    )
+    .contains("already"));
+    // The team is told in the detail of the claim.
+    let detail = app.page("claims", Some(&claim)).unwrap().detail.unwrap();
+    assert!(detail.fields.iter().any(|(name, cell)| name == "Team"
+        && matches!(cell, Cell::Text(text) if text == "Ana (Lead, Quality)")));
+
+    // Closing needs every other step finished and the lessons.
+    assert_eq!(
+        run_line(&mut app, &format!("close-claim {claim}")).exit_code,
+        cli::USAGE_EXIT_CODE
+    );
+    assert!(
+        run_rejected(&mut app, &format!("close-claim {claim} Check the rivets"))
+            .contains("steps not finished")
+    );
+    assert!(
+        run_rejected(&mut app, &format!("set-claim-step {claim} end done")).contains("close-claim")
+    );
+    for step in ["1-3", "2-1", "2-2", "2-3", "3-1", "3-2", "3-3"] {
+        run_ok(&mut app, &format!("set-claim-step {claim} {step} done"));
+    }
+    // The button forms: the step picked is the next one, and they know the claim.
+    let form = app.easy_form(Some(&claim), "Claim cause", false).unwrap();
+    assert_eq!(form.verb, "add-claim-cause");
+    assert!(form.template().contains(&claim));
+    let sheet = app.easy_area_sheet("claims", None).unwrap();
+    // Its steps are told line by line in the easy view.
+    let told = sheet.detail.as_ref().unwrap();
+    assert_eq!(
+        told.fields
+            .iter()
+            .filter(|(name, _)| name.starts_with("Step "))
+            .count(),
+        10
+    );
+    assert_eq!(
+        sheet.buttons.iter().map(|b| b.label).collect::<Vec<_>>(),
+        [
+            "New claim",
+            "Step status",
+            "Claim cause",
+            "Add member",
+            "Close claim"
+        ]
+    );
+    assert!(sheet.buttons.iter().all(|b| b.form.is_some()));
+    assert!(app
+        .close_claim(&claim, "  ")
+        .unwrap_err()
+        .contains("lessons"));
+    assert!(run_ok(
+        &mut app,
+        &format!(r#"close-claim {claim} "Check the rivet torque at the line""#)
+    )
+    .contains("is closed"));
+
+    // A closed claim changes no more.
+    let page = app.page("claims", Some(&claim)).unwrap();
+    assert!(page.tables[0].rows[0]
+        .cells
+        .iter()
+        .any(|cell| matches!(cell, Cell::Pill(text, _) if text == "closed")));
+    assert!(page
+        .detail
+        .unwrap()
+        .fields
+        .iter()
+        .any(|(name, _)| name == "Lessons learned"));
+    assert!(run_rejected(&mut app, &format!("set-claim-step {claim} 1-1 open")).contains("closed"));
+    assert!(
+        run_rejected(&mut app, &format!("{cause} --category=man --severity=3")).contains("closed")
+    );
+    assert!(run_rejected(&mut app, &format!("close-claim {claim} again")).contains("already"));
+    assert!(app.easy_form(Some(&claim), "Step status", false).is_err());
+    // A new claim can still be made from the same screen.
+    assert!(app.easy_form(Some(&claim), "New claim", false).is_ok());
+}
+
+#[test]
+fn the_activity_graph_shows_what_stands_out_and_traces_a_period_to_a_claim() {
+    use crate::view_model::Cell;
+    let mut app = DemoApp::new();
+    let empty = app.page("activity", None).unwrap();
+    assert!(empty.charts.is_empty() && empty.tables[0].rows.is_empty());
+    assert!(empty.findings[0].title.contains("no activity yet"));
+
+    assert_eq!(
+        run_line(&mut app, "add-activity").exit_code,
+        cli::USAGE_EXIT_CODE
+    );
+    assert!(
+        run_rejected(&mut app, "add-activity Start --date=2026-11-05")
+            .contains("--kind is required")
+    );
+    assert!(run_rejected(
+        &mut app,
+        "add-activity Start --kind=running --date=5.11.2026"
+    )
+    .contains("YYYY-MM-DD"));
+    assert!(run_rejected(
+        &mut app,
+        "add-activity Start --kind=running --date=2026-11-05 --scrap=-3"
+    )
+    .contains("number"));
+    assert!(run_rejected(
+        &mut app,
+        "add-activity Start --kind=running --date=2026-11-05 --machine=asset-0009"
+    )
+    .contains("not registered equipment"));
+    run_ok(
+        &mut app,
+        r#"register-asset --identity-label="Line L-1" --asset-class=machine --serial-number=L1"#,
+    );
+    for line in [
+        "add-activity Start-up --kind=start_up --date=2026-11-05 --produced=300 --scrap=6 --machine=asset-0001",
+        "add-activity Running --kind=running --date=2026-11-06 --produced=300 --scrap=3 --machine=asset-0001",
+        r#"add-activity "Thread change" --kind=tool_change --date=2026-11-06 --produced=100 --scrap=40 --machine=asset-0001"#,
+        "add-activity Running --kind=running --date=2026-11-07 --produced=300 --scrap=3 --machine=asset-0001",
+        r#"add-activity "Thread change" --kind=tool_change --date=2026-11-07 --produced=100 --scrap=30 --machine=asset-0001"#,
+        "add-activity Running --kind=running --date=2026-11-08 --produced=300 --scrap=3",
+    ] {
+        run_ok(&mut app, line);
+    }
+    let page = app.page("activity", None).unwrap();
+    assert_eq!(page.tables[0].rows.len(), 6);
+    // Two charts: made and scrapped at each activity, and the share of scrap with what stands out.
+    assert_eq!(page.charts.len(), 2);
+    assert_eq!(page.charts[0].bars.len(), 2);
+    assert_eq!(page.charts[0].places(), 6);
+    assert_eq!(page.charts[0].labels[0], "11-05");
+    assert_eq!(page.charts[1].flagged, vec![2, 4]);
+    let titles = page
+        .findings
+        .iter()
+        .map(|finding| finding.title.as_str())
+        .collect::<Vec<_>>();
+    assert!(
+        titles.contains(&"activities whose scrap stands out"),
+        "{titles:?}"
+    );
+    assert!(titles.contains(&"activity kinds that go with scrap"));
+    let kinds = page
+        .findings
+        .iter()
+        .find(|finding| finding.title.starts_with("activity kinds"))
+        .unwrap();
+    assert!(kinds.items[0].starts_with("tool change: 2 activities"));
+    assert!(page.tables[0].rows[2]
+        .cells
+        .iter()
+        .any(|cell| matches!(cell, Cell::Pill(text, _) if text == "28.6%")));
+    let text = crate::view_model::render_text(&page);
+    assert!(text.contains("Made (#)") && text.contains("11-06"));
+
+    // The same figures are KPIs, and a KPI that is off target is on the command center.
+    let yield_kpi = app.page("kpi", Some("first-pass-yield")).unwrap();
+    let detail = yield_kpi.detail.unwrap();
+    assert!(detail
+        .fields
+        .iter()
+        .any(|(_, cell)| matches!(cell, Cell::Text(text) if text.contains("good of"))));
+    let home = app.page("home", None).unwrap();
+    assert!(home
+        .tables
+        .iter()
+        .flat_map(|table| &table.rows)
+        .any(|row| row.id == "scrap-stands-out"));
+
+    // A claim traces the activities of a period; another claim keeps what it has.
+    run_ok(
+        &mut app,
+        "add-claim Rattle --customer=Acme --received=2026-11-20",
+    );
+    let claim = app.page("claims", None).unwrap().tables[0].rows[0]
+        .id
+        .clone();
+    assert!(run_rejected(
+        &mut app,
+        &format!("trace-claim {claim} --from=2026-11-07 --to=2026-11-06")
+    )
+    .contains("after"));
+    assert!(run_rejected(
+        &mut app,
+        &format!("trace-claim {claim} --from=2026-12-01 --to=2026-12-02")
+    )
+    .contains("no activity"));
+    assert!(run_rejected(
+        &mut app,
+        "trace-claim nope --from=2026-11-06 --to=2026-11-07"
+    )
+    .contains("not a claim"));
+    assert!(run_ok(
+        &mut app,
+        &format!("trace-claim {claim} --from=2026-11-06 --to=2026-11-07")
+    )
+    .contains("4 activities traced"));
+    assert!(run_ok(
+        &mut app,
+        &format!("trace-claim {claim} --from=2026-11-05 --to=2026-11-08 --machine=asset-0001")
+    )
+    .contains("1 activities traced"));
+    let traced = app.page("activity", Some(&claim)).unwrap();
+    assert_eq!(traced.tables[0].rows.len(), 5);
+    assert!(traced.tables[0].title.contains("traced to"));
+    assert!(traced
+        .findings
+        .iter()
+        .any(|finding| finding.title.starts_with("traced to")));
+    // An order, a machine, an activity or nothing known as a scope.
+    assert_eq!(
+        app.page("activity", Some("asset-0001")).unwrap().tables[0]
+            .rows
+            .len(),
+        5
+    );
+    assert!(app.page("activity", Some("nope")).is_err());
+
+    // The buttons ask for forms; the easy view lists the same activities.
+    assert!(app.easy_form(None, "New activity", false).is_ok());
+    assert!(app.easy_form(Some(&claim), "Trace to claim", false).is_ok());
+    let sheet = app.easy_area_sheet("activity", None).unwrap();
+    assert_eq!(
+        sheet.buttons.iter().map(|b| b.label).collect::<Vec<_>>(),
+        ["New activity", "Trace to claim"]
+    );
+    assert_eq!(sheet.charts.len(), 2);
+    assert_eq!(sheet.table.rows.len(), 6);
+}
+
+#[test]
+fn the_easy_view_charts_spc_values_and_lists_gage_studies() {
+    let mut app = quality_app();
+    // SPC with nothing recorded lists nothing and offers no task; MSA always offers a study.
+    let empty = app.easy_area_sheet("spc", None).unwrap();
+    assert!(empty.table.rows.is_empty() && empty.buttons.is_empty() && empty.charts.is_empty());
+    let msa = app.easy_area_sheet("msa", None).unwrap();
+    assert_eq!(
+        msa.buttons.iter().map(|b| b.label).collect::<Vec<_>>(),
+        ["New study"]
+    );
+    assert!(msa.buttons[0].form.is_some());
+
+    for value in ["24", "25", "23", "26", "24", "25", "27", "24", "25", "26"] {
+        run_ok(
+            &mut app,
+            &format!("record-value q-0012 {value} --basis=measured --reference=gauge"),
+        );
+    }
+    let sheet = app.easy_area_sheet("spc", None).unwrap();
+    assert_eq!(sheet.selected.as_deref(), Some("q-0012"));
+    // The charts of the page come along, to be drawn between the list and the buttons.
+    assert_eq!(sheet.charts.len(), 2);
+    assert_eq!(sheet.buttons.len(), 1);
+    let form = sheet.buttons[0].form.as_ref().unwrap();
+    assert_eq!(form.verb, "record-value");
+    assert!(form.template().contains("q-0012"));
+    // The line in plain words has the capability the page works out.
+    let detail = sheet.detail.unwrap();
+    assert!(detail.fields.iter().any(|(name, _)| name == "Cpk"));
+}
+
+#[test]
+fn the_menu_counts_what_it_holds_and_the_timeline_has_recent_changes() {
+    let mut app = DemoApp::new();
+    // Nothing recorded: no number beside any entry, and no change to show.
+    assert!(app.menu_counts().is_empty());
+    assert!(app.recent_changes(10).is_empty());
+
+    run_ok(
+        &mut app,
+        r#"register-asset --identity-label="Press P-1" --asset-class=machine --serial-number=P1"#,
+    );
+    run_ok(
+        &mut app,
+        r#"add-production-order "Housing run" --product=Housing --quantity=500 --due=2026-12-20 --machine=asset-0001"#,
+    );
+    assert_eq!(app.menu_counts(), [("Operations", 1), ("Production", 1)]);
+    let changes = app.recent_changes(10);
+    assert!(!changes.is_empty());
+    // Oldest first, the newest last, and operations records have a layer of their own.
+    assert!(changes
+        .windows(2)
+        .all(|pair| pair[0].position < pair[1].position));
+    assert_eq!(changes.last().unwrap().layer, "operations");
+    assert_eq!(
+        changes.last().unwrap().position,
+        app.history_last_position()
+    );
+    // Only the latest are kept.
+    assert_eq!(app.recent_changes(1).len(), 1);
 }

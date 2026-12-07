@@ -16,10 +16,18 @@ use crate::query_adapter::{ObjectRuntimeQuerySource, ReifiedEdges, META_OBJECT_I
 use open_eqms_object_runtime::types::Relation;
 use open_eqms_query_engine::{TraversalDirection, TraversalPosition, TraversalSpec};
 
+mod activity;
+mod claims;
 mod control_plan;
+mod easy;
+mod easy_areas;
 mod eight_d;
 mod evidence;
 mod fmea;
+mod instructions;
+mod kpi;
+mod msa;
+mod operations;
 mod pages;
 mod workspace;
 

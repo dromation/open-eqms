@@ -840,6 +840,12 @@ impl DemoApp {
             .chain(crate::fmea_model::fmea_object_type_definitions())
             .chain(crate::eight_d_model::eight_d_object_type_definitions())
             .chain(crate::evidence_model::evidence_object_type_definitions())
+            .chain(crate::msa_model::msa_object_type_definitions())
+            .chain(crate::operations_model::operations_object_type_definitions())
+            .chain(crate::claims_model::claims_object_type_definitions())
+            .chain(crate::activity_model::activity_object_type_definitions())
+            .chain(crate::kpi_model::kpi_object_type_definitions())
+            .chain(crate::instruction_model::instruction_object_type_definitions())
         {
             self.quality_runtime
                 .register_object_type(definition)

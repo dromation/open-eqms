@@ -13,6 +13,8 @@ pub enum MenuTarget {
     /// A menu entry or page with no content in the demo yet.
     Empty(String),
     Page(String),
+    /// Open SHARK, the owner's HTML tool for hunting causes: it opens in the browser.
+    Shark,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +29,8 @@ pub struct MenuLine {
 
 /// The menu as lines. The entry that holds the shown page is opened to list its pages.
 pub fn menu_lines(shown: Option<&str>) -> Vec<MenuLine> {
+    // A view of a page (`dfmea-ranking`) is that page as far as the menu goes.
+    let shown = shown.map(|id| id.split('-').next().unwrap_or(id));
     let mut lines = Vec::new();
     for section in navigation() {
         lines.push(MenuLine {
@@ -66,6 +70,16 @@ pub fn menu_lines(shown: Option<&str>) -> Vec<MenuLine> {
                         current: Some(item.id) == shown,
                     });
                 }
+            }
+            // Open SHARK is not a page of the application but the owner's HTML tool; the
+            // menu lists it right below Quality.
+            if area == "Quality" {
+                lines.push(MenuLine {
+                    text: "SHARK".to_owned(),
+                    depth: 1,
+                    target: MenuTarget::Shark,
+                    current: false,
+                });
             }
         }
     }
@@ -111,6 +125,38 @@ pub enum ActionClick {
     Run(String),
     /// A command that needs arguments or changes data: put it in the command box.
     Prefill(String),
+    /// The same thing the easy view has a button for: open that button's form.
+    Form(&'static str),
+}
+
+/// The easy view's button that does what a page's command does.
+fn easy_button(verb: &str) -> Option<&'static str> {
+    Some(match verb {
+        "add-failure-mode" => "New risk",
+        "add-failure-cause" => "Add cause",
+        "set-prevention" => "Prevention",
+        "easy-detection" => "Detection",
+        "add-control" => "Control",
+        "add-action" => "New action",
+        "set-action-status" => "Action status",
+        "issue-instruction" => "Instruction",
+        "record-training" => "Training",
+        "add-msa-study" => "New study",
+        "set-kpi-target" => "Set target",
+        "add-production-order" => "New order",
+        "report-production" => "Report production",
+        "set-order-status" => "Order status",
+        "add-maintenance" => "New maintenance",
+        "set-maintenance-status" => "Maintenance status",
+        "add-claim" => "New claim",
+        "set-claim-step" => "Step status",
+        "add-claim-cause" => "Claim cause",
+        "add-claim-member" => "Add member",
+        "close-claim" => "Close claim",
+        "add-activity" => "New activity",
+        "trace-claim" => "Trace to claim",
+        _ => return None,
+    })
 }
 
 pub fn action_click(command: &str) -> ActionClick {
@@ -121,6 +167,9 @@ pub fn action_click(command: &str) -> ActionClick {
         return ActionClick::Workspace;
     }
     let verb = command.split_whitespace().next().unwrap_or_default();
+    if let Some(button) = easy_button(verb) {
+        return ActionClick::Form(button);
+    }
     if command.contains('<') || cli::is_mutating(verb) {
         ActionClick::Prefill(format!("{command} "))
     } else {
@@ -138,6 +187,24 @@ mod tests {
             .filter(|line| line.depth == depth)
             .map(|line| line.text.as_str())
             .collect()
+    }
+
+    #[test]
+    fn shark_is_listed_right_below_quality_even_when_quality_is_open() {
+        for shown in [None, Some("spc")] {
+            let lines = menu_lines(shown);
+            let quality = lines
+                .iter()
+                .position(|line| line.depth == 1 && line.text == "Quality")
+                .unwrap();
+            let shark = lines.iter().position(|line| line.text == "SHARK").unwrap();
+            assert_eq!(lines[shark].target, MenuTarget::Shark);
+            assert_eq!(lines[shark].depth, 1);
+            // Below Quality and the pages it lists when it is open, above Engineering.
+            assert!(shark > quality);
+            assert_eq!(lines[shark + 1].text, "Engineering");
+            assert!(lines[quality + 1..shark].iter().all(|line| line.depth == 2));
+        }
     }
 
     #[test]
@@ -159,7 +226,7 @@ mod tests {
         assert_eq!(workspace.target, MenuTarget::Page("home".to_owned()));
         assert!(closed
             .iter()
-            .any(|line| line.target == MenuTarget::Empty("Production".to_owned())));
+            .any(|line| line.target == MenuTarget::Empty("Documents".to_owned())));
 
         let risks = menu_lines(Some("risktrajectory"));
         assert_eq!(
@@ -176,7 +243,8 @@ mod tests {
             "only the shown page is marked"
         );
         assert_eq!(area_page("Risks").as_deref(), Some("riskmatrix"));
-        assert_eq!(area_page("Production"), None);
+        assert_eq!(area_page("Production").as_deref(), Some("production"));
+        assert_eq!(area_page("Documents"), None);
     }
 
     #[test]
@@ -198,10 +266,12 @@ mod tests {
             action_click("show-statistics"),
             ActionClick::Run("show-statistics".to_owned())
         );
-        // Changing commands are never run by a button without the user completing them.
+        // Changing commands are never run by a button without the user completing them:
+        // either in the same form the easy view uses, or in the command box.
+        assert_eq!(action_click("add-control"), ActionClick::Form("Control"));
         assert_eq!(
-            action_click("add-control"),
-            ActionClick::Prefill("add-control ".to_owned())
+            action_click("open-8d"),
+            ActionClick::Prefill("open-8d ".to_owned())
         );
         assert_eq!(
             action_click("show-impact <assignment-id> downstream"),

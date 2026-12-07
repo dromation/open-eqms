@@ -58,7 +58,7 @@ pub fn evidence_object_type_definitions() -> Vec<ObjectTypeDefinition> {
     ]
 }
 
-fn definition(name: &str, properties: Vec<PropertyDefinition>) -> ObjectTypeDefinition {
+pub(crate) fn definition(name: &str, properties: Vec<PropertyDefinition>) -> ObjectTypeDefinition {
     ObjectTypeDefinition::new(
         quality_type_ref(name),
         properties
@@ -70,11 +70,11 @@ fn definition(name: &str, properties: Vec<PropertyDefinition>) -> ObjectTypeDefi
     )
 }
 
-fn prop(name: &str, kind: PropertyValueKind, required: bool) -> PropertyDefinition {
+pub(crate) fn prop(name: &str, kind: PropertyValueKind, required: bool) -> PropertyDefinition {
     PropertyDefinition::new(name, kind, required, StructuralConstraints::default())
 }
 
-fn text(name: &str, required: bool) -> PropertyDefinition {
+pub(crate) fn text(name: &str, required: bool) -> PropertyDefinition {
     PropertyDefinition::new(
         name,
         PropertyValueKind::Text,
@@ -87,7 +87,7 @@ fn text(name: &str, required: bool) -> PropertyDefinition {
     )
 }
 
-fn choice(name: &str, values: &[&str]) -> PropertyDefinition {
+pub(crate) fn choice(name: &str, values: &[&str]) -> PropertyDefinition {
     PropertyDefinition::new(
         name,
         PropertyValueKind::EnumValue,

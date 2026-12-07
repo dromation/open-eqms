@@ -11,13 +11,21 @@ use crate::fmea_model::{
 use crate::quality_model::CONTROL_TYPE;
 use crate::view_model::{Cell, DetailPanel, Finding, Kpi, Page, PageAction, Table, TableRow, Tone};
 
+mod activity;
+mod claims;
 mod command_center;
 mod controls;
+mod documents;
 mod elements;
 mod evidence;
+mod fmea;
 mod insights;
+mod kpi;
+mod msa;
+mod operations;
 mod problem_solving;
 mod process_flow;
+mod spc;
 
 fn by_id(rows: Vec<Row>) -> BTreeMap<String, Row> {
     rows.into_iter().map(|row| (row.id.clone(), row)).collect()
@@ -50,9 +58,25 @@ fn kpi(label: &str, value: usize, foot: &str, tone: Tone) -> Kpi {
     }
 }
 
+use fmea::FmeaView;
+use spc::SpcView;
+
 impl DemoApp {
-    /// One PFMEA line per failure cause, like the HTML version's PFMEA table.
-    pub fn page_pfmea(&mut self, select: Option<&str>) -> Result<Page, String> {
+    /// One line per failure cause, like the HTML version's FMEA table. The analysis is one;
+    /// where a cause lies says which view shows it: a design cause is a DFMEA line, every
+    /// other cause a PFMEA line.
+    pub fn page_fmea(&mut self, design: bool, select: Option<&str>) -> Result<Page, String> {
+        self.page_fmea_view(design, FmeaView::Table, select)
+    }
+
+    /// The same lines as a table, a structure tree, a ranking or the actions on them.
+    fn page_fmea_view(
+        &mut self,
+        design: bool,
+        view: FmeaView,
+        select: Option<&str>,
+    ) -> Result<Page, String> {
+        let name = if design { "DFMEA" } else { "PFMEA" };
         self.ensure_metadata_registered()?;
         let assignments = by_id(rows(&self.query_quality(ASSIGNMENT_TYPE, None, None)?));
         let characteristics = by_id(rows(&self.query_quality(
@@ -63,10 +87,14 @@ impl DemoApp {
         let subjects = by_id(rows(&self.query_quality(SUBJECT_TYPE, None, None)?));
         let controls = by_id(rows(&self.query_quality(CONTROL_TYPE, None, None)?));
         let modes = by_id(rows(&self.query_quality(FAILURE_MODE_TYPE, None, None)?));
-        let causes = rows(&self.query_quality(FAILURE_CAUSE_TYPE, None, None)?);
+        let causes = rows(&self.query_quality(FAILURE_CAUSE_TYPE, None, None)?)
+            .into_iter()
+            .filter(|cause| (field(Some(cause), "cause_type") == "design") == design)
+            .collect::<Vec<_>>();
         let actions = grouped(rows(&self.query_quality(ACTION_TYPE, None, None)?), "cause");
 
         let mut table_rows = Vec::new();
+        let mut lines = Vec::new();
         let mut high = 0;
         let mut open_lines = 0;
         let mut open_actions = 0;
@@ -117,19 +145,49 @@ impl DemoApp {
             if status != "closed" {
                 open_lines += 1;
             }
+            let subject_id = field(assignment, "subject");
+            let place = field(subjects.get(&subject_id), "name");
+            let characteristic = field(
+                characteristics.get(&field(assignment, "characteristic")),
+                "name",
+            );
+            let technique = field(
+                controls.get(&field(Some(cause), "detection_control")),
+                "technique",
+            );
+            lines.push(fmea::FmeaLine {
+                id: cause.id.clone(),
+                subject_id,
+                place: place.clone(),
+                assignment_id: field(mode, "assignment"),
+                characteristic: characteristic.clone(),
+                requirement: field(assignment, "requirement"),
+                mode_id: field(Some(cause), "failure_mode"),
+                mode: field(mode, "mode"),
+                effect: field(mode, "effect"),
+                cause: field(Some(cause), "cause"),
+                prevention: field(Some(cause), "prevention"),
+                detection_control: technique.clone(),
+                severity,
+                occurrence,
+                detection,
+                rpn: score,
+                priority: priority.clone(),
+                actions: cause_actions.to_vec(),
+            });
             table_rows.push(TableRow {
                 id: cause.id.clone(),
                 cells: vec![
                     Cell::Link(cause.id.clone()),
-                    Cell::text(field(subjects.get(&field(assignment, "subject")), "name")),
-                    Cell::text(field(
-                        characteristics.get(&field(assignment, "characteristic")),
-                        "name",
-                    )),
+                    Cell::text(place),
+                    Cell::text(characteristic),
                     Cell::text(field(mode, "mode")),
+                    Cell::text(field(mode, "effect")),
                     Cell::text(severity.to_string()),
                     Cell::text(field(Some(cause), "cause")),
                     Cell::text(occurrence.to_string()),
+                    Cell::text(field(Some(cause), "prevention")),
+                    Cell::text(technique),
                     Cell::text(detection.to_string()),
                     Cell::text(score.to_string()),
                     Cell::pill(rpn_level(score)),
@@ -140,14 +198,24 @@ impl DemoApp {
             });
         }
 
+        // A part, an item or a failure mode stands for its first line.
         let selected = match select {
-            Some(id) => Some(
-                causes
+            Some(id) => {
+                let line = lines
                     .iter()
-                    .find(|cause| cause.id == id)
-                    .ok_or_else(|| format!("{id} is not a PFMEA line"))?,
-            ),
+                    .find(|line| line.id == id)
+                    .or_else(|| lines.iter().find(|line| line.holds(id)))
+                    .ok_or_else(|| format!("{id} is not a {name} line"))?;
+                causes.iter().find(|cause| cause.id == line.id)
+            }
             None => causes.first(),
+        };
+        let linked = match selected {
+            Some(cause) => {
+                let mode = modes.get(&field(Some(cause), "failure_mode"));
+                self.linked_characteristics(&field(mode, "assignment"))?
+            }
+            None => Vec::new(),
         };
         let detail = selected.map(|cause| {
             let mode = modes.get(&field(Some(cause), "failure_mode"));
@@ -201,50 +269,68 @@ impl DemoApp {
                     )),
                 ));
             }
+            fields.extend(
+                linked
+                    .iter()
+                    .map(|(label, text)| (label.clone(), Cell::text(text.clone()))),
+            );
             DetailPanel {
                 title: format!("Selected line {}", cause.id),
                 fields,
             }
         });
 
+        let table = match view {
+            FmeaView::Table => Table {
+                title: format!("{name} lines"),
+                columns: [
+                    "ID",
+                    if design { "Element" } else { "Step" },
+                    "Characteristic",
+                    "Failure mode",
+                    "Effect",
+                    "S",
+                    "Cause",
+                    "O",
+                    "Prevention",
+                    "Detection",
+                    "D",
+                    "RPN",
+                    "Level",
+                    "AP",
+                    "Status",
+                    "Actions",
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+                rows: table_rows,
+            },
+            FmeaView::Structure => fmea::structure_tree(name, &lines),
+            FmeaView::Ranking => fmea::risk_ranking(name, &lines),
+            FmeaView::Actions => fmea::action_tracker(name, &lines),
+        };
+
         Ok(Page {
-            id: "pfmea".to_owned(),
-            title: "PFMEA".to_owned(),
-            description: "Process failure modes, causes, risk (RPN and AIAG-VDA Action Priority), controls and actions.".to_owned(),
-            actions: vec![
-                PageAction {
-                    label: "New failure mode".to_owned(),
-                    command: "add-failure-mode".to_owned(),
-                },
-                PageAction {
-                    label: "New cause".to_owned(),
-                    command: "add-failure-cause".to_owned(),
-                },
-                PageAction {
-                    label: "New action".to_owned(),
-                    command: "add-action".to_owned(),
-                },
-                PageAction {
-                    label: "Full analysis".to_owned(),
-                    command: "show-fmea".to_owned(),
-                },
-            ],
+charts: Vec::new(),
+            id: view.page_id(design),
+            title: match view {
+                FmeaView::Table => name.to_owned(),
+                other => format!("{name}: {}", other.title().to_ascii_lowercase()),
+            },
+            description: if design {
+                "Design causes: failure modes, risk (RPN and AIAG-VDA Action Priority), controls and actions."
+            } else {
+                "Process, material, people and outside causes: failure modes, risk (RPN and AIAG-VDA Action Priority), controls and actions."
+            }
+            .to_owned(),
+            actions: fmea::page_actions(design, view),
             kpis: vec![
                 kpi("FMEA lines", causes.len(), "failure causes rated", Tone::Blue),
                 kpi("AP High", high, "need action", Tone::Red),
                 kpi("Open lines", open_lines, "not closed", Tone::Orange),
                 kpi("Open actions", open_actions, "open or in progress", Tone::Orange),
             ],
-            tables: vec![Table {
-                title: "PFMEA lines".to_owned(),
-                columns: [
-                    "ID", "Step", "Characteristic", "Failure mode", "S", "Cause", "O", "D", "RPN",
-                    "Level", "AP", "Status", "Actions",
-                ]
-                .map(str::to_owned)
-                .to_vec(),
-                rows: table_rows,
-            }],
+            tables: vec![table],
             detail,
             findings: if high_without_action.is_empty() {
                 Vec::new()
@@ -289,7 +375,22 @@ impl DemoApp {
     pub fn page(&mut self, id: &str, select: Option<&str>) -> Result<Page, String> {
         Ok(match (id, select) {
             ("home", None) => self.page_command_center()?,
-            ("pfmea", select) => self.page_pfmea(select)?,
+            (view, select) if FmeaView::of(view).is_some() => {
+                let (design, view) = FmeaView::of(view).expect("just checked");
+                self.page_fmea_view(design, view, select)?
+            }
+            (view, select) if SpcView::of(view).is_some() => {
+                self.page_spc_view(SpcView::of(view).expect("just checked"), select)?
+            }
+            ("kpi", select) => self.page_kpi(select)?,
+            ("msa", select) => self.page_msa(select)?,
+            ("operations", select) => self.page_operations(select)?,
+            ("claims", select) => self.page_claims(select)?,
+            ("activity", select) => self.page_activity(select)?,
+            ("production", select) => self.page_production(select)?,
+            ("maintenance", select) => self.page_maintenance(select)?,
+            ("instructions", select) => self.page_instructions(select)?,
+            ("training", select) => self.page_training(select)?,
             ("processctrl", select) => self.page_control_plan(select)?,
             ("eightd", select) => self.page_eight_d(select)?,
             ("why", select) => self.page_five_why(select)?,
@@ -518,6 +619,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+charts: Vec::new(),
             id: "processctrl".to_owned(),
             title: "Control Plan".to_owned(),
             description: "What is controlled at each step, how, how often, and the reaction when it is out of requirement.".to_owned(),
@@ -680,6 +782,7 @@ impl DemoApp {
         };
 
         Ok(Page {
+charts: Vec::new(),
             id: "eightd".to_owned(),
             title: "8D Problem Solving".to_owned(),
             description: "Problems from PFMEA failure modes, worked through D0 to D8 with 5-Why and 6M analysis, closed only when the PFMEA is updated.".to_owned(),
@@ -884,6 +987,7 @@ impl DemoApp {
         }
 
         Ok(Page {
+charts: Vec::new(),
             id: "riskmatrix".to_owned(),
             title: "Risk Matrix".to_owned(),
             description: "PFMEA risk by severity (S) and occurrence (O); RPN = S x O x D, Action Priority per AIAG-VDA.".to_owned(),
@@ -1013,6 +1117,7 @@ impl DemoApp {
         });
 
         Ok(Page {
+            charts: Vec::new(),
             id: "actions".to_owned(),
             title: "Actions".to_owned(),
             description: "Action plans on PFMEA lines and their effect on the line's priority."
@@ -1286,6 +1391,7 @@ impl DemoApp {
             });
 
         Ok(Page {
+charts: Vec::new(),
             id: "systemchars".to_owned(),
             title: "System Characteristics".to_owned(),
             description: "Every characteristic: where it is used, whether it is controlled and analysed, and how it depends on others.".to_owned(),

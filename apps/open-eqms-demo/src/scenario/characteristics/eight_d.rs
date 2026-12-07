@@ -8,6 +8,7 @@
 //! opened and has a Control Plan detection control (D7, prevent recurrence). The history
 //! library tells whether the PFMEA line changed after the 8D was opened.
 
+use super::easy::CORRECTION;
 use super::*;
 use crate::eight_d_model::{
     step_property, ANALYSIS_ENTRY_TYPE, ANALYSIS_KINDS, EIGHT_D_TYPE, STEPS, STEP_TITLES,
@@ -374,11 +375,14 @@ impl DemoApp {
             .map(|entry| entry.position)
     }
 
+    /// The last change of substance: a correction of wording is not one.
     fn last_position(&self, id: &str) -> Option<u64> {
         self.history
             .entries_of(&ObjectId::new(id))
-            .last()
+            .into_iter()
+            .filter(|entry| entry.cause != CORRECTION)
             .map(|entry| entry.position)
+            .max()
     }
 }
 
