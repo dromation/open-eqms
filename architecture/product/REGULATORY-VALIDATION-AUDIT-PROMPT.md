@@ -1,7 +1,7 @@
 # OPEN-EQMS — REGULATORY & VALIDATION COMPLIANCE AUDIT PROMPT
 
 **Type:** Reusable governance prompt (not a specification, not an implementation authorization)
-**Companion document to:** `OPEN-EQMS — Master Product Vision, North Star and Engineering Principles`, Section 40 (GxP Validation & Regulatory Compliance Domain)
+**Companion document to:** `OPEN-EQMS — Master Product Vision, North Star and Engineering Principles`, Section 40 (Regulated Industry Validation and Compliance Domain). This prompt's six pillars (Part B) correspond specifically to the original GxP subsections 40.1–40.7; the automotive, aerospace, medical-device, and pharmaceutical-addendum subsections added at 40.8–40.12 (2026-12-08) are not yet covered by this audit prompt's structured checklist and should be audited narratively against current standards text until a matching extension is written.
 **Purpose:** Answer two distinct questions on a recurring basis — (A) are the regulatory citations this project relies on still current, and (B) how much of the organization's actual validation obligation (CSV/CSA, equipment qualification, analytical method validation, cleaning validation, process validation, cold chain/GDP) is genuinely evidenced, not just planned.
 
 ---

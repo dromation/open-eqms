@@ -1,13 +1,14 @@
 # OPEN-EQMS — MASTER PRODUCT VISION, NORTH STAR AND ENGINEERING PRINCIPLES
 
-**Document version:** 1.1 (2026-09-17)
+**Document version:** 1.2 (2026-12-08)
 
 **Version history:**
 
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-08-22 | Initial ratified master product vision (41 sections). Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.0.md`. |
-| 1.1 | 2026-09-17 | Added Section 41, "Enterprise, Product, Plant & Operations Foundation (Appendix A)," incorporating by reference `architecture/product/PRS-000-APPENDIX-A-enterprise-product-plant-operations-foundation.md`. North-Star Statement renumbered from Section 41 to Section 42. |
+| 1.1 | 2026-09-17 | Added Section 41, "Enterprise, Product, Plant & Operations Foundation (Appendix A)," incorporating by reference `architecture/product/PRS-000-APPENDIX-A-enterprise-product-plant-operations-foundation.md`. North-Star Statement renumbered from Section 41 to Section 42. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.1.md`. |
+| 1.2 | 2026-12-08 | Renamed Section 40 from "GxP Validation and Regulatory Compliance Domain" to "Regulated Industry Validation and Compliance Domain." Added 40.8 Automotive (light-touch: APQP, PPAP, control-plan lifecycle), 40.9 Aerospace (full depth: AS9100/AS9102 FAI, configuration management, counterfeit parts prevention, NADCAP special processes), 40.10 Medical Devices (full depth: ISO 13485/21 CFR 820/EU MDR, DHF/DMR/DHR, UDI, ISO 14971 risk acceptability), 40.11 Pharmaceutical Electronic Records Addendum (light-touch: EBR, Annex 11 e-signature binding/meaning), and 40.12 Regulatory Currency Across the Added Domains. Sections 40.1–40.7 unchanged. |
 
 Each substantive revision of this document preserves the prior version intact under `architecture/product/versions/` before editing, so the ratified state that Runtime and governance decisions were actually made against remains available and diffable, independent of git history.
 
@@ -1347,7 +1348,7 @@ Vision
 
 ---
 
-# 40. GXP VALIDATION AND REGULATORY COMPLIANCE DOMAIN
+# 40. REGULATED INDUSTRY VALIDATION AND COMPLIANCE DOMAIN
 
 Where Open-EQMS is deployed in a regulated life-sciences, pharmaceutical, or medical-device environment, it must be able to represent, evidence, and support the validation obligations that apply to the organization's entire digital and physical operating environment, not only to Open-EQMS itself.
 
@@ -1358,6 +1359,8 @@ This section is descriptive of a regulatory landscape, not a ratified architectu
 As with the rest of this document, it requires the normal requirements → architecture → ADR/SPEC → review → approval → implementation governance (Section 0) before anything here becomes a Content Package or Runtime capability.
 
 Regulatory guidance in this domain changes on its own schedule, independent of Open-EQMS release cycles. See Section 40.7 and the companion Regulatory & Validation Compliance Audit Prompt.
+
+Sections 40.1–40.7 are the original GxP / life-sciences pillars (added 2026-08-22) and remain the section's core; the Regulatory & Validation Compliance Audit Prompt's "six pillars" refer to exactly these six. Sections 40.8–40.12 (added 2026-12-08) extend the same descriptive, non-authorizing treatment to other regulated manufacturing industries whose quality and validation obligations are structurally similar — object + event + evidence, not paperwork bolted on afterward — but governed by different standards bodies and different named deliverables. An organization deploying Open-EQMS may be in scope for one of these domains, several, or none; nothing here assumes every deployment is pharmaceutical, nor that a pharmaceutical deployment is exempt from the others when it also designs its own equipment or ships internationally.
 
 ## 40.1 Computerised System Validation / Computer Software Assurance (CSV/CSA)
 
@@ -1423,6 +1426,58 @@ Unlike most of this document, this section describes external regulatory obligat
 As of this writing: ICH Q2(R2)/Q14 are current (since June 2024); FDA's CSA guidance is final (since September 2025); EU Annex 11 is mid-revision (draft July 2025, final expected 2026); GDP and process-validation guidance are stable but should not be assumed permanent.
 
 This section must be periodically re-verified against current regulatory text — see the companion Regulatory & Validation Compliance Audit Prompt (`architecture/product/REGULATORY-VALIDATION-AUDIT-PROMPT.md`) — and must never be treated as a substitute for the organization's own regulatory/QA function confirming applicability to its specific product, market, and authority.
+
+## 40.8 Automotive Quality Systems and Part Approval
+
+This subsection is a light-touch naming addition, not a new treatment: the underlying mechanics — digital thread, FMEA, problem-solving, process control — are already covered elsewhere in this document (Sections 4, 8, 20, 21) and are not restated here.
+
+Automotive organizations in the supply chain of a vehicle OEM or Tier 1 typically operate under IATF 16949 (built on ISO 9001) rather than a GxP framework. Two named deliverables are specific to this industry and worth Open-EQMS being able to label and produce, even though the underlying objects already exist:
+
+Advanced Product Quality Planning (APQP) is the five-phase program structure — Plan and Define, Product Design and Development, Process Design and Development, Product and Process Validation, Feedback/Assessment/Corrective Action — that the Development/Design and Operations work already modeled in this document (Sections 4, 20) naturally falls under when a program is run for an automotive customer. APQP does not require a new object model; it requires the ability to label a project's phases and gate evidence with these names when the organization needs to report in that vocabulary.
+
+Production Part Approval Process (PPAP) is a defined submission package (commonly an 18-element set: design records, DFMEA, process flow diagram, PFMEA, control plan, MSA studies, dimensional results, material/performance test results, initial process studies, qualified laboratory documentation, part submission warrant, and others per the current AIAG PPAP manual) that a supplier assembles from records that, in this platform's model, already exist as individual evidence objects on the characteristic/requirement/FMEA/control-plan thread (Sections 4, 6, 21). PPAP is therefore a reporting/assembly view over existing evidence, not a new record type — the same principle the enterprise-domains navigation catalogue already applies when it lists PPAP as a Quality/Control method against existing control-plan and capability objects (`architecture/product/proposals/2026-12-08-enterprise-domains-and-methodologies.md`).
+
+The Control Plan itself is not automotive-specific to this document — it is the general characteristic + risk + measurement-method + reaction-plan object already implied by Sections 4 and 21 — but automotive practice additionally distinguishes a Prototype, Pre-Launch, and Production control plan as three stages of the same object's lifecycle, which maps directly onto this platform's event/revision model (Section 5) rather than three separate objects.
+
+## 40.9 Aerospace Quality Systems and Configuration Control
+
+Aerospace is a domain this document has not previously addressed and is treated here at full depth, alongside 40.10, as the two genuinely new additions in this revision.
+
+Aerospace suppliers typically operate under AS9100 (built on ISO 9001, with added aerospace-specific clauses) rather than a GxP or IATF framework. Three obligations recur across AS9100-based quality systems that are structurally distinct from anything already modeled in this document and from automotive practice:
+
+First Article Inspection (FAI), governed by AS9102, requires a complete, characteristic-by-characteristic verification of the first production part (or the first part after any change affecting form, fit, or function) against every requirement on the design record, with each characteristic individually evidenced — not sampled, not summarized. This is a specialization of the characteristic/requirement/measurement thread already in this document (Section 4), but it specifically requires 100% characteristic coverage and a formal FAI report (AS9102 Forms 1/2/3) as a distinct evidence artifact tied to a part's first production event, re-triggered by any subsequent form/fit/function change (Section 5).
+
+Configuration Management, in the aerospace sense, is stricter than ordinary engineering change control (already covered under BOM/configuration practice in the enterprise-domains catalogue referenced in 40.8): it requires an auditable, as-designed → as-planned → as-built → as-maintained chain for each serialized or lot-controlled unit across its service life, including every installed part's own effectivity and traceability back to its FAI and material certification. This is the object-centric model's planned/as-built/as-maintained distinction (already required generally in the enterprise-domains catalogue's BOM-ownership table) applied with aerospace's stricter completeness and retention expectations, and tied to the platform's own append-oriented history and cryptographic integrity principles (Sections 7, 8) rather than to a separate configuration-management subsystem.
+
+Counterfeit Parts Prevention (per AS6174/AS5553 and the counterfeit-avoidance clauses of AS9100) requires traceable chain-of-custody evidence from an authorized source for every procured part and material, with risk-based inspection and test for parts whose provenance cannot be fully verified. This is a specialization of supplier/material evidence already implied by this document's object and evidence model (Sections 3, 6), with the added requirement that absence of verifiable provenance is itself a recorded risk condition, not an unrecorded gap — consistent with this document's general principle (Section 33) that provenance, including the absence of provenance, must be visible rather than silently assumed.
+
+NADCAP special-process accreditation (welding, heat treatment, non-destructive testing, surface treatment, chemical processing, and similar) requires that both the process itself and the operators performing it carry their own separate, auditable qualification records, re-verified on their own schedule independent of the part being produced. This maps onto the competence/qualification matrix concept already present in the enterprise-domains catalogue (person × operation/equipment qualification, with expiry) rather than requiring a new object type, but it is worth naming explicitly here because aerospace customers audit against the named NADCAP accreditation, not only against the underlying qualification record.
+
+## 40.10 Medical Device Quality Systems
+
+Medical devices are the second genuinely new addition in this revision. Where Open-EQMS is deployed by a medical device manufacturer, the controlling frameworks are ISO 13485 (quality management system for medical devices) and, depending on market, FDA 21 CFR Part 820 (US Quality System Regulation, now harmonized with ISO 13485 under the FDA's Quality Management System Regulation effective 2 February 2026) and the EU Medical Device Regulation (EU MDR 2017/745). This subsection does not restate CSV/CSA (40.1) or DQ/IQ/OQ/PQ (40.2), both of which apply here as written; it addresses what is specific to medical devices.
+
+The Design History File (DHF), Device Master Record (DMR), and Device History Record (DHR) are three named record sets with a specific relationship that this document's existing digital-thread model (Section 4) already structurally supports, but which are worth naming because auditors and the standard itself require exactly these three terms: the DHF is the compiled record of the design process itself (the "how was it designed and verified" thread — requirements, design reviews, verification, validation); the DMR is the released, current specification of how the device is to be made (the "as-approved" configuration — equivalent in function to a released BOM, process spec, and control-plan set); the DHR is the as-built record of a specific manufactured unit or lot against the DMR (evidence of what was actually done). In this platform's terms: DHF is the digital thread's design-time history (Sections 4, 8), DMR is the released configuration state at a point in time, and DHR is the transactional/event evidence trail for a specific build (Sections 5, 6) — three views over the same underlying object/event model, not three separate stores.
+
+Unique Device Identification (UDI), under the FDA UDI rule and the equivalent EU MDR/IVDR requirement, requires every device (and, for many classes, every unit or lot) to carry a standardized identifier (device identifier plus production identifiers — lot/batch, serial number, expiry, manufacture date as applicable) that must be traceable through distribution and, for implantables and similar classes, through to the patient record. This is an identity and traceability requirement the object-centric model (Section 3) and transactional traceability model (Section 6) already generalize; UDI is a specific, regulator-mandated identifier scheme that such an object's identity must be able to carry and expose, not a new traceability mechanism.
+
+ISO 14971 risk management is frequently and incorrectly treated as interchangeable with FMEA. It is not: ISO 14971 requires an explicit, documented judgment of residual risk acceptability — weighing probability and severity of harm against a stated risk-acceptance policy, after risk-control measures are applied, with that acceptability judgment itself reviewed and signed off — whereas the FMEA model in this document (Section 21) identifies failure modes, effects, causes, and controls, and tracks their mitigation, but does not by itself render or record an acceptability judgment against a policy threshold. A medical-device deployment of Open-EQMS needs the FMEA object model of Section 21 to supply the identified failure modes/effects/causes/controls, plus one additional recorded judgment — residual risk accepted / not accepted, by whom, against which policy — that does not yet exist elsewhere in this document and should not be assumed to exist implicitly inside an FMEA record.
+
+## 40.11 Pharmaceutical Electronic Records Addendum
+
+This is a light-touch addition to the existing pharmaceutical/life-sciences pillars (40.1–40.7), not a new domain: the gap identified is two named deliverables, not new mechanics.
+
+The Electronic Batch Record (EBR) is the specific, named form that Continued Process Verification evidence (40.5) and equipment/instrument qualification evidence (40.2) take when assembled per manufactured batch for release: a structured, batch-scoped evidence package (materials consumed, process parameters recorded, in-process results, deviations, and the approving signatures) that this platform's existing transaction/evidence model (Sections 6, 8) already generalizes. Naming it here is useful because batch release workflows and regulators expect this specific term and a batch-scoped assembly view, not because it requires a new record type beyond what 40.1–40.5 already describe.
+
+The EU Annex 11 electronic-signature provisions already referenced in 40.1 specifically require that an electronic signature be as legally binding as a handwritten one, be permanently linked to its record (not detachable or transferable to another record), and record the meaning of the signature (e.g., "reviewed," "approved," "performed by") alongside signer identity and timestamp. This is a specific, named constraint on the general signature/approval concept already implied by this document's governance model (Section 0) and provenance principle (Section 33): a signature object must carry its bound meaning and be non-transferable, not merely be a timestamped identity.
+
+## 40.12 Regulatory Currency Across the Added Domains
+
+As with 40.7, this section describes external obligations outside the platform's own release cycle, now extended to the domains added in 40.8–40.11.
+
+As of this writing: IATF 16949 and the current AIAG PPAP/APQP/FMEA manual editions are stable; AS9100 (current revision D, per IAQG) and AS9102 are stable; the FDA's Quality Management System Regulation (21 CFR Part 820 harmonization with ISO 13485:2016) takes effect 2 February 2026; EU MDR 2017/745 remains in force with transition timelines that continue to move by subsequent EU amendment; ISO 14971:2019 and its companion guidance ISO/TR 24971 are current. None of these should be assumed permanent.
+
+This section must be periodically re-verified against current regulatory and standards text, on the same basis as 40.7 — see the companion Regulatory & Validation Compliance Audit Prompt — and, as with 40.7, must never substitute for the organization's own regulatory/QA function confirming applicability to its specific product, market, and certifying/notified body.
 
 ---
 
