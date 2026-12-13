@@ -1,6 +1,6 @@
 # OPEN-EQMS — MASTER PRODUCT VISION, NORTH STAR AND ENGINEERING PRINCIPLES
 
-**Document version:** 1.2 (2026-12-08)
+**Document version:** 1.3 (2026-12-13)
 
 **Version history:**
 
@@ -8,7 +8,8 @@
 |---|---|---|
 | 1.0 | 2026-08-22 | Initial ratified master product vision (41 sections). Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.0.md`. |
 | 1.1 | 2026-09-17 | Added Section 41, "Enterprise, Product, Plant & Operations Foundation (Appendix A)," incorporating by reference `architecture/product/PRS-000-APPENDIX-A-enterprise-product-plant-operations-foundation.md`. North-Star Statement renumbered from Section 41 to Section 42. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.1.md`. |
-| 1.2 | 2026-12-08 | Renamed Section 40 from "GxP Validation and Regulatory Compliance Domain" to "Regulated Industry Validation and Compliance Domain." Added 40.8 Automotive (light-touch: APQP, PPAP, control-plan lifecycle), 40.9 Aerospace (full depth: AS9100/AS9102 FAI, configuration management, counterfeit parts prevention, NADCAP special processes), 40.10 Medical Devices (full depth: ISO 13485/21 CFR 820/EU MDR, DHF/DMR/DHR, UDI, ISO 14971 risk acceptability), 40.11 Pharmaceutical Electronic Records Addendum (light-touch: EBR, Annex 11 e-signature binding/meaning), and 40.12 Regulatory Currency Across the Added Domains. Sections 40.1–40.7 unchanged. |
+| 1.2 | 2026-12-08 | Renamed Section 40 from "GxP Validation and Regulatory Compliance Domain" to "Regulated Industry Validation and Compliance Domain." Added 40.8 Automotive (light-touch: APQP, PPAP, control-plan lifecycle), 40.9 Aerospace (full depth: AS9100/AS9102 FAI, configuration management, counterfeit parts prevention, NADCAP special processes), 40.10 Medical Devices (full depth: ISO 13485/21 CFR 820/EU MDR, DHF/DMR/DHR, UDI, ISO 14971 risk acceptability), 40.11 Pharmaceutical Electronic Records Addendum (light-touch: EBR, Annex 11 e-signature binding/meaning), and 40.12 Regulatory Currency Across the Added Domains. Sections 40.1–40.7 unchanged. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.2.md`. |
+| 1.3 | 2026-12-13 | Added Section 42, "Material Market Data, Global Supply Network, Engineering Tolerance Standards, and Drawing-Based GD&T Review" (42.1 Material Market Data; 42.2 Global Supply Network and Logistics Mapping; 42.3 Engineering Tolerance Standards — ISO and Imperial; 42.4 Drawing-Based GD&T Review, with a flagged DWG/GPL-2.0 licensing constraint favoring DXF). North-Star Statement renumbered from Section 42 to Section 43. |
 
 Each substantive revision of this document preserves the prior version intact under `architecture/product/versions/` before editing, so the ratified state that Runtime and governance decisions were actually made against remains available and diffable, independent of git history.
 
@@ -1502,7 +1503,57 @@ Per Section 0 and Section 36 of this document, this appendix is North-Star input
 
 ---
 
-# 42. NORTH-STAR STATEMENT
+# 42. MATERIAL MARKET DATA, GLOBAL SUPPLY NETWORK, ENGINEERING TOLERANCE STANDARDS, AND DRAWING-BASED GD&T REVIEW
+
+This section is descriptive of a future capability set, not a ratified architecture decision, and follows the same governance gate as the rest of this document (Section 0): requirements → architecture → ADR/SPEC → review → approval → implementation before anything here becomes a Content Package or Runtime capability.
+
+The four capabilities below were requested together but are architecturally independent; each may be built, piloted, or deferred on its own schedule.
+
+## 42.1 Material Market Data
+
+A material or component object (Section 3) should be able to carry live or periodically refreshed market price data, fetched by the application itself from external sources or obtained through an AI-mediated lookup, rather than requiring every price to be typed in by hand.
+
+This is a specialization of the Federated Data principle (Section 12): a price source is a source system reached through a controlled connector, mapped onto the material object, not a second authoritative store of material identity. It must also follow the Performance Philosophy (Section 35) — do not re-fetch a price for every query; cache with an explicit staleness window and refresh policy.
+
+A fetched price is a fact with provenance (Section 33), not a silent property update: it must carry its source, currency, unit, quantity basis (e.g., price per kg at what purchased volume), timestamp, and — where an AI performed the lookup or summarized multiple sources — the Evidence-First AI distinctions (Section 25) between a sourced fact, an AI-summarized estimate, and a recommendation. A superseded price is never overwritten in place; it becomes a new timestamped record on the same object (Section 8, Append-Oriented History), so a BOM costed last quarter can still be explained against the prices that were current then.
+
+This capability does not by itself authorize an always-on internet connection; it should follow the same opt-in, explicit-connector model already required for mail/SharePoint/folder connections (see the companion ADR for that capability), with the same default-off, explicit-scope posture.
+
+## 42.2 Global Supply Network and Logistics Mapping
+
+A directory of companies — suppliers, customers, logistics providers, and the organization's own plants — should be representable as a connected network with geographic identity, extending the supplier/customer object types already implied by this document (Section 3) and the Plant concept of Appendix A (Section 41) with location and relationship-tier data (which plant a supplier serves, which lane a logistics provider operates).
+
+A map-based view over this network is a rendering concern (Section 26's "data-navigation surface" principle applied to geography rather than CAD geometry), not a new data model: the underlying facts are still objects, relationships, and events.
+
+Logistics and transport cost calculation over this network must distinguish, per the general provenance principle (Section 33): a planned/quoted route and cost, a booked shipment, and verified actual cost and transit time. These are three different states of the same shipment object, not three separate records, mirroring the planned/as-built/as-maintained distinction this document already applies elsewhere (Section 41; Section 40.9's aerospace configuration-management treatment of the same as-designed → as-planned → as-built → as-maintained chain). Live tracking data, where available, is a Live Data input (Section 22) correlated against the planned route, not a replacement for it.
+
+This capability should prefer integrating with existing freight/logistics rate and tracking providers through controlled connectors (Section 12) over building route-costing logic from scratch, consistent with this document's general preference for connecting existing systems over reimplementing them (Section 31).
+
+## 42.3 Engineering Tolerance Standards — Metric (ISO) and Imperial
+
+The Characteristic and Control Plan objects already implied by this document (Section 4, and Appendix A's explicit Product/Process Characteristic distinction) need access to real, named tolerance standard tables, not only free-typed tolerance values, so that a characteristic's tolerance can be validated or auto-populated against a recognized class rather than hand-transcribed on every use.
+
+The two reference families requested are structurally different and must both be representable without silently mixing them:
+
+Metric (ISO): ISO 286 (ISO system of limits and fits — hole/shaft basis, tolerance grades IT01 through IT18, fit classes such as H7/g6); ISO 2768 (general tolerances for linear and angular dimensions without individual tolerance indication, Parts 1 fine/medium/coarse/very-coarse and Part 2 form/position); ISO 1101 (geometric tolerancing — the symbol set referenced again in 42.4 below).
+
+Imperial/inch: ANSI/ASME B4.1 (preferred limits and fits for cylindrical parts, inch units, fit classes such as RC/LC/LT/LN/FN); ASME Y14.5 (dimensioning and tolerancing, including the GD&T symbol set and material-condition modifiers — the US-practice counterpart to ISO 1101, with real but specific differences, not a direct 1:1 mapping).
+
+A tolerance value's unit (mm vs inch) and standard family (ISO vs ASME/ANSI) are identity, not formatting: this document's general principle that provenance and identity must be explicit (Section 33) applies directly here, because mm/inch confusion is a well-known, costly real-world nonconformity mode that a tolerance-reference capability should make structurally harder, not easier, to produce. A characteristic drawing on one of these standard tables should still permit an organization-specific override, evidenced as a deviation from the named standard rather than silently replacing it.
+
+This reference-table need is already visible in current implementation work: the in-progress `tolerance.rs` module and the still-open request for the owner's own tolerance values are the concrete, organization-specific case; this subsection is the general, standards-backed case the same object model should also support.
+
+## 42.4 Drawing-Based GD&T Review
+
+The CAD/Engineering capability already named in this document's product scope (Section 26: CAD Face → Characteristic → Requirement → Measurement Method → Control Plan → FMEA → Inspection Results → SPC → NCR/Complaint/8D) should be extended so that this linkage can be populated by reading an actual engineering drawing, not only entered by hand: parsing dimensions, feature control frames, and datum reference frames, and recognizing the geometric-characteristic symbol set (ISO 1101 / ASME Y14.5 — flatness, straightness, position, profile, perpendicularity, runout, and the rest) together with its associated datums and material-condition modifiers.
+
+The "interdependencies in functionalities" this capability is meant to surface are the datum reference relationships themselves: a position or profile tolerance that references datums A, B, and C creates a real dependency between those features — if datum feature A's own tolerance is loosened or A is reworked, every characteristic that references A as a datum is potentially affected. This is a specialization of this document's general relationship/digital-thread model (Section 4), applied to geometric dependency rather than only BOM or process dependency, and it should be representable as an explicit relationship on the Characteristic objects involved, not left implicit inside a drawing image.
+
+One technical constraint must be flagged before any implementation commitment: DWG is Autodesk's proprietary format, and the libraries capable of reading it (commonly via the Open Design Alliance's Teigha/ODA SDK) are typically licensed in ways that do not mix cleanly with this project's GPL-2.0-only compatibility constraint (Section 15, and the precedent already set by ADR-0008 superseding ADR-0007 over an unrelated GPL-incompatible dependency). DXF — AutoCAD's open, documented interchange format, exportable from essentially every CAD system including the DWG authoring tools themselves — carries no such constraint and should be the default target for this capability; reading native DWG directly should be treated as a separate, explicitly license-reviewed decision, not assumed as part of the same work.
+
+---
+
+# 43. NORTH-STAR STATEMENT
 
 Open-EQMS should become:
 
