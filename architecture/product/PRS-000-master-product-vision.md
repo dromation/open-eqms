@@ -1,6 +1,6 @@
 # OPEN-EQMS — MASTER PRODUCT VISION, NORTH STAR AND ENGINEERING PRINCIPLES
 
-**Document version:** 1.4 (2026-12-14)
+**Document version:** 1.5 (2026-12-14)
 
 **Version history:**
 
@@ -10,7 +10,8 @@
 | 1.1 | 2026-09-17 | Added Section 41, "Enterprise, Product, Plant & Operations Foundation (Appendix A)," incorporating by reference `architecture/product/PRS-000-APPENDIX-A-enterprise-product-plant-operations-foundation.md`. North-Star Statement renumbered from Section 41 to Section 42. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.1.md`. |
 | 1.2 | 2026-12-08 | Renamed Section 40 from "GxP Validation and Regulatory Compliance Domain" to "Regulated Industry Validation and Compliance Domain." Added 40.8 Automotive (light-touch: APQP, PPAP, control-plan lifecycle), 40.9 Aerospace (full depth: AS9100/AS9102 FAI, configuration management, counterfeit parts prevention, NADCAP special processes), 40.10 Medical Devices (full depth: ISO 13485/21 CFR 820/EU MDR, DHF/DMR/DHR, UDI, ISO 14971 risk acceptability), 40.11 Pharmaceutical Electronic Records Addendum (light-touch: EBR, Annex 11 e-signature binding/meaning), and 40.12 Regulatory Currency Across the Added Domains. Sections 40.1–40.7 unchanged. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.2.md`. |
 | 1.3 | 2026-12-13 | Added Section 42, "Material Market Data, Global Supply Network, Engineering Tolerance Standards, and Drawing-Based GD&T Review" (42.1 Material Market Data; 42.2 Global Supply Network and Logistics Mapping; 42.3 Engineering Tolerance Standards — ISO and Imperial; 42.4 Drawing-Based GD&T Review, with a flagged DWG/GPL-2.0 licensing constraint favoring DXF). North-Star Statement renumbered from Section 42 to Section 43. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.3.md`. |
-| 1.4 | 2026-12-14 | Added Section 43, "Development & Production Methodology Platform" (43.1 Product and Process Development Methods — VOC, Kano, QFD, requirements traceability, V-model, Pugh, DVP&R, stage-gate, DOE, DFM/DFA; 43.2 Engineering and Change Management Methods — BOM/configuration management, ECR/ECO/ECN, value engineering; 43.3 Production Methods — capacity/MRP, Kanban, CONWIP, SMED, OEE; 43.4 Maintenance Methods — TPM, RCM, condition-based maintenance, MTBF/MTTR; 43.5 Shared Methodology Contract, incorporating the method-definition/instance model from `proposals/2026-12-08-enterprise-domains-and-methodologies.md` by reference), mirroring Section 20's pattern for investigation methods. North-Star Statement renumbered from Section 43 to Section 44. |
+| 1.4 | 2026-12-14 | Added Section 43, "Development & Production Methodology Platform" (43.1 Product and Process Development Methods — VOC, Kano, QFD, requirements traceability, V-model, Pugh, DVP&R, stage-gate, DOE, DFM/DFA; 43.2 Engineering and Change Management Methods — BOM/configuration management, ECR/ECO/ECN, value engineering; 43.3 Production Methods — capacity/MRP, Kanban, CONWIP, SMED, OEE; 43.4 Maintenance Methods — TPM, RCM, condition-based maintenance, MTBF/MTTR; 43.5 Shared Methodology Contract, incorporating the method-definition/instance model from `proposals/2026-12-08-enterprise-domains-and-methodologies.md` by reference), mirroring Section 20's pattern for investigation methods. North-Star Statement renumbered from Section 43 to Section 44. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.4.md`. |
+| 1.5 | 2026-12-14 | Added Section 44, "Measurement, Inspection, and Metrology Equipment Integration" (44.1 Measurement Device Connectivity — hand gauges/Digimatic, raw sensors, CMM/DMIS/I++ DME, 3D scanners/ASTM E2807, machine vision/GigE Vision/USB3 Vision/OPC UA for Machine Vision, CNC/MTConnect/OPC UA for Machine Tools, named commercial systems Zeiss/Keyence/Hexagon/Renishaw; 44.2 Quality Data Exchange — Q-DAS/AQDEF; 44.3 SPC and MSA Minimum Sample-Size Requirements — AIAG SPC/MSA 4th edition conventions; 44.4 Quality Control Methodology Selection — SPC, MSA, capability/performance indices, ANSI/ASQ Z1.4/Z1.9 acceptance sampling, GUM measurement uncertainty). North-Star Statement renumbered from Section 44 to Section 45. |
 
 Each substantive revision of this document preserves the prior version intact under `architecture/product/versions/` before editing, so the ratified state that Runtime and governance decisions were actually made against remains available and diffable, independent of git history.
 
@@ -1596,7 +1597,57 @@ One method definition should be reusable across domains rather than forced into 
 
 ---
 
-# 44. NORTH-STAR STATEMENT
+# 44. MEASUREMENT, INSPECTION, AND METROLOGY EQUIPMENT INTEGRATION
+
+This section is descriptive of a future capability set, not a ratified architecture decision, and follows the same governance gate as the rest of this document (Section 0).
+
+Quality control that stops at "someone typed a number into a form" is not what Section 22 (Live Data) and Section 25 (Evidence-First AI) already commit this document to. A measurement result should, where the equipment allows it, arrive as live data from the instrument itself — through a declared connector, tied to a Characteristic, and immutable once recorded (Section 7, 8) — rather than being re-typed from a dial or a printout. This section names the actual instrument families and the real, named industry protocols involved, so that connector work is scoped against reality instead of invented from scratch.
+
+## 44.1 Measurement Device Connectivity
+
+Four instrument families recur in shop-floor and lab quality control, each with its own real-world connectivity pattern rather than one universal "USB sensor":
+
+Hand gauges — calipers, micrometers, dial/digital indicators — most commonly speak Mitutoyo's Digimatic SPC data-output protocol (a simple data-push interface originally RS-422-based) through a USB input tool (Mitutoyo's own "USB Input Tool Direct"/USB-ITN, and widely-cloned equivalents from other gauge makers) that typically presents to the host as a USB-HID keyboard-wedge device. This is a connector-level integration (Section 15: native integrations run isolated, reach the Runtime only through controlled APIs), not a Runtime concept — the Characteristic/measurement-method object (Section 4) is what the value lands on.
+
+Raw sensors — inductive, piezoelectric, and volumetric/flow sensors — do not share one protocol; they are read through an analog/digital acquisition layer (a DAQ device or a PLC/industrial-controller input) and arrive at the application as already-digitized values over whatever interface that acquisition layer exposes (commonly OPC UA, Modbus, or a vendor SDK). This document should not assume a single sensor wire protocol; the connector boundary is the acquisition layer, not the sensor itself.
+
+Coordinate Measuring Machines (CMM) have two genuinely open, named standards worth building against rather than a vendor-specific one: DMIS (Dimensional Measuring Interface Standard) for the part-inspection program itself, and the I++ DME interface for runtime communication between the CMM controller and inspection/analysis software. Commercial CMM software — Zeiss Calypso, Hexagon PC-DMIS, Mitutoyo MCOSMOS, and others — is reached as a named external system through its own export/interface, not reimplemented; this follows the same "connect, don't replace" principle already stated for other systems (Section 31).
+
+3D scanners (structured-light and laser scanners) exchange point-cloud and mesh data through ASTM E2807 ("E57"), the open, vendor-neutral 3D imaging data exchange format, in addition to common mesh formats (STL/OBJ/PLY) already implied by this document's CAD scope (Section 26).
+
+Machine vision (cameras for inspection, OCR, defect detection) should target the AIA/EMVA-maintained camera interface standards — GigE Vision, USB3 Vision, and (for legacy hardware) Camera Link — for image acquisition, and may additionally expose results through OPC UA for Machine Vision (the OPC 40100 series), a newer, vendor-neutral information model for vision-system configuration, recipe, and result data that sits above the raw camera interface.
+
+CNC and machine-tool monitoring (the connector class the owner's own ACNC equipment is a concrete instance of) should target MTConnect (ANSI/MTC1.4) and/or OPC UA for Machine Tools, both open, vendor-neutral standards for machine state, process, and condition data, rather than a proprietary per-machine protocol, wherever the machine controller supports either.
+
+Named commercial metrology control systems (Zeiss, Keyence, Hexagon, Renishaw, and others) are reached as external systems through whichever of the above standards, or vendor-specific export, each one actually offers — this document does not mandate support for a specific vendor, consistent with the no-single-vendor-dependency principle already stated for AI providers (Section 15) and applied here to metrology equipment instead.
+
+## 44.2 Quality Data Exchange
+
+Across most of the instrument families in 44.1, the practical lingua franca for getting a measurement result out of the gauge/CMM/vision system and into SPC/quality software is Q-DAS's AQDEF format, a long-established, widely supported ASCII-based quality-data exchange format in automotive and broader manufacturing metrology.
+
+Open-EQMS should be able to import AQDEF-formatted results as measurement evidence on the relevant Characteristic (Section 4), the same way it already treats other external-source data under the Federated Data principle (Section 12): a controlled connector and mapping, not a second measurement-data store. This is deliberately a smaller commitment than writing a bespoke driver for every instrument above — most of them, or the software that sits in front of them, can already export this format.
+
+## 44.3 SPC and MSA Minimum Sample-Size Requirements
+
+A statistic computed from too few observations is not more wrong than one computed from enough — it is simply not evidence yet, and this document's general principle that AI and computed results must expose their basis and limitations (Section 25, Section 33) applies with equal force to ordinary statistics, not only to AI output. Open-EQMS should therefore carry the real, named minimum-sample conventions as structured requirements the capability/MSA calculation itself checks, not as a note in a help file:
+
+Control chart subgroup size (SPC): a variables chart (Xbar-R) conventionally uses a subgroup of about 4–5 for the range to remain a reliable estimator of variation; larger subgroups commonly move to an Xbar-S chart (using the subgroup standard deviation instead of the range). Attribute charts (p/np/c/u) have their own minimum-subgroup guidance tied to the expected defect/defective rate, not a fixed number.
+
+Process capability (Cp/Cpk/Pp/Ppk): the commonly applied minimum is at least 25 subgroups (roughly 100–125 individual values) before a capability index is treated as stable, per AIAG SPC manual guidance; this is a convention under live practical debate (a capability study run on fewer pieces, e.g. 30, produces a visibly less stable estimate than one run on 125), not a universally fixed law of statistics, and Open-EQMS should surface the actual sample count and a stability caveat alongside any Cpk figure computed below that convention rather than presenting it with the same confidence as one computed above it.
+
+Measurement System Analysis (Gage R&R): the commonly applied AIAG MSA (4th edition) study design is 10 parts × 3 operators × 2–3 trials for a standard crossed Gage R&R; Type 1/2/3 gage studies and attribute agreement analysis have their own, different minimums. As with capability studies, a Gage R&R run below the conventional design should be flagged as a reduced-confidence study, not silently reported as equivalent.
+
+None of these numbers are this document's invention; they are the real, named conventions from AIAG's MSA and SPC manuals, carried here so a capability/Gage R&R feature is built against the actual convention rather than an arbitrary one.
+
+## 44.4 Quality Control Methodology Selection
+
+This subsection catalogues the quality-control-specific methods that do not already have a home elsewhere in this document, mirroring the pattern of Section 43.5's shared methodology contract rather than inventing a parallel one: Statistical Process Control (the variable and attribute chart families named in 44.3); Measurement System Analysis (Gage R&R crossed/nested designs, Type 1/2/3 studies, attribute agreement analysis); process capability and performance analysis (Cp/Cpk/Pp/Ppk/Cpm, and the short-term/long-term distinction between capability and performance indices); acceptance sampling (ANSI/ASQ Z1.4 for attributes, Z1.9 for variables — both currently at their 2003/2018 reaffirmed editions); measurement uncertainty evaluation (the GUM — ISO/IEC Guide 98 framework — as the general case the Gage R&R-style methods above specialize); and the general distinction between in-line/at-line inspection (measurement integrated into the production flow, Section 43.3) and offline/laboratory inspection (measurement removed from the flow, with its own sample-handling and turnaround implications).
+
+Destructive and non-destructive testing methods are named here as a category but not detailed further in this revision: they are instrument- and material-specific enough (hardness testing, ultrasonic/radiographic/dye-penetrant NDT, and similar) that a future revision should treat them as their own subsection once a concrete instrument family is in scope, rather than listed thinly here.
+
+---
+
+# 45. NORTH-STAR STATEMENT
 
 Open-EQMS should become:
 
