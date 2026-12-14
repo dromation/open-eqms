@@ -1,6 +1,6 @@
 # OPEN-EQMS — MASTER PRODUCT VISION, NORTH STAR AND ENGINEERING PRINCIPLES
 
-**Document version:** 1.5 (2026-12-14)
+**Document version:** 1.6 (2026-12-14)
 
 **Version history:**
 
@@ -12,6 +12,7 @@
 | 1.3 | 2026-12-13 | Added Section 42, "Material Market Data, Global Supply Network, Engineering Tolerance Standards, and Drawing-Based GD&T Review" (42.1 Material Market Data; 42.2 Global Supply Network and Logistics Mapping; 42.3 Engineering Tolerance Standards — ISO and Imperial; 42.4 Drawing-Based GD&T Review, with a flagged DWG/GPL-2.0 licensing constraint favoring DXF). North-Star Statement renumbered from Section 42 to Section 43. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.3.md`. |
 | 1.4 | 2026-12-14 | Added Section 43, "Development & Production Methodology Platform" (43.1 Product and Process Development Methods — VOC, Kano, QFD, requirements traceability, V-model, Pugh, DVP&R, stage-gate, DOE, DFM/DFA; 43.2 Engineering and Change Management Methods — BOM/configuration management, ECR/ECO/ECN, value engineering; 43.3 Production Methods — capacity/MRP, Kanban, CONWIP, SMED, OEE; 43.4 Maintenance Methods — TPM, RCM, condition-based maintenance, MTBF/MTTR; 43.5 Shared Methodology Contract, incorporating the method-definition/instance model from `proposals/2026-12-08-enterprise-domains-and-methodologies.md` by reference), mirroring Section 20's pattern for investigation methods. North-Star Statement renumbered from Section 43 to Section 44. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.4.md`. |
 | 1.5 | 2026-12-14 | Added Section 44, "Measurement, Inspection, and Metrology Equipment Integration" (44.1 Measurement Device Connectivity — hand gauges/Digimatic, raw sensors, CMM/DMIS/I++ DME, 3D scanners/ASTM E2807, machine vision/GigE Vision/USB3 Vision/OPC UA for Machine Vision, CNC/MTConnect/OPC UA for Machine Tools, named commercial systems Zeiss/Keyence/Hexagon/Renishaw; 44.2 Quality Data Exchange — Q-DAS/AQDEF; 44.3 SPC and MSA Minimum Sample-Size Requirements — AIAG SPC/MSA 4th edition conventions; 44.4 Quality Control Methodology Selection — SPC, MSA, capability/performance indices, ANSI/ASQ Z1.4/Z1.9 acceptance sampling, GUM measurement uncertainty). North-Star Statement renumbered from Section 44 to Section 45. |
+| 1.6 | 2026-12-14 | Named the owner's own ITRA-DT equipment as the concrete instance of the 44.1 machine-vision connector class (mirroring how ACNC is already named for CNC/machine-tool monitoring). Added 44.5, "Implementation Handoff," recording the owner's instruction that Section 44 is priority for actual implementation, not documentation-only, with a proposed connector priority order for whoever next does the ADR/SPEC and Rust implementation work. No section renumbering. |
 
 Each substantive revision of this document preserves the prior version intact under `architecture/product/versions/` before editing, so the ratified state that Runtime and governance decisions were actually made against remains available and diffable, independent of git history.
 
@@ -1615,7 +1616,7 @@ Coordinate Measuring Machines (CMM) have two genuinely open, named standards wor
 
 3D scanners (structured-light and laser scanners) exchange point-cloud and mesh data through ASTM E2807 ("E57"), the open, vendor-neutral 3D imaging data exchange format, in addition to common mesh formats (STL/OBJ/PLY) already implied by this document's CAD scope (Section 26).
 
-Machine vision (cameras for inspection, OCR, defect detection) should target the AIA/EMVA-maintained camera interface standards — GigE Vision, USB3 Vision, and (for legacy hardware) Camera Link — for image acquisition, and may additionally expose results through OPC UA for Machine Vision (the OPC 40100 series), a newer, vendor-neutral information model for vision-system configuration, recipe, and result data that sits above the raw camera interface.
+Machine vision (cameras for inspection, OCR, defect detection — the owner's own ITRA-DT equipment is a concrete instance of this connector class, the same way ACNC is a concrete instance of CNC/machine-tool monitoring below) should target the AIA/EMVA-maintained camera interface standards — GigE Vision, USB3 Vision, and (for legacy hardware) Camera Link — for image acquisition, and may additionally expose results through OPC UA for Machine Vision (the OPC 40100 series), a newer, vendor-neutral information model for vision-system configuration, recipe, and result data that sits above the raw camera interface.
 
 CNC and machine-tool monitoring (the connector class the owner's own ACNC equipment is a concrete instance of) should target MTConnect (ANSI/MTC1.4) and/or OPC UA for Machine Tools, both open, vendor-neutral standards for machine state, process, and condition data, rather than a proprietary per-machine protocol, wherever the machine controller supports either.
 
@@ -1644,6 +1645,23 @@ None of these numbers are this document's invention; they are the real, named co
 This subsection catalogues the quality-control-specific methods that do not already have a home elsewhere in this document, mirroring the pattern of Section 43.5's shared methodology contract rather than inventing a parallel one: Statistical Process Control (the variable and attribute chart families named in 44.3); Measurement System Analysis (Gage R&R crossed/nested designs, Type 1/2/3 studies, attribute agreement analysis); process capability and performance analysis (Cp/Cpk/Pp/Ppk/Cpm, and the short-term/long-term distinction between capability and performance indices); acceptance sampling (ANSI/ASQ Z1.4 for attributes, Z1.9 for variables — both currently at their 2003/2018 reaffirmed editions); measurement uncertainty evaluation (the GUM — ISO/IEC Guide 98 framework — as the general case the Gage R&R-style methods above specialize); and the general distinction between in-line/at-line inspection (measurement integrated into the production flow, Section 43.3) and offline/laboratory inspection (measurement removed from the flow, with its own sample-handling and turnaround implications).
 
 Destructive and non-destructive testing methods are named here as a category but not detailed further in this revision: they are instrument- and material-specific enough (hardness testing, ultrasonic/radiographic/dye-penetrant NDT, and similar) that a future revision should treat them as their own subsection once a concrete instrument family is in scope, rather than listed thinly here.
+
+## 44.5 Implementation Handoff (2026-12-14)
+
+The owner's instruction on this section, verbatim: "Te moramo še notri dodati, ker je to bistvo dela, da se podatke zajema, ne samo dokumentacija" (these still need to be added in, because the essence of the work is that data actually gets captured, not just documented). Section 44 is not meant to stay vision prose indefinitely; it is the next priority for the normal governance path (Section 0: requirements → architecture → ADR/SPEC → review → approval → implementation) — carried out by whichever session holds the Rust toolchain for `apps/open-eqms-demo` / `apps/open-eqms-desktop`, not by whichever session maintains this vision document. This document records the requirement and the priority order; it does not itself write or authorize the implementing code (Section 0).
+
+Proposed priority order for that implementation session's ADR/SPEC work, cheapest and most concrete first:
+
+1. Hand gauges (Digimatic/USB-ITN) — likely the cheapest real win.
+2. ACNC (the owner's own CNC equipment) — MTConnect / OPC UA for Machine Tools.
+3. ITRA-DT (the owner's own machine-vision equipment) — GigE Vision / USB3 Vision / Camera Link, optionally OPC UA for Machine Vision.
+4. CMM — DMIS + I++ DME; named commercial systems (Zeiss Calypso, Hexagon PC-DMIS, Mitutoyo MCOSMOS) reached as external systems, not reimplemented.
+5. 3D scanners — ASTM E2807/E57.
+6. Raw sensors (inductive, piezoelectric, volumetric) — via a DAQ/PLC acquisition layer, not a single universal sensor protocol.
+7. Quality data exchange — Q-DAS/AQDEF as the practical common format most of the above already export to.
+8. SPC/MSA minimum-sample checks (Section 44.3) built into the capability/Gage R&R calculation itself.
+
+Open question left for the owner rather than decided unilaterally here: which connector to start with. Hand gauges are the recommended default on cost/complexity grounds, but the owner's own choice should be confirmed before an ADR is drafted.
 
 ---
 
