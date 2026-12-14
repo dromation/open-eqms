@@ -1,6 +1,6 @@
 # OPEN-EQMS — MASTER PRODUCT VISION, NORTH STAR AND ENGINEERING PRINCIPLES
 
-**Document version:** 1.3 (2026-12-13)
+**Document version:** 1.4 (2026-12-14)
 
 **Version history:**
 
@@ -9,7 +9,8 @@
 | 1.0 | 2026-08-22 | Initial ratified master product vision (41 sections). Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.0.md`. |
 | 1.1 | 2026-09-17 | Added Section 41, "Enterprise, Product, Plant & Operations Foundation (Appendix A)," incorporating by reference `architecture/product/PRS-000-APPENDIX-A-enterprise-product-plant-operations-foundation.md`. North-Star Statement renumbered from Section 41 to Section 42. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.1.md`. |
 | 1.2 | 2026-12-08 | Renamed Section 40 from "GxP Validation and Regulatory Compliance Domain" to "Regulated Industry Validation and Compliance Domain." Added 40.8 Automotive (light-touch: APQP, PPAP, control-plan lifecycle), 40.9 Aerospace (full depth: AS9100/AS9102 FAI, configuration management, counterfeit parts prevention, NADCAP special processes), 40.10 Medical Devices (full depth: ISO 13485/21 CFR 820/EU MDR, DHF/DMR/DHR, UDI, ISO 14971 risk acceptability), 40.11 Pharmaceutical Electronic Records Addendum (light-touch: EBR, Annex 11 e-signature binding/meaning), and 40.12 Regulatory Currency Across the Added Domains. Sections 40.1–40.7 unchanged. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.2.md`. |
-| 1.3 | 2026-12-13 | Added Section 42, "Material Market Data, Global Supply Network, Engineering Tolerance Standards, and Drawing-Based GD&T Review" (42.1 Material Market Data; 42.2 Global Supply Network and Logistics Mapping; 42.3 Engineering Tolerance Standards — ISO and Imperial; 42.4 Drawing-Based GD&T Review, with a flagged DWG/GPL-2.0 licensing constraint favoring DXF). North-Star Statement renumbered from Section 42 to Section 43. |
+| 1.3 | 2026-12-13 | Added Section 42, "Material Market Data, Global Supply Network, Engineering Tolerance Standards, and Drawing-Based GD&T Review" (42.1 Material Market Data; 42.2 Global Supply Network and Logistics Mapping; 42.3 Engineering Tolerance Standards — ISO and Imperial; 42.4 Drawing-Based GD&T Review, with a flagged DWG/GPL-2.0 licensing constraint favoring DXF). North-Star Statement renumbered from Section 42 to Section 43. Intact copy preserved at `architecture/product/versions/PRS-000-master-product-vision.v1.3.md`. |
+| 1.4 | 2026-12-14 | Added Section 43, "Development & Production Methodology Platform" (43.1 Product and Process Development Methods — VOC, Kano, QFD, requirements traceability, V-model, Pugh, DVP&R, stage-gate, DOE, DFM/DFA; 43.2 Engineering and Change Management Methods — BOM/configuration management, ECR/ECO/ECN, value engineering; 43.3 Production Methods — capacity/MRP, Kanban, CONWIP, SMED, OEE; 43.4 Maintenance Methods — TPM, RCM, condition-based maintenance, MTBF/MTTR; 43.5 Shared Methodology Contract, incorporating the method-definition/instance model from `proposals/2026-12-08-enterprise-domains-and-methodologies.md` by reference), mirroring Section 20's pattern for investigation methods. North-Star Statement renumbered from Section 43 to Section 44. |
 
 Each substantive revision of this document preserves the prior version intact under `architecture/product/versions/` before editing, so the ratified state that Runtime and governance decisions were actually made against remains available and diffable, independent of git history.
 
@@ -1553,7 +1554,49 @@ One technical constraint must be flagged before any implementation commitment: D
 
 ---
 
-# 43. NORTH-STAR STATEMENT
+# 43. DEVELOPMENT & PRODUCTION METHODOLOGY PLATFORM
+
+Open-EQMS should provide a common methodology foundation for product/process development, engineering change, and production/maintenance operations, the same way Section 20 already provides one for investigation methods (8D, PDCA, DMAIC, A3, 5 Why, SHARK): configuring named methodologies over the shared object model, rather than hard-coding one methodology or leaving each as an unconnected spreadsheet.
+
+This section is descriptive of a future capability set, not a ratified architecture decision, and follows the same governance gate as the rest of this document (Section 0).
+
+This section does not restate what already has an owning section elsewhere in this document: DFMEA/PFMEA/maintenance FMEA remain owned by Open-FMEA (Section 21); 8D/CAPA/PDCA/DMAIC/5 Why remain owned by the Problem-Solving Platform (Section 20); APQP and PPAP's automotive-specific naming is anchored in Section 40.8; the ISO/imperial tolerance reference tables are anchored in Section 42.3. What follows is the layer that does not yet have a home: the development, engineering-change, production, and maintenance methods themselves.
+
+## 43.1 Product and Process Development Methods
+
+Voice of the Customer (VOC), Kano analysis, Quality Function Deployment (QFD), requirements traceability, systems engineering / the V-model, concept selection (Pugh matrix), Design Verification Plan and Report (DVP&R), stage-gate program structures, and Design of Experiments (DOE) are the development-side methods that turn a customer need into a verified, released design — the steps this document's Digital Thread (Section 4: CAD → BOM → Requirement → Characteristic → ...) already assumes happen, but does not yet name.
+
+Design for Manufacturability and Design for Assembly (DFM/DFA) sit at the handoff between this group and Section 43.2: they evaluate a design candidate against manufacturing and assembly capability and feed findings back into the design before release, not after.
+
+APQP (Section 40.8) is the automotive-named instance of a stage-gate development program running these same methods in a defined phase sequence; an organization outside automotive runs the same underlying methods without that name attached.
+
+## 43.2 Engineering and Change Management Methods
+
+BOM and configuration management, Engineering Change Request/Order/Notice (ECR/ECO/ECN), change-impact review, value engineering, make/buy analysis, tooling and industrialization planning, process design, and technical release are the methods governing how a released design or process is modified without losing traceability to what it was before the change.
+
+This is a specialization of this document's general object/event/evidence model (Sections 3, 5, 6, 8): a change request, impact review, and approved change order are objects and events on the affected BOM/process/control-plan objects, not a parallel change-tracking system. Aerospace's stricter configuration-management expectations (Section 40.9) and the planned/as-built/as-maintained distinction (Section 41) apply the same underlying model with tighter completeness requirements; this subsection is the general case they specialize.
+
+## 43.3 Production Methods
+
+Capacity and finite scheduling, MRP interfaces, Kanban, CONWIP, pull/push flow control, takt and cycle time, line balancing, Single-Minute Exchange of Die (SMED), Overall Equipment Effectiveness (OEE) loss analysis, and traceable scrap/rework are the methods that turn a demand and material plan into executed production orders, measurements, and recorded losses.
+
+These methods consume the Live Data (Section 22) and Event and Time Model (Section 5) capabilities already in this document; OEE and loss analysis in particular require an explicit, non-arbitrary definition of planned time and "today" (an open item already flagged elsewhere in this project's working record) before any OEE figure can be considered evidence rather than a guess.
+
+## 43.4 Maintenance Methods
+
+Asset criticality classification, preventive maintenance scheduling, Total Productive Maintenance (TPM), Reliability-Centered Maintenance (RCM), condition-based maintenance, maintenance-specific FMEA (an instance of Section 21's Open-FMEA, not a separate model), Mean Time Between Failures / Mean Time To Repair (MTBF/MTTR), and spare-parts planning connect equipment objects (Section 3) and their event histories (Section 5) to a work-order lifecycle, feeding back into process risk (Section 40.9's configuration-management chain where the equipment is also a qualified production asset) and capacity planning (Section 43.3).
+
+## 43.5 Shared Methodology Contract
+
+Every method above should follow one shared contract rather than each becoming a bespoke object model: a method definition carries a stable identifier, revision, owner, purpose, applicability, required inputs, steps, allowed roles, evidence requirements, expected outputs, completion/effectiveness criteria, and related methods; a method instance references a specific definition revision plus the actual shared objects, evidence, and decisions involved in one run of it. A template alone is not evidence that the method was actually executed (Section 33, Provenance Everywhere, applies directly: a method instance without linked evidence is not distinguishable from one that was never really done).
+
+This contract is already worked out in more operational detail, with worked relationship semantics (addresses, requires, produces, verifies, implements, supersedes, applicable_to, trained_for, effective_for), in `architecture/product/proposals/2026-12-08-enterprise-domains-and-methodologies.md`, which this subsection incorporates by reference for that level of detail; that document remains a navigation/design-catalogue proposal and does not itself amend this document, exactly as it states.
+
+One method definition should be reusable across domains rather than forced into a single owning application: DOE serves Research, Development, and process improvement alike; the same Stage-Gate structure can run a product program or a process-improvement initiative; RACI applies to projects, processes, and roles uniformly. Link instances to the shared definition rather than duplicating the method's structure per domain.
+
+---
+
+# 44. NORTH-STAR STATEMENT
 
 Open-EQMS should become:
 
