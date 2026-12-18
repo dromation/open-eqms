@@ -5,6 +5,10 @@ program if the user has a browser, any browser"). Supersedes the toolkit choice 
 
 Date: 2026-11-29
 
+Amended 2026-12-08 (owner: "the browser GUI must have the same commands as the desktop, and the
+desktop the same as the browser"): the HTML view is no longer read-only. See "Amendment 1" at
+the end.
+
 ## Context
 
 Baseline Section 12: the Runtime is GUI-agnostic and exposes View Models; renderers draw
@@ -39,11 +43,12 @@ program, for users who have one; which browser must not matter.
    and 9).
 5. **Optional HTML view.** The View Model layer also renders to plain HTML (`render_start_html`,
    `render_workspace_html`): no scripts, no external resources, links instead of clicks. The
-   desktop program offers "Open in browser". Only then does it start a read-only server that:
+   desktop program offers "Open in browser". Only then does it start a server that (as amended,
+   see Amendment 1):
    - listens on `127.0.0.1` only, on a port the system assigns;
    - answers only paths that begin with a random token created at start, so other programs
      and users on the computer cannot guess the address;
-   - accepts GET only, and nothing it serves changes data;
+   - accepts GET (views, forms) and POST (commands, form submissions); see Amendment 1;
    - uses only the Rust standard library, and is polled from the window's event loop on the
      UI thread, so it shows the same application state as the window;
    - opens the address with the operating system's default browser, whatever that is. If
@@ -81,6 +86,32 @@ program, for users who have one; which browser must not matter.
 - **A raw Win32 window** — licence-clean but Windows only and much more code per screen.
 - **GTK or Qt** — large system libraries, harder offline installs.
 - **HTML as the only GUI** — needs a browser, against Baseline Sections 12 and 25.
+
+## Amendment 1 (2026-12-08): the browser runs the same commands as the window
+
+Owner decision: the browser GUI and the desktop GUI offer the same commands, in both
+directions. Therefore the HTML view is not read-only any more.
+
+- **Same commands by construction.** What a page's action button means (`actions::action_click`),
+  which form belongs to it (`easy_form`, `object_card_at`, `workspace_start_forms`, all giving the
+  renderer-neutral `ActionForm`) and how a typed or built command line is run and journaled
+  (`session::run_line`) live in the demo library, not in a renderer. The window and the HTML
+  view both call them. A new command added through a page action or a form is reachable from
+  both; a test checks that every action of every page the application can build is a button in
+  the browser.
+- **Forms, not scripts.** The HTML view still has no scripts and loads nothing from elsewhere
+  (a `Content-Security-Policy` says so). A form is an ordinary HTML form made from the same
+  `ActionForm`; sending it gives the same command line as the window's dialog and is journaled
+  and audited the same way. A command box is the window's command bar.
+- **POST is accepted** for submitting a form, the command box and "complete this command".
+  The address still starts with the random token. The server also requires the `Host` header to
+  be this server's own address (against DNS rebinding) and, when a POST has an `Origin` header,
+  that it is this server's address (against other web pages sending commands). A page to come
+  back to must be one of the server's own addresses. A body is at most 64 KiB.
+- **Past state.** As in the window, a form is refused while a past state is shown.
+- It remains one local user on 127.0.0.1, not a network service, so Baseline Section 26's
+  deferred web renderer is not introduced. Authorization of commands is whatever the
+  application applies to any command; the browser adds none and bypasses none.
 
 ## References
 
