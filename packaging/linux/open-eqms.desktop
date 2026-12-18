@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Open-EQMS
+GenericName=Quality management
+Comment=Open-EQMS pre-alpha demo
+Exec=open-eqms
+Icon=open-eqms
+Terminal=false
+Categories=Office;

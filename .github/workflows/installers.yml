@@ -1,0 +1,78 @@
+# Builds the installers for Windows, Linux and macOS (see packaging/README.md).
+# Run it by hand (Actions tab) or push a tag such as v0.1.0-alpha.
+name: installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label for the file names"
+        default: "0.1.0-alpha"
+      require_cartoons:
+        description: "Fail when the cartoon pack is missing"
+        type: boolean
+        default: true
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  installers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            label: windows
+          - os: ubuntu-latest
+            label: linux
+          - os: macos-latest
+            label: macos
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ inputs.version || github.ref_name }}
+      REQUIRE_CARTOONS: ${{ (github.event_name == 'push' || inputs.require_cartoons) && '1' || '0' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build packages
+        if: matrix.label == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ pkg-config libx11-dev libxext-dev libxft-dev \
+            libxinerama-dev libxcursor-dev libxrender-dev libxfixes-dev libpango1.0-dev \
+            libgl1-mesa-dev libglu1-mesa-dev
+
+      - name: Fetch the cartoon pack (release asset, not in git)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/cartoons-zip" "$RUNNER_TEMP/cartoons"
+          if gh release download cartoons-pack --pattern cartoons-pack.zip \
+               --dir "$RUNNER_TEMP/cartoons-zip" --repo "$GITHUB_REPOSITORY"; then
+            unzip -q -o "$RUNNER_TEMP/cartoons-zip/cartoons-pack.zip" -d "$RUNNER_TEMP/cartoons"
+            echo "CARTOONS_DIR=$RUNNER_TEMP/cartoons" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No release 'cartoons-pack' with cartoons-pack.zip: building without pictures"
+          fi
+
+      - name: Package (Windows)
+        if: matrix.label == 'windows'
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./packaging/package-windows.ps1 -Version "$env:VERSION"
+
+      - name: Package (Linux)
+        if: matrix.label == 'linux'
+        run: ./packaging/package-linux.sh "$VERSION"
+
+      - name: Package (macOS)
+        if: matrix.label == 'macos'
+        run: ./packaging/package-macos.sh "$VERSION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-eqms-${{ matrix.label }}
+          path: target/installers/*
+          if-no-files-found: error

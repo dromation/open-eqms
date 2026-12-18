@@ -1,2 +1,7 @@
 /target/
 *.journal
+open-eqms-ai-connection.txt
+open-eqms-desktop.settings
+*.crash.txt
+*.connections
+training_project/

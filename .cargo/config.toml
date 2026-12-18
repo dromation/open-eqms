@@ -1,0 +1,5 @@
+# Windows: the Microsoft C runtime is built into the program, so it runs on a computer
+# without the Visual C++ redistributable (no VCRUNTIME140.dll). fltk-sys follows this setting
+# when it builds FLTK.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
