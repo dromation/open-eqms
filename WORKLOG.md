@@ -40,6 +40,13 @@ These come from the repository owner. Follow them unless the owner changes them.
   not extend to later work.
 - **Make the software work.** Verify by building, testing and running the program, not
   by reading the code.
+- **English only** in the program, its reports, the words it recognizes in files and its
+  test data (owner, 2026-12-14). No Slovenian and no bilingual texts; keep it simple.
+  Users' own text in any language must still be read and printed (`č š ž` and the like).
+- **No company names, no data from existing files** (owner, 2026-12-14). Test and sample
+  data are made up (`Customer-A`, `Line-1`); the owner will set up new projects for real
+  content. Existing company files matter only as patterns for templates and for the data
+  pipeline.
 - **Gated work stays gated.** `SPEC-005` (synchronization engine) is a Gate 0 draft that
   explicitly authorizes no code. Do not scaffold it.
 - **Architectural change needs an ADR** (`AGENTS.md` rule 20). The Object Runtime, Event
@@ -105,91 +112,90 @@ cargo fmt -p <crate>
 - The start-up banner goes to standard error, so standard output stays clean for
   `export-characteristics` (`... export-characteristics > diagram.dot`).
 
-## Current state (2026-12-05)
+## Current state (2026-12-18)
 
-- Test counts, all passing (run 2026-12-06): demo 117 (+1 ignored, decision 15), desktop 10
-  (+1 ignored: the window snapshot, run on request), event-engine 26, object-runtime 30,
-  process-engine 16, query-engine 66, runtime-contracts 15, security 18, transaction-engine 22.
-  fmt and clippy `--workspace --all-targets --all-features -D warnings` clean.
-- **Not committed:** the easy view, correcting wording, DFMEA, work instructions and
-  training (last log entries) are in the working tree on top of
-  `feature/demo-quality-model-and-desktop`.
-- **What runs behind (owner, 2026-12-05).** FMEA and the characteristics diagram (the
-  owner's "SDFC") work in the background; the FMEA the user opens is DFMEA and PFMEA only.
-  Predictive and other FMEA kinds come later (not started, on purpose). Quality must also
-  produce work instructions, trainings and the like.
-  - One analysis, two views: a cause of type `design` is a DFMEA line, every other cause a
-    PFMEA line (`page dfmea`, `page pfmea`).
-  - "New risk" may name the characteristic it comes from; that records the diagram link
-    (`influences`, hypothesized). Lines show what influences them.
-  - Work instructions (`scenario/characteristics/instructions.rs`, `instruction_model.rs`):
-    text derived per part or process; `issue-instruction` keeps a revision; a change of the
-    records makes it out of date by comparison, nothing is stored for that; `record-training`
-    is per revision, and who has only an earlier one is listed to train again. The easy
-    view's next step leads there once every line of the part is dealt with.
-- **Committed 2026-12-05, not pushed:** all work since `87edbae` is on the local branch
-  `feature/demo-quality-model-and-desktop` (runtime conformance suites `b37b43a`; SPEC-009 /
-  ADR-0006 drafts `405e520`; demo `7790e25`; desktop window `21110a7`; then this file).
-  `main` still equals `origin/main` (`87edbae`, pushed 2026-11-16);
-  `origin` is `https://github.com/dromation/open-eqms.git`. Merging into `main` and pushing
-  are the owner's call.
-- **GUI.** Derived from PRS-000 (object-centric, digital thread, layers, timeline) and laid
-  out after the owner's Open-EQMS M1 design `apps\open_eqms\open-eqms-html\open_eqms.html`
-  (concepts only, no code). The Open FMEA HTML versions were examples only.
-  - **Easy view (owner, 2026-12-05: a simpler way and a simpler GUI).** The window opens on
-    one list (item, what can go wrong, cause, prevention, detection, priority, next step), one
-    button per task with a short form, and the selected line in plain words. "Full view" shows
-    everything described below; "Simple view" goes back. Demo: `scenario/characteristics/easy.rs`
-    (`easy-item`, `easy-risk`, `easy-detection`, `set-prevention`, `correct-text`,
-    `show-worksheet`);
-    desktop: `easy_view.rs`, `form_dialog.rs`.
-  - View Models (`apps/open-eqms-demo/src/view_model.rs`, toolkit-neutral): `ObjectWorkspace`
-    (centre, thread, context, PRS-000 layers, isolated layer page, forms, timeline),
-    `ObjectCard`, `ActionForm`, start page, search page; renderers: text, HTML.
-  - Command line: `workspace [<object-id>] [--layer=..] [--select=..] [--as-of=..]`.
-  - Window, full view: `cargo run -p open-eqms-desktop` (FLTK, ADR-0008), then "Full view";
-    it opens on the command center.
-    Left: the M1 menu (the open entry lists its pages) and the object list. Centre: a page
-    (KPI cards, action buttons, tables, detail, findings) or the object workspace (thread,
-    layer tabs on two lines, context, layer). Right: context panel (Properties / Relations /
-    Actions / History) with modal forms. Timeline, Past state slider (pages follow it),
-    command bar, "Open in browser" (workspace and pages as local read-only HTML, 127.0.0.1,
-    random token, GET only). Same journal as the demo.
-  - The window's layout is checked from images it draws of itself, without showing a window or
-    reading the screen: `OPEN_EQMS_SNAPSHOT_DIR=<dir> cargo test -p open-eqms-desktop snapshot
-    -- --ignored --test-threads=1` writes PPM files. Clicks and typed commands are tested by
-    driving the real widgets without showing the window (`controller.rs`, Windows only);
-    nobody has tried it by hand yet, and the modal form dialog, the timeline strip and the
-    past-state slider drag are not covered.
-  - There are 22 built pages (`AVAILABLE_PAGES`); `page <id> [--select=..] [--as-of=..]` shows
-    one on the command line, `page` alone the command center.
-- **Evidence and validation.** `quality.evidence` and `quality.validation` are implemented
-  in the demo, with journalled `add-evidence` / `validate-action`, pages, workspace thread
-  links and forms. The model and validation rules remain recorded for owner confirmation
-  in the 2026-11-30 entry.
-- **Equipment.** Registered assets are workspace objects ("equipment", Maintenance layer with
-  calibrations). A Control Plan control may name its gauge (SPEC-008 R4), so the thread runs
-  characteristic -> control -> gauge -> calibration. The Gauge column on `page processctrl`
-  was completed on 2026-11-29 and is no longer open.
-- **Building the desktop crate needs CMake and a C++ compiler** (FLTK from source). On this
-  machine: Visual Studio 18 in `D:\Microsoft Visual Studio\18\Community` (MSVC 14.51, its CMake
-  under `Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`); use a "Developer PowerShell
-  for VS" or put that CMake directory on `PATH`. This also applies to `cargo build` and `cargo
-  test --workspace`.
-- Not in the repository: `SPEC-008` (Gate 0 draft, now with R4) lives in the staging area
-  `D:\Dromation\org\apps\open_eqms\`, which is not under version control.
-- Demo structured queries go through the Query Engine with per-record Security authorization.
-  History snapshots are still read directly for rating trajectories and first ratings
-  (open decision 12; see the 2026-11-30 Risk Trajectory entry). The
-  Query Engine reports results as incomplete (`component-api-not-available`) because no
-  engine exposes a consistency marker yet. That is expected, not a bug.
-- The Process Engine drives a demo-only `asset.review` process
-  (`draft` -> `under_review` -> `approved` or `rejected`, `rejected` -> `draft`).
-- **Open, waiting for the owner:** roles and permission-gated actions (new Security policy
-  rules); an explainable Health score (needs an agreed rule); a contains search (needs a Query
-  Engine text predicate, SPEC-004 amendment); editing beyond the existing commands;
-  evidence/validation model confirmation; the definition of "today" for overdue actions;
-  commit/push. Demo UI text is still hard-coded English (localizability remains unfinished).
+### Checks (run 2026-12-18, Rust 1.97, Windows)
+
+- `cargo test --workspace` passes: demo 368 (+8 ignored), desktop 43 (+5 ignored),
+  event-engine 26, object-runtime 30, process-engine 16, query-engine 66,
+  runtime-contracts 15, security 18, transaction-engine 22.
+- `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --all-features
+  -- -D warnings` are clean.
+- Run on request: `cargo test -p open-eqms-desktop window_fits -- --ignored` (nothing overlaps
+  at the designed and the smallest size) and `snapshot_the_window` (pictures of the window,
+  folder in `OPEN_EQMS_SNAPSHOT_DIR`).
+
+### Git
+
+- `main` holds the PRS-000 commits (v1.2 to v1.11), 10 ahead of `origin/main` (`3532f9f`,
+  2026-12-07); `feature/demo-quality-model-and-desktop` equals `origin/main`.
+- **All work since `3532f9f` except PRS-000 is uncommitted** in the working tree (58 changed
+  and 113 new entries in `git status`). Commit and push are the owner's call. Owner,
+  2026-12-18: leave commits alone until the software works; they are done then. Do not ask.
+
+### What the application has
+
+- Pre-alpha demo: a shell (CLI), a native FLTK window and a script-free local HTML view that
+  offers the same commands. One journal of commands, replayed on open. 209 pages, every entry
+  of the menu built. The window has a terminal view, a full view and a simple view
+  (friendliness levels 0 to 5).
+- Quality: PFMEA and DFMEA, Control Plan, 8D, claims, PPAP, audits and the other registers,
+  work instructions and training, evidence and validation.
+- Measurement (PRS-000 Section 44, the owner's priority): measuring with a hand gauge that
+  types like a keyboard, part / batch on each value, SPC, Gage R&R, type 1 and attribute
+  studies, AQDEF import, PDF reports of a characteristic, a batch and a study. **Nothing has
+  been tried with a physical gauge or a file from a real machine.** Live protocols (CMM,
+  machine tools, cameras) are not built.
+- Reports as PDF (ADR-0010), one HTML file with everything, import of mail, Office,
+  LibreOffice, PDF, CSV and workbook files, a connections window for mail and folders
+  (ADR-0011, not tried against a real server).
+- Guidelines: page `guidelines`, **Guide** button and browser link (added 2026-12-14).
+- Charts and diagrams (added 2026-12-16): 17 templates draw the table of any page; button
+  **Charts** on every page with two or more records, page `charts`, saved charts as records.
+- Layouts and views (added 2026-12-18): 8 layouts (summary, cards, record sheet, board, cross
+  table, checklist, compact list, table) for the table of any page; button **Layouts**, page
+  `layouts`, saved views as records. Same in the window, the browser view and the PDF.
+- Traceable PDFs and analyses (added 2026-12-18): the foot of each report and made document
+  says what it was made from, the position of the records and a check; `verify-report <file>`
+  finds it again from the journal. Page `analyses` (10 methods of engineering, research and
+  market work on the table of any page, saved runs, the records behind each result).
+- Project documents: 16 general documents, 13 PPAP element documents and 12 medical device
+  documents (42 official forms with the control block); records can be linked to a part
+  (`link-part`) so a PPAP or supplier package holds only that part's records; a PPAP
+  submission is approved only with its documents; a released form is revised, not corrected.
+- Browser view is in the dark palette of the mockup; the Guidelines hold an Engineering
+  practice table. Not yet done: layouts for the generated documents and for Query Engine
+  results, the mockup's right context panel, menu counts, Standard/Minimal profile.
+
+### Product content
+
+- English only, no company names, no data taken from existing files (see "Instructions in
+  force").
+- The cartoon pictures are not in the repository; packaging takes them from `CARTOONS_DIR`.
+
+### Packaging
+
+- Windows: `target/installers/Dromation-Open-EQMS-0.1.0-alpha-windows-x64.zip`, built and
+  smoke-tested 2026-12-14. No `Setup.exe`: Inno Setup is not installed.
+- Linux: script ready, **not built**. WSL Ubuntu 22.04 needs Rust and the X11 / Pango
+  development packages, to be installed by the owner.
+- macOS: script only, never run. The GitHub workflow has not been run for this work.
+- Saved passwords for connections are kept on Windows only.
+
+### Still true from before
+
+- **What runs behind (owner, 2026-12-05).** FMEA and the characteristics diagram work in the
+  background; the FMEA the user opens is DFMEA and PFMEA only.
+- **GUI** follows PRS-000 and the owner's M1 design
+  `apps\open_eqms\open-eqms-html\open_eqms.html` (concepts only, no code).
+- **Building the desktop crate needs CMake and a C++ compiler** (FLTK from source), see
+  "Build, run, test".
+- `SPEC-008` (Gate 0 draft) is in the staging area `D:\Dromation\org\apps\open_eqms\`,
+  not under version control.
+- Demo structured queries go through the Query Engine with per-record Security
+  authorization. History snapshots are still read directly (open decision 12). The Query
+  Engine reports results as incomplete (`component-api-not-available`); that is expected.
+- UI text is hard-coded English; localizability is unfinished.
 
 ## Rules the code depends on (easy to break)
 
@@ -208,7 +214,7 @@ cargo fmt -p <crate>
   Anything that reads wall-clock time, randomness or hash-map order breaks replay.
 - **Boundary test:** `application_layers_do_not_bypass_runtime_engine_apis` in
   `apps/open-eqms-demo/src/tests.rs` scans the demo sources by name. A new demo source
-  file must be added to its list. Adapters may only use the public API of the engine
+  file is read by it from the folder by itself; a word it forbids with another meaning needs an entry in `OTHER_MEANING`. Adapters may only use the public API of the engine
   they read (`visit_all_objects`, `read_sequence_range`, `read_append_index_range`),
   never its storage provider.
 - **History is recorded by the wrappers.** Every state-changing `DemoApp` command is a thin
@@ -313,6 +319,15 @@ cargo fmt -p <crate>
     preference between egui and iced; the ADR still needs approval before any GUI dependency
     is added (it adds a sizeable crate tree). Until then the demo's View Model layer is drawn
     as text.
+
+17. **Defect patterns of claims.** The 14 patterns in `claims_model::CLAIM_PATTERNS` come from
+    a company's weekly table and are specific to its product. Proposed: a short general list
+    (dimension, surface, material, function, packaging, labelling, quantity, other). Asked
+    2026-12-14, not yet answered.
+18. **ADR-0011 (connections) and ADR-0012 (measurement capture)** are `Proposed` and not
+    reviewed, although the demo already builds what they describe.
+19. **Type 1 study convention** (Cg = 0.2 T / 6s, capable from 1.33) and the **attribute study
+    limits** (written from memory of AIAG MSA 4th edition) need the owner's confirmation.
 
 ## Log
 
@@ -1802,3 +1817,939 @@ Newest entry last. Earlier history is in `git log` and in `architecture/product/
   window.
 - Not done: a home page inside the easy view itself (the easy view still opens on its area list);
   say if the owner wants the Command center content there too.
+
+### 2026-12-07 - Claude - Home in the easy view too
+
+- The easy view has a home of its own: **Home** is its first area (`EASY_AREAS` is now 10; Risks is
+  second), shows what needs attention, most severe first, in plain words (the command column
+  "Look at" is left out). The window starts on it; the **Home** button of the top bar returns to
+  it from any area, and in the full view opens the Command center page.
+- Area numbers moved by one (snapshots and window tests updated); a new snapshot `easyhome`.
+- Checked: fmt, clippy `-D warnings`, all tests, snapshot viewed.
+- Not done: a button on the home list that goes to the page or area a line names (the easy view
+  has no pages); `docs/USER_GUIDE.md` is not yet committed; release zip must be rebuilt.
+
+### 2026-12-07 - Claude - Menu and window tidied
+
+- Menu: the first entry is **Home** (was "Workspace"; the page is still the Command center). The long
+  list of Quality pages reads in four groups with a quiet line each (Control, Failure analysis,
+  Problem solving, Proof and people; `view_model::menu_group`). The menu column got 70 px more
+  height (Objects is smaller).
+- Easy view: the list took only half of the free room because FLTK treats a fixed size of 0 as
+  flexible; the chart box and the button row now have at least 1 px, and the button row is one row
+  high for one row of buttons. The list is now as tall as the window allows.
+- Checked: fmt, clippy `-D warnings`, all tests, snapshots viewed. Not committed.
+- Not done: the same grouping for the other long menus; a Home line that goes to the page it names.
+
+### 2026-12-07 - Claude - Menu groups follow the owner's newer dashboard picture
+
+- The owner sent a picture of a newer Open EQMS start screen (a dark menu with groups Workplace,
+  Engineering & Design, Operations, Quality & Compliance, Data & Analytics, Suppliers & Customers,
+  Team & Organization, System). The menu now has those groups (Title Case, no longer upper case),
+  with the existing pages put under them: Home and Projects & tasks under Workplace; Engineering and
+  Risks under Engineering & Design; Quality (with SHARK) and Documents under Quality & Compliance;
+  Analytics under Data & Analytics. No page was lost (the test checks every page is listed once).
+  Team & Organization is not listed: there is nothing in it yet.
+- Window test helper `Hand::menu` skips group headings ("Quality & Compliance" is not "Quality").
+- Also sent, not done: (1) the picture "5 Why approach with branching and Gemba check": a cause tree
+  where every cause gets a Gemba check, OK stops the branch and NOK goes one Why deeper, down to an
+  action (countermeasure) per NOK end; today the 5 Why page has no Gemba check. (2) More of the
+  dashboard on the home page (equipment status, recent activity, risk matrix, operations
+  overview). (3) The iceberg pictures are marketing material, not for the application.
+- Checked: fmt, clippy `-D warnings`, all tests, snapshots viewed. Not committed.
+
+### 2026-12-07 - Claude - Cartoons on the home of the easy view
+
+- Owner: put the satirical cartoons (Midjourney, `D:\Slike`) in between, at habits that are systemic
+  but also toxic culture: hero culture ("Yes, I solved the problem" / "No, you made even more of
+  a mess"), blame, avoiding digitalisation, improvements on the line, and more; only the pictures
+  with empty speech bubbles, so the application supplies the words.
+- `cartoons.rs` (demo crate): 32 cartoons = picture name + habit + line, in English and
+  translatable; 14+7 pictures in 21 files cover them (a picture serves several lines). `cartoon_for(seed)`
+  picks one; nothing reads a clock or a file there.
+- Desktop: the easy view's Home area shows the cartoon, its habit and its line under the list; a new
+  one at each start and at each press of Home. The pictures are 480 px copies in a pack folder
+  **outside the repository** (`D:\Dromation\org\apps\open_eqms\cartoons-pack`, 6.4 MB); the window
+  looks in `OPEN_EQMS_CARTOONS`, then `cartoons` beside the program, then `cartoons` in the working
+  folder, and shows nothing when the pack is missing.
+- **The pictures are not in git and must not be added until the owner decides the licence** (Midjourney
+  against GPL-2.0). The release zip does not contain them.
+- Checked: fmt, clippy `-D warnings`, all tests, snapshot viewed.
+- Not done: a setting to switch the cartoons off (`ViewState.cartoons` exists, always true); cartoons at
+  the data patterns themselves (repeated fixes by one person, "human error" as root cause) and in
+  the full view; the pack folder in the release zip.
+
+- Audits added (owner: "audit succeeded, plant still burning"): 22 more lines (audit, certificate,
+  closed on paper, management review, gemba walk, lessons learned, standardised ...), now 54 cartoons in
+  `cartoons.rs`; two more fire pictures in the pack (23 files).
+
+- Cartoons can be switched off: the Settings dialog has a check box "Show a cartoon on the home page";
+  the settings file keeps `cartoons=on|off` beside `friendliness=` (on when the line is missing).
+  `friendliness::Settings {level, cartoons}` is what the dialog returns.
+
+- The words are now written INTO the empty bubbles of the pictures (the owner's idea), not under them: each
+  picture has its bubbles as percent rectangles (`cartoons::bubbles`), a cartoon has one line per bubble
+  (a dialogue where there are two) and the window fits the text into the bubble (`fit_text`).
+  The picture is 330 px beside the habit's name; the selected-line list is shorter on the home page. A
+  second pass for 54 cartoons, each with the lines in the bubbles it uses.
+
+- **Installers for Windows, Linux and macOS (scaffolding) and 22 more cartoons (2026-12-08).**
+  - `packaging/` holds one script per platform (`package-windows.ps1`, `package-linux.sh`,
+    `package-macos.sh`), the Inno Setup script `packaging/windows/open-eqms.iss`, the Linux desktop entry and
+    `packaging/README.md`; `.github/workflows/installers.yml` builds all three on GitHub's runners
+    (by hand or on a `v*` tag). Outputs: Windows zip (+ `Setup.exe` where Inno Setup is installed), Linux
+    `tar.gz` + `.deb`, macOS `.app` in a `.dmg` + zip. Launchers start the program in
+    `Documents/Open-EQMS` so the journal and settings are never written into the program folder.
+  - The window now also looks for the pictures in `../share/open-eqms/cartoons`, `../Resources/cartoons`
+    and `/usr/share/open-eqms/cartoons` (`easy_view::cartoon_folders`).
+  - **Pictures stay out of git.** The scripts take the folder from `CARTOONS_DIR` (`REQUIRE_CARTOONS=1`
+    fails without it); the CI fetches `cartoons-pack.zip` from a release tagged `cartoons-pack`, which the
+    owner uploads once. Putting the pictures into a public release is still the owner's licence decision.
+  - Tested here: only the Windows zip (36 pictures, 19 MB). The Linux and macOS scripts, the Inno Setup
+    installer and the workflow have never run; the first CI run will show what is missing.
+  - 13 new pictures in the pack (36 files, 16.6 MB) and 22 new cartoons, now 76: puppets, waiting-machine,
+    trophy-boss, scolding, prisoners, wellness, gold-board, root-cause, paper-boss, finger-pointing,
+    control-room, medal, stopped-line (sources are variants in `D:\Slike` with empty bubbles/boards). Bubble
+    rectangles measured on gridded sheets; some are small signs, so those lines are single words or short.
+    Snapshot of all 22 viewed. The cartoon test now allows lines of 4+ characters (sign words).
+
+- **Gemba check on a why (2026-12-08, from the owner's "5 Why approach with branching and Gemba check" picture).**
+  `add-8d-analysis <8d> why <text> [--gemba=ok|nok]`: an analysis entry has an optional `gemba` property
+  (`eight_d_model::GEMBA_RESULTS`; only for a why). NOK = the cause is there, ask one why deeper; OK = not the
+  cause, this branch stops. The 5 Why page shows the result after each why, has a KPI "Checked at Gemba" and
+  two findings for open reports: last why not checked at the Gemba; last why OK at the Gemba (try another
+  branch). The action form has a "Gemba check" choice (blank = not checked). Tests: new
+  `a_why_can_carry_its_gemba_check`; the 5 Why test expects the new KPI and the "[not checked at the Gemba]"
+  text. **Not done:** the real cause tree (several branches per why, an action per NOK end); today the chain
+  is still linear, the Gemba result is the first step towards it.
+
+- **More jokes (2026-12-08, owner: black humor about AI, project management, the operations manager and
+  toxic relationships, above all people who pass their responsibility on).** 65 more cartoons on the existing
+  pictures, now 141 in `cartoons.rs`, five new themes: "AI", "Project management", "Operations", "Passing
+  the buck" and "Toxic relationships" (the cultures test checks they exist). New test
+  `easy_view::tests::every_cartoon_line_fits_its_bubble` checks every line fits its bubble at 9 points; it
+  caught four sign words that were too wide (puppets, wellness, waiting-machine), now shortened.
+  Six lines were rewritten for the small signs. Not seen in the window one by one: the fit test is the check.
+
+- **Words inside the bubbles, voices in the background (2026-12-08, owner).** Words are now fitted into
+  80 percent of a bubble's width and 74 percent of its height, centred (`easy_view::bubble_room`), and may
+  shrink to 7 points (`SMALLEST`); the picture and the words are drawn on one square that is never larger
+  than the frame (a squeezed window no longer pulls them apart). The small background bubbles of six
+  pictures are now measured and speak too (extra entries at the end of their `bubbles` arrays): fire-3
+  ("Help!", "Mum?", "Run!"), silence-2 (four), profit (three), silence-1, healthy-2 and idle. The seven fire-3
+  audit cartoons got a background line, 14 new cartoons (155 in all) with absurd black humor. The fit test now
+  uses the same room and 7 points; 17 lines were shortened to pass it.
+
+- Owner: the people lying on the floor in silence-2 and wellness are parodies of people who work overtime.
+  Their cartoons were rewritten around overtime and burnout (theme "Overtime", e.g. "Overtime is voluntary.
+  Everybody volunteers." with "Help!" and "One more hour."); four more were added (159 in all).
+
+### 2026-12-08 - Claude - The browser does what the window does; scrap and downtime in Operations
+- Owner: "the browser GUI option must have the same commands as the desktop and the other way round"
+  (and, about the work in hand: "continue with operations" meant the program, not the cartoons; the
+  operations jokes I had started to add were removed again).
+- **ADR-0008 amended (Amendment 1)**: the HTML view is no longer read-only. It has the page action buttons,
+  the same forms (`render_form_html` from the same `ActionForm`) and the window's command bar (a command box);
+  POST is accepted for forms, the command box and "complete this command". Still no scripts; a
+  `Content-Security-Policy` forbids loading anything else; the server checks `Host` and, for POST, `Origin`,
+  and only sends the browser back to its own addresses; body at most 64 KiB; changes refused in a past state.
+- Parity by construction: what a page button means (`actions::action_click`, `page_link`, `easy_button`), and how a
+  line is run and journaled (`session::run_line`, with the placeholder rule) moved from the desktop program into
+  the demo library (`actions.rs`, `session.rs`); `menu.rs` and `main.rs` re-use them. `Page::first_row` is shared
+  too. Address forms in the server: `f/<page>/<select>/<verb>` (a page button's form), `c/<object>/<n>` (an action
+  of the centre object), `n/<n>` (what can be started), `run`, `prefill`.
+- Tests: three new in `html_server` (buttons, forms, refused forms keep what was typed, command box, `Origin`/`Host`,
+  past state, object actions and start forms) and one that every action of every page the application can build is a
+  button in the browser (50+ checked).
+- **Operations: scrap and downtime** (two new commands, 47 mutating now): `report-scrap <order> <pieces> --reason=
+  material|setup|tool|process|handling|other [--note]` and `report-downtime <machine> <minutes> --reason=breakdown|
+  changeover|material_shortage|no_operator|quality_stop|planned_stop|other [--order] [--note]` (an order must be
+  planned on that machine; at most a week). New records `operations.scrap`, `operations.downtime`. Production page:
+  KPI Scrap (pieces and share, red above 5 percent), a Scrap column, "Scrap by reason", findings "orders with more
+  than 5 percent scrap" and "scrap caused by the process" (look in the PFMEA or open an 8D). Operations page: KPI
+  Downtime, "Downtime by reason", "Downtime by machine", the downtime of the picked machine, and the finding
+  "breakdowns without a repair on record" (breakdown minutes but no corrective maintenance). Buttons "Report scrap"
+  and "Report downtime" are easy-view tasks as well, with forms.
+- Not done: OEE (needs planned time and "today"), shifts and operators, a link from an order to a Control Plan or
+  the product's FMEA, scrap and downtime as KPIs of the catalogue, undoing a wrong report.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace --all-features` green. The browser was tested over a
+  real socket in the tests only, not looked at in a browser by hand; the new pages were not looked at in snapshots.
+  Not committed.
+
+- Owner: the "alarm" picture ("Cleaned for Tuesday...") still ran out of its bubble. Cause: its bubble was measured about 9 pixels
+  (of 330) too low. All 34 pictures were drawn on three contact sheets and looked at; three more were corrected:
+  alarm (bubble and two long lines shortened), culprit (text had sat over the man's head) and healthy-1 (text touched
+  the bubble's left edge). The fit test passes; the three were looked at after the change.
+
+### 2026-12-08 - Codex - Enterprise navigation and connected methodology catalogue
+- Did: extended the existing shared navigation in `view_model.rs`, preserving all
+  existing page IDs and availability. DFMEA now belongs to Development & Design;
+  System Characteristics and Process Flow remain in Engineering. Added the owner's
+  missing domains and planned pages, with matching area icons and adjusted navigation
+  tests in the demo and desktop. Existing unrelated working-tree changes preserved.
+- Did: added `architecture/product/proposals/2026-12-08-enterprise-domains-and-methodologies.md`
+  with methods by domain, inputs/outputs, cross-domain evidence chains, shared method
+  definitions, employee matrices and Plant context/profile requirements. Plant ownership,
+  purpose, lifecycle, topology, order strategy and flow control are independent dimensions.
+  This is a product design backlog, not a Runtime change or a new ratified PRS version.
+- Verified: workspace all-feature tests passed; workspace all-target/all-feature clippy
+  with `-D warnings` passed; formatted the two application crates; ran the actual
+  `navigation` CLI. Rendered native snapshots and inspected the command center:
+  shortened an overflowing section title to `Research & Engineering` and re-rendered.
+  Initial snapshot invocation needed its output directory created; rerun passed.
+- Left open: new pages, actual Plant selection, business commands and executable
+  methodologies remain to implement as vertical slices with contracts and evidence.
+  Full-view navigation changes do not add tasks to the Simple view. No commit or push.
+
+### 2026-12-08 - Codex - Data, AI Pilot, enterprise content and linked BOM views
+- Did: extended the shared navigation with Data Management, sensing guidelines,
+  automation readiness/workflows/exceptions, Digital Twins, AI Pilot subdivisions,
+  Enterprise Management/Content and QMS Management. Added project teams, DFMA/DFA/DFM,
+  design/production/material/plant/equipment/tooling/service/logistics BOM views.
+  Moved the existing Training page into Education & Training, beside planned learning
+  paths, sessions, practical training and assessments. Existing IDs/data retained.
+- Did: expanded the enterprise-domain proposal with sensor data requirements,
+  bounded end-to-end automation, versioned/validated twins, predictive uncertainty,
+  evidence-based AI assistance and QMS accountability. Defined shared BOM identity,
+  revision/effectivity, units and mappings across Development, Engineering, Plant,
+  Production, Maintenance and Logistics. AI remains external and optional under
+  existing PRS/architecture constraints; no Runtime or provider integration added.
+- Verified: demo and desktop all-feature tests: 156 + 17 passed, two existing tests
+  ignored. Ran the native snapshot separately: passed; inspected Training under HR
+  and shortened overflowing menu labels. Application all-target/all-feature clippy
+  with `-D warnings` passed. Formatted application crates.
+- Left open: new catalogue entries are still unavailable pages, not implemented
+  business workflows, integrations, autonomous control or deployed AI/twin models.
+  Existing 30 pages remain available. No commit or push.
+
+### 2026-12-08 - Claude - Waste streams and disposal; long pages scroll
+
+What was done:
+
+- New command `record-waste <scrap-id> <kg> --disposition=... --stream=<name> [--contractor=..]` and the page `waste` (31 pages now, `MUTATING_COMMANDS` 48). A waste record is measured mass kept against a scrap report; the mass is never worked out from pieces.
+- Dispositions follow the waste hierarchy. Reuse and rework stay in the plant ("stays in use") and are counted apart from what leaves it (recycle, recovery, disposal); reuse and rework take no contractor. This keeps disposal from being counted twice.
+- The page shows scrap reports with their mass and disposition, mass by disposition and by stream, KPIs (scrap reports, no disposition yet, leaves the plant, stays in use, share disposed) and findings (scrap with no disposition; most of what leaves is disposed, above 50 percent; 20 percent is worth a look).
+- Window and browser have it through the shared forms and `actions::easy_button`, so the parity rule needs no extra work (a test checks the button and the form). "Report scrap", "Report downtime" and "Record waste" are on the easy view task list (17 tasks).
+- Fixed "-0" and "-0 kg": the sum of an empty list in Rust is -0.0 (`kilograms` in `pages/waste.rs`, `count` in `pages/operations.rs`).
+- Fixed the Operations page drawing tables over its KPI cards when a machine is selected: the page area now sits in a vertical `Scroll`, the boxes are cut down to at least three lines to fit, and the page scrolls only when even that is not enough (`page_view.rs`: `line_caps`, `keep_width`). The window resize keeps the width.
+- The alarm cartoon note above belongs to this day's earlier entry, not to the browser work.
+
+State: fmt, clippy `-D warnings` and `cargo test --workspace --all-features` pass (demo 157, desktop 17). Snapshots `waste`, `production`, `operations` were looked at. Not looked at by hand: the browser view in a real browser; Linux, macOS and Inno installers.
+
+Not done / open for the owner: nothing is committed (tag `v0.1.0-alpha` is on old code); ADR-0008 Amendment 1 needs the owner's confirmation; the release app and the Windows zip were built before this slice and need a rebuild; OEE needs a "today" and planned time; whether scrap and downtime get KPI targets; linking orders to the Control Plan and PFMEA.
+
+### 2026-12-08 - Claude - Menu: failure catalog, validations & tests, finance & cost, safety and maintenance entries, icons everywhere
+
+Owner's request: add the missing areas to the menu and give the entries icons.
+
+- New menu entries (all not built yet, shown in italics like the other plans; `AVAILABLE_PAGES` is unchanged at 31):
+  - Quality & Compliance > **Failure catalog**: `failurecatalog` (all areas), and per area `failurecatalogproduction`, `failurecatalogmaintenance`, `failurecatalogquality`, `failurecatalogdesign`, `failurecatalogehs`, `failurecataloglogistics`. A failure is not only a production matter, so the catalog is kept per area and not inside the PFMEA.
+  - Quality & Compliance > **Validations & Tests**: `validationtests`, `validationplans`, `testplans`, `verificationplans`, `testresults` (plans of validation, testing and verification; the built `validation` and `evidence` pages stay under Quality).
+  - Environment, Health & Safety > Health & safety: `safetyprevention` (Prevention & safety measures) and `emergencyplans` (Emergency plans, drills & contacts) next to the existing `emergencies`.
+  - Operations > Maintenance: `preventivemaintenance` and `productionmaintenance`.
+  - New top-level section **Finance & Cost** (between Sales & Value Chain and Improvement & Knowledge) with the areas Finance (`finance`, `budgets`, `investments`) and Cost management (`costs`, `costmodels`, `costofquality`, `costreduction`).
+- Icons: `icons::page_icon` now has an icon for every entry of the navigation, built or not, and `area_icon` for every area; 17 new line shapes (coin, pie, siren, clipboard, calendar, book, balance, database, network, team, cart, leaf, building, target, bulb, twin, ...). The window shows a placeholder's own icon in grey (`menu::page_titled`) instead of three dots. Test `every_entry_of_the_menu_has_an_icon_of_its_own_kind` fails for any entry added later without an icon.
+- Tests updated: section order (view_model, menu), SHARK now sits above the Failure catalog.
+
+Next, when the owner wants one of them built: the failure catalog is the natural first one (a library of failure modes per area that PFMEA, DFMEA and 8D draw from, with its own page, command and shared form, so window and browser stay equal); then preventive maintenance (plans that generate maintenance orders), then Validations & Tests.
+
+### 2026-12-08 - Claude - Existing GUIs in the menu; links that led nowhere
+
+Owner's request: "uredi povezave in dodaj še obstoječe GUI-je" (answers: Open FMEA, quality.html, Open PPAP; fix blind links).
+
+- `menu::TOOLS` is one table of the owner's own tools, opened in the browser: **SHARK**, **Open FMEA** (`open_fmea.html`, `OPEN_EQMS_FMEA`) and **Open PPAP** (the web app at `http://localhost:8000`, `OPEN_EQMS_PPAP`; it has to be running: `run.bat` in `open_ppap`). They are listed below Quality in the menu and in the top-bar Browser menu (`Msg::OpenTool`). Files stay outside this repository (public-repo hygiene); `find_html_file` now also looks in an `open_fmea` folder.
+- `quality.html` is byte-for-byte `open_eqms.html` (same checksum), so it needs no entry of its own: it is "EQMS browser (HTML version)" in the Browser menu already.
+- Blind links: a test (`no_page_offers_a_link_that_leads_nowhere`, with the snapshot data) opens every built page, with and without a selection, and follows every `page ...` link in buttons and tables and checks every other button names a shell command. It found none broken. What did lead nowhere were the grey menu entries: `view_model::related_page` now names the nearest built page for 36 of them (e.g. Preventive maintenance -> Maintenance, Failure catalog -> Failure Modes, Validations & Tests -> Validation Trajectory / Evidence), and a click opens that page and says so in the status line (`menu::nearest_page`). Entries with no stand-in (Finance, Safety prevention, Emergency plans, ...) still say they are not built.
+- Not done: the browser view (127.0.0.1) does not list these tools. A page on `http://` cannot link to `file://`, and the tools are the owner's files outside the repository; the owner decides whether the browser view should offer them another way (parity rule).
+
+### 2026-12-08 - Claude - Open PPAP as one HTML file
+
+Owner's request: Open PPAP as HTML. It is now `open-eqms-html\open_ppap.html` beside `open_shark.html` and `open_eqms.html` (the owner's tools, outside this repository), and the menu entry "Open PPAP" opens that file like the others (`menu::TOOLS`; the web-address variant from the entry above is gone; `OPEN_EQMS_PPAP` names the file).
+
+- One self-contained file, no server and no libraries, offline: parts, submissions at AIAG level 1-5, the 18 elements with the default requirement of the level, per element status / notes / include-in-package / attached files (chosen, or photographed on a phone), and the dark look of SHARK.
+- Generated documents, the same three as the Python app: the Part Submission Warrant (.docx), the Control Plan (.xlsx) and the Process Flow (.docx); they are real Office files written by the page itself (a small stored-zip writer, no compression). Generating again replaces the earlier generated file of that kind. The package is a .zip with the numbered element folders, `NOTES.txt` where an element has no file and `00 PPAP Summary.txt`.
+- Differences from the Python app: data is kept in the browser (localStorage for records, IndexedDB for files) instead of SQLite and a folder, so a Backup & restore page (one .json with the files inside) is the way to keep a copy; there is no SharePoint upload (it needs a server for the Graph credentials); the submission result and the reason checkboxes of the warrant can be edited; control plan rows and process steps are kept as typed. The level table and its caveat (customer's own requirements, above all at Level 4) are on the "Levels & elements" page.
+- Checked: the zip/docx/xlsx writers in node (CRC, archives open, every XML part well-formed, special characters escaped) and the whole flow in the browser pane (part, submission, warrant, control plan, process flow, summary; no errors). The pane gives the page no storage, so it showed the "NOT KEPT: MAKE A BACKUP" warning, which is the intended behaviour. Not checked: opening the generated files in Word and Excel themselves, and the phone camera.
+- The Python web app in `open_ppap` is untouched.
+
+### 2026-12-08 - Claude - Logos of Open PPAP and Open FMEA
+
+Owner's request: Open PPAP has its own icon, like Open FMEA (the crossed bars).
+
+- `apps/open-eqms-demo/assets/open-ppap-64.png` and `open-fmea-64.png` (64 x 64, rounded corners transparent) are made from the logos the owner supplied; `brand::tool_logo` names them, and the window's menu shows them before "Open PPAP" and "Open FMEA" instead of a drawn icon (SHARK keeps its drawn one). The logo is also the favicon and the brand picture of `open_ppap.html` (embedded, so the file stays self-contained).
+- Note for the owner: these are small copies of logos of the owner's own tools, now in the repository's assets; if their licence or trademark status is to be kept apart from GPL-2.0 (as with the cartoons), they can be taken out with `brand.rs` and the two files.
+
+### 2026-12-08 - Claude - The owner's icon set cut and used
+
+Owner's request: the images in `D:\Dromation\org\apps\open_eqms\icons` (DALL-E app icons) "are to be cut up and used", plus contact sheets pasted in chat.
+
+- 50 of the 102 images are app icons; each was cropped to its rounded square (some by a box set by hand, where the background was dark or the frame white), corners made transparent, 64 x 64, 128 colours (about 108 KB together): `apps/open-eqms-demo/assets/icons/<name>.png`. Copies at full 64 x 64 colour and the 16 cells of the contact sheet (`DALL-E ... 12.17.06`) are in `icons\cut\` beside the originals (outside the repository). The other images (CNC, ACNC, Parvaform, ITRA-DT, a company logo, PPAP logo variants, drone) are not used.
+- New `pictures.rs` (demo): `picture(name)`, `data_uri`, and the three maps `page_picture` (page id), `area_picture` (menu area), `easy_picture` (easy-view area). Only entries with a picture that says what they are have one (SPC, MSA, PFMEA/DFMEA, 8D, control plan, risks, validation, manual, settings, home ...); every other entry keeps its drawn line icon, so nothing is left bare. Tests: every picture is a PNG, every name given by a map exists, the entries the owner named have one.
+- Desktop: top bar (Home, Search, Container, Settings), the menu (18 px; not for placeholders, which stay grey), the easy-view area buttons (28 px), the title of a page (26 px), and the buttons of a page that open a page. Browser (HTML view): the same picture before the heading of the page, inlined as a data URI (CSP already allows `img-src data:`). Not in the browser view: the menu and the top bar do not exist there.
+- Licence note for the owner: DALL-E images made by the owner; whether they may live in the public GPL-2.0 repository (like the Open PPAP / FMEA logos) or stay outside is still his decision. Unused so far: next/forward/back, save, folder-open, information, network, pdca, flag, na, printing3d, cpk, aar, feasibility, hierarchy, iso (kept in the assets for later buttons).
+
+### 2026-12-08 - Claude - Only the pasted icons, the rest programmed, and colours by area
+
+Owner: "only these in the program" (the icons pasted in chat, not the others from the folder), "program the rest too", and "colour them so they can be seen from afar: a main colour for each area, and shades derived from it".
+
+- The set is now only the pasted icons (37, `assets/icons/`), plus four glyphs cut from the contact sheet (kpibars, play, pricetag, pricetags) and `previous` (the arrow of `next`, mirrored: the supplied "back" icon points right). The earlier extra picks (SPC, MSA, FMEA, 8D ...) are no longer used; they remain in `icons\cut\app` outside the repository.
+- Programmed with them: Back and Forward (a trail of the last 50 pages, full view; `Msg::Back/Forward`, `Controller::walk/remember_page`), Refresh (`Msg::Refresh`), Browser (front), Container (folder), Run (play), Home, Search, Settings; New item/order/... tasks (newfile); page titles and page buttons.
+- Colour: `pictures::FAMILIES` has 12 colours (slate, blue, green, orange, red, purple, teal, gold, pink, brown, indigo, lime); `family_of(area)` gives each area of the menu its colour (Operations blue, Quality green, Maintenance orange, Risks/safety red, Engineering purple, Data/automation teal, Finance gold, People pink, Supply chain brown, Compliance/documents indigo, Waste lime); the pages of an area take its colour in three shades in turn (main, lighter, darker), so neighbours differ. The drawn line icons of the menu and of page buttons take the same colours. The coloured PNGs (`<icon>-<family>-<shade>.png`, 46 of them) are generated from the uncoloured ones by a one-off script (gradient map by brightness); the list of what is needed comes from `cargo test -p open-eqms-demo needed_pictures -- --ignored` (set `OPEN_EQMS_NEEDED_PICTURES`), and `picture_files.rs` is the generated table. A test checks that every name the maps can ask for has a file. The script is not in the repository (Rust only).
+- Placeholders (pages not built) keep the quiet grey drawn icon: an orange "NA" on every one was too loud. The `na` picture is unused.
+- Top bar: search field 150 px and slider 90 px, so the new buttons fit 1360 px.
+- Not done: the browser view has no menu and no top bar, so Back/Forward/Refresh and the menu colours exist only in the desktop window (the browser has its own back button and reload); the page headings there use the coloured picture.
+
+### 2026-12-08 - Claude - The failure catalog is built
+
+Owner: "naprej programiraj" (carry on). The failure catalog was the entry the owner asked for first (failures are not only production's) and is now a real page, not a stand-in for the PFMEA failure modes.
+
+- Content: `catalog_model.rs` (`catalog.failure-pattern`: area, mode, effect, usual cause, usual severity 1-10; six areas: production, maintenance, quality, design, ehs, logistics, each with its menu page). No pattern is built in; the owner's or a Content Package's patterns are entered with the command.
+- Command: `add-catalog-failure <area> <failure mode> --effect=.. --severity=1..10 [--cause=..]` (journal command; same failure may not be entered twice in an area, case ignored; the area, effect and severity are checked). Button "New catalog failure" (same form in the window and in the browser), in `cli`, `actions`, `easy_form`.
+- Pages: `failurecatalog` (all areas, with a "By area" table) and the six area pages, one function (`pages/catalog.rs`): KPIs (patterns, areas covered, severe >= 9, used in an FMEA), table, detail of a selected pattern, findings (severe patterns no FMEA analyses; failure modes written in FMEAs that the catalog does not hold). "Used" means a FMEA failure mode of the same words (case ignored): there is no stored link yet.
+- Menu: the seven entries are built (`AVAILABLE_PAGES` 38), no longer stand-ins; `related_page` lost them. Test `the_failure_catalog_holds_patterns_by_area_and_meets_the_fmea`; the dead-link audit now covers the pages (snapshot data has two patterns).
+- Not done: using a pattern to create an FMEA line / 8D / claim in one step (needs the stored link and a choice of target); editing a pattern; a catalog for the other areas' own pages (Validations & Tests plans are still stand-ins).
+
+### 2026-12-08 - Claude - A catalog failure is taken into an FMEA
+
+Owner: "nadaljuj". The failure catalog now feeds the analyses, as planned.
+
+- Command `use-catalog-failure <pattern-id> <assignment-id> [--effect-level=local|subsequent|system|end]` (button "Use in FMEA" on the catalog pages, same form in the window and the browser: the picked pattern, the assignment to analyse, where the effect shows): creates a failure mode on the assignment with the pattern's words, effect and severity, and a new optional property `pattern` (a reference) on `quality.failure_mode` that remembers where it came from. The same failure is not put on one assignment twice; an ended assignment is refused.
+- The catalog page now counts the lines from a pattern (stored link, or the same words for a line written by hand): the FMEA column reads "used in N", the detail lists the lines, the KPI "Used in an FMEA" and the severe-failures finding follow. The cause, occurrence, detection and actions of the new line are the analysis's own, added as for any other line.
+- Test `a_catalog_failure_is_taken_into_an_fmea_and_the_catalog_knows_where_it_is_used`. Still not done: the same step into 8D reports and claims; editing a pattern; the FMEA pages do not yet show "from catalog" on a line.
+
+## Settings dialog drawn inside the main window (fixed)
+- Cause: `end()` of a reopened group (`chart_box`, `buttons`, `actions_box`) makes its parent the current FLTK group, so a window created later (Settings, form dialogs) became a child of the main window.
+- Fix: `Controller::redraw` resets the current group; `settings_dialog::build` and `form_dialog` reset it before creating their window. Test `clicking_and_typing_in_the_window_drive_the_application` asserts that no group stays open after building and after "Full view".
+
+## Validation trajectory after the Open FMEA HTML variant
+- Source followed: `apps/open_fmea/open_fmea_html_version/open_fmea.html`, page "Validation Trajectory" (KPIs Validations / Planned / In execution / Completed / Overdue / Linked to FMEA, a table of tests with the six stages Concept, Design, Prototype, Verification, Validation, Release, each not started / in execution / completed / overdue, type distribution, coverage).
+- New content `validation_model.rs` (type `validation.test`, stages, `status_of`), commands `add-validation-test` and `set-validation-stage` (CLI, browser and desktop buttons "New validation test", "Set stage"; 52 mutating commands), page `validation` now leads with the trajectory (KPIs, chart "Tests at each stage", table per test with stage pills, type distribution, coverage of the failure modes, findings for overdue tests and for severe failure modes no test names), the effectiveness of actions stays below it.
+- Test `validation_tests_move_through_the_stages_and_cover_the_failure_modes`; desktop snapshot shows two tests.
+- Open: the tabs Validation Plan, Test Plan, Coverage Matrix of the HTML are tables of this one page for now; the stand-in entries validationtests/validationplans/verificationplans/testplans/testresults still open it or Evidence.
+
+## An AI leads the project; the project is imported
+- Owner's decision (2026-12-08): the AI is external (Claude, ChatGPT, Ollama desktop versions) and takes over the application through the local desktop server; a local autopilot proposes the steps; the project is brought in from the Project Scope, the Project Statement, a list of requirements and a CSV of orders. AI stays outside the Runtime (AGENTS.md rule 11): it only sends the same commands as a person.
+- Content `project_model.rs` (`project.document`, `project.requirement`), commands `add-project-document`, `add-requirement`, `cover-requirement` (55 mutating commands), `import-project <scope|statement|requirements|orders> <file>` (in `session::run_recorded`: reads the file, turns it into those commands, each journaled, so a replay needs no file; requirements as lines or CSV, orders as CSV with a header, a long scope is stored in parts).
+- Pages `requirements` (Requirements & QFD) and `aipilot` (AI Pilot: rule-based proposals as ready commands; `proposals()`, `ai_brief()`); stand-ins `aiactions`, `aidata`, `aidocuments` open it.
+- Local server: `GET /<token>/ai` is the brief as plain text, `POST /<token>/ai/run` runs one command line (same Host and Origin walls as the browser); desktop menu Browser > "Let an AI lead the project" starts the server, copies what to tell the AI to the clipboard and writes `open-eqms-ai-connection.txt` next to the journal.
+- Open: an MCP server (stdio) so that Claude desktop can connect without a pasted address; the AI cannot yet be told what it may not do (approval of each step); the Project Scope is stored as text only (no extraction of requirements by the application, that is the AI's job).
+
+## AI leads: a tick box, off until the person ticks it
+- Top bar check box "AI leads" (unmarked at start); `ai-lead on|off|status` is the same switch as a command (browser parity; not journaled: a session setting). While it is off, `GET /<token>/ai` and `POST /<token>/ai/run` answer 403 and say how to allow it. Ticking it starts the local server, copies the instruction for the AI and writes `open-eqms-ai-connection.txt`; the Browser menu entry was removed (the tick box replaces it).
+- Found for the shared database with Open FMEA and Open PPAP (not built): three stores that do not meet. Desktop container = the command journal (text); `open_fmea.container` = JSON with one array per entity (dfmea, pfmea, failureModes, causes, effects, preventionControls, detectionControls, processControls, actions, evidence, validations, changes, characteristics, rootCauseAnalyses, eightD, pokaYoke, functions, designElements, interfaces, softwareCharacteristics, requirementGaps, learningCases, projects, team, users, ...); `open_eqms.container` (html) = JSON `world.objects` with type/properties/relations; Open PPAP html keeps parts and submissions (levels 1-5, 18 elements) in the browser. Needs an owner decision on the shared format (see the question asked) and an ADR before building.
+
+## PPAP in the desktop and the shared container (owner's answers: shared base = Open-EQMS container JSON; PPAP first, then the missing FMEA entities)
+- `ppap_model.rs`: `ppap.part`, `ppap.submission` (level 1-5, revision, reason, result), `ppap.element` (the 18 elements with the requirement each level asks, taken from Open PPAP's table; status, in-submission, document, notes). Commands `add-ppap-part`, `add-ppap-submission` (creates the 18 elements as the level asks), `set-ppap-element`, `set-ppap-result` (59 mutating commands); page `ppap` (submissions with "x of y documents", parts, the 18 elements of the selected submission, findings for the documents a level asks for and that are missing). Not yet: generating the PSW document, attaching real files, CP/PF tables of Open PPAP.
+- `export-container <file.json>` and Container > "Export shared container (JSON)...": everything as `open-eqms-container` JSON (checked with `JSON.parse`), deterministic. ADR-0009 (Proposed) records the decision and what is not built: import, the missing Open FMEA entities (pokaYoke, functions, designElements, interfaces, parameterDiagrams, softwareCharacteristics, requirementGaps, learningCases, projects, team, reviewSchedules, PM-FMEA, System FMEA), and the change in Open FMEA / Open PPAP so that they open and save the same file.
+
+## Drawings, product BOM (Design), Process BOM (Operations), Functions, Poka-Yoke (owner: "dodaj opcije za risbe v design & development, z opcijo da se naredi tudi product BOM v designu, pri operations mora biti Process BOM")
+- `design_model.rs`: `design.drawing` (number, title, revision, kind, status draft/released/obsolete, part), `design.bom_item` (product BOM = EBOM: parent, item, quantity, unit, level), `design.process_bom_item` (Process BOM = MBOM per operation: operation, item, quantity, source product-BOM item). Commands `add-drawing` (option "also start the product BOM": creates the top item of the product BOM from the drawing), `set-drawing-status`, `add-bom-item`, `add-process-bom-item`, `derive-process-bom` (copies the product BOM into the Process BOM of an operation; the same item is not copied twice).
+- Pages `drawings` and `designbom` under Development & Design (drawings with status, product BOM as an indented tree), `productionbom` under Operations (Process BOM per operation, "from product BOM" column, finding for product-BOM items no process uses).
+- Open FMEA entities added (first of the missing ones): `quality.function` and `quality.poka_yoke` in `fmea_model.rs`, commands `add-function`, `set-function-status`, `add-poka-yoke`, `set-poka-yoke-status`, pages `functions` and `pokayoke`. 68 mutating commands, 46 available pages; tests for each; navigation test, icons (`drawings` compass, `functions` gear, `pokayoke` shield) and the coloured picture files (`picture_files.rs`, 81 files) were regenerated because new pages shift the shade of the neighbouring pages.
+- Not yet: container export of the new types is automatic (generic) but import is not built; remaining Open FMEA entities (interfaces, parameterDiagrams, softwareCharacteristics, requirementGaps, learningCases, projects, team, reviewSchedules, PM-FMEA, System FMEA, designElements); drawing files are not attached (number and revision only).
+
+## Shared container import and the FMEA registers (owner: "da naredi")
+- `import-container <file.json>` (session command, also window menu Container > "Import shared container (JSON)..."): reads an `open-eqms-container` file (own small JSON reader, `container_import.rs`), orders objects so that referenced ones come first, and runs one journaled `import-object <type> <old-id> name=value ...` for each. `import-object` (mutating, 69th) makes a new object of a type the desktop knows, parses each property by the type's definition, maps references through `imported_ids` (old id -> new id), drops optional references to objects that are not there, refuses required ones; the same old id is not taken in twice; unknown types/properties are listed and left out. Tests: round trip export -> import into an empty app -> same types and relation count, again = no doubles, journal replay gives the same export. ADR-0009 updated.
+- Eight registers of Open FMEA, table-driven in `registers_model.rs` (one pair of commands `add-record <register> <name> [--field=..]` and `set-record-status <id> <status>`, 71 mutating commands): design elements, interfaces (from/to design element), parameter diagrams (P-Diagram), software characteristics, requirement gaps (severity 1-10, link to a software characteristic), learning cases, review schedules (due YYYY-MM-DD), FMEA team. Pages `designelements interfaces pdiagrams softwarechars requirementgaps learningcases reviewschedules fmeateam` (54 available pages; development ones under Development & Design, the last three under Quality > "Knowledge & reviews"), forms for every button, findings (severe open gaps, active characteristics without verification, planned reviews by date, P-diagrams missing ideal function / error states). Field names follow `open_fmea.html` so the container carries them across.
+- Still not built: projects, PM-FMEA, System FMEA; mapping from Open FMEA's own arrays and Open PPAP storage; change of Open FMEA / Open PPAP to open and save the same file (outside this repo); browser has no file chooser for the import (the command `import-container <path>` works in its command line).
+
+## Open FMEA and Open PPAP files are taken in (owner: "naredi do konca")
+- `import-fmea <open_fmea.container>` (`foreign_import.rs`, session command, window menu Container > "Import Open FMEA container..."): projects -> register `fmea-project` (9th register, page `fmeaprojects`, 55 pages), team and users -> `team-member`, `dfmea`/`pfmea`/`pmfmea`/`systemfmea` rows -> levels, subjects, characteristics (the function), assignments, failure modes (S) and causes (O, D, status); actions (resolved through the row id, the failure-mode id, the cause id, or the names in the `failureModes`/`causes` catalogue arrays; dd.mm.yyyy dates), validations (linked rows -> failure modes, stages 1 completed / 2 in execution / 3 overdue), poka-yoke, functions, design elements, interfaces, P-diagrams, software characteristics, requirement gaps, learning cases, review schedules, characteristics. Every record is a journaled ordinary command; objects found by their text are not made twice (second import: 0 commands). Rows with S, O or D not 1-10 and references to nothing are told and left out; evidence, changes, transactions, rootCauseAnalyses, eightD, riskHistory, the controls arrays and systemTree are counted and left out.
+- Real file `open_fmea_html_version/open_fmea.container`: 211 commands accepted, 0 refused; 5 records left out because their references (FM-023, FM-017, FM-031, C-005, FM-002) point to nothing in that file.
+- `import-ppap <open_ppap_backup.json>` (menu "Import Open PPAP backup..."): parts, submissions (reason outside the list becomes "Other"), result, the 18 elements with status, include, notes and the name of the first file (the files stay in Open PPAP's browser store).
+- Tests: `the_files_of_open_fmea_and_open_ppap_are_taken_in_once_and_the_journal_replays_them`. 71 mutating commands, unchanged (the imports run existing commands); `import-fmea`/`import-ppap`/`import-container` are session commands.
+- Still not built: PM-FMEA / System FMEA field names checked only by the same-name rule (no sample); the other direction (Open FMEA / Open PPAP reading the desktop container) and one shared file written by both (outside this repo); evidence/8D/controls import; the browser has no file chooser (type `import-fmea <path>`).
+
+## Open FMEA import: controls, evidence, 8D and root cause analyses (owner: "naredi naprej")
+- `import-fmea` now also takes in: `preventionControls` (-> `set-prevention`, several controls of a cause joined with "; "), `detectionControls` (-> `easy-detection`, one per cause, the others told; method from the words: spc/chart, first, poka/error, audit, check, inspect/test/measure -> full inspection, else other), `processControls` (-> `add-control` on the assignment of the PFMEA/PM-FMEA step, matched by the step's words or its number, "10 - Cutting" = "10 - Cut"; frequency from the file), `evidence` (-> `add-evidence` on an action of the file; result `inconclusive` because Open FMEA records the state of a test, not a pass or fail; dates `08 May 2025`, dd.mm.yyyy, ISO), `eightD` (-> `open-8d`, steps D0-D8, `close-8d` when closed) and `rootCauseAnalyses` (-> `add-8d-analysis`: the why chain as `why`, the 6M categories as man/machine/method/...), for the 8D of the same failure. All idempotent by text lookup; a record whose reference points to nothing is told and left out.
+- The real `open_fmea.container` still gives 212 commands accepted, 0 refused; its controls, evidence, 8D and RCA point at ids that are not in that file (FM-023, F-01, FM-002, ...) so they are listed as left out. Test extended with linked ones.
+- Left out for now: changes (13 in the sample), transactions, riskHistory, controlPlans, systemTree, maintenance/assets/operations.
+
+## The Container menu in the browser (owner: "da se isto aplikacijo lahko odpre v browserju")
+- The browser view (local HTML server, Browser > Open in browser) now offers what the window's Container menu offers, so the two stay equal: at the foot of every page a "Container" part with links *Export shared container (JSON)* (`GET /<token>/export`, download `open-eqms-container.json`) and *Save container (journal)* (`GET /<token>/journal`, download `open-eqms.container`), and three file forms *Import shared container (JSON)*, *Import Open FMEA container*, *Import Open PPAP backup* (`POST /<token>/import/container|fmea|ppap`, `multipart/form-data`). The file is read by the server, kept in a temporary file only while `import-<kind>` runs through `session::run_line` (so it is journaled and told like in the window) and removed; the result shows as the notice of the page.
+- Still no script and the same strict CSP (`form-action 'self'`, no `script`); same token, Host and Origin walls (a foreign Origin gets 403). The body limit rose from 64 KiB to 32 MiB (read with `take`, not allocated up front) because a container is larger than a form.
+- Not in the browser: "Open container" (replacing the journal under a running window) and the file chooser dialog of the window; the browser downloads and uploads instead. Test `the_container_menu_is_in_the_browser_as_downloads_and_file_uploads`.
+
+## Side columns, Terminal view, Buzz news and cartoons that come by chance (owner's wish)
+- Top bar of the window: *Menu* (shows/hides the left column), *Context* (cycles the right panel: normal, about 60 % of the window "Context 2/3", hidden) and *Terminal*. The pressed-in (blue) button means the column is shown. The window starts 1500 px wide.
+- New friendliness level **0 - Terminal** (scale 0..5; 1..5 keep their meaning and saved settings): only the command line and a large output that keeps what was typed and answered; the *Terminal* button toggles it and returns to the level that was left; the Settings slider reaches it too. `help` now works in the window (`session::run_line`).
+- Simple view: the cartoon in the middle of its home is gone. In its place **Buzz news** (`DemoApp::buzz_news`, read-only): the first finding of the main pages (FMEA, actions, validation, PPAP, requirements, claims, poka-yoke, reviews) and a line of advice that changes with Home. The cartoons now come up by chance in a small window "A short break" after some work (an easy button, a typed command, a page action; not within five steps of the last one; off when Settings > cartoon box is off); a window left open does not keep the program running.
+- Not in the browser view: it is a script-free page, the layout switches are window things; its commands are unchanged.
+- Tests: friendliness levels 0..5, buzz news, terminal/menu/context buttons in the window test.
+
+## Claims sorted by the pattern of the defect (owner: "reklamacije morajo biti sortirane po vzorcih iz QTECH tabel")
+- Analysis of the owner's RTCA claim workbooks (read only, nothing copied): one workbook per claim with the steps 1-1 information/sample, 1-2 technical documentation/drawing, 1-3 control charts and activities, 2-1 receive parts, 2-2 visual inspection, 2-3 measurement report against tolerances, 3-1 5 Why (Ishikawa above 5000), 3-2 cause table (failure, cause, 5M+E, severity, focus, action), 3-3/8 corrective plan, 9 8D, closure with lessons learned and the closing in the ERP; inputs (claim register line, production data per work order with scrap and downtime codes in kg, activities, control charts, measurements); the traceability graph (production period of the work orders against scrap, downtime and the 5M links). The Claims workflow of this application (`claims_model`) already follows these steps.
+- The quality team's weekly table (Q-TECH) has the sheets *Dogodki* (events: topic, actions, responsible, department, due, status) and *Reklamacije* (claims: date, number, customer, profile, work order, line, topic written "pattern - detail", 8D yes/no, deadline, closed/in work). Its topics group into patterns; 582 claims were counted by words: dimension deviation, surface defect, deformed profile, winding, burnt/lumps, coating, short length, torn, dirt, glued, packaging, labelling, wrong code.
+- New: claim fields `pattern` (14 patterns, `claims_model::CLAIM_PATTERNS`, set with `--pattern=` or taken from the words of the title and description in Slovenian or English by `pattern_of`), `line`, `work_order`; the form New claim asks them; the Claims page lists the claims grouped by pattern in the team's order, shows the table *Claims by pattern* (claims, open, value, share) and a finding when a pattern comes back three times or more. Test `claims_are_sorted_by_the_pattern_of_the_defect_and_a_repeating_pattern_is_a_finding`.
+- Next (owner's decisions of the day): the events of the weekly meeting as records, the decisions (sklepi) and the notices of poor quality as notices in the application, the customer list with customer codes and the order documents (Operations), PESTEL, SWOT, FIFO; and a new HTML version that holds one container with the data and merges the views of the existing HTML files. icons8 is not used.
+
+## Notice of poor quality and decision of the claims team, from the claim and its production order (owner: the data of the RTCA input sheets come from Production Planning, which Operations will get)
+- The input sheets of the owner's claim workbooks (ERP production data, activities, control charts) are not kept in Open-EQMS: all of it comes from the production plan. So a claim is *linked to a production order* (`add-claim --order=<id>`, the form asks "Production order"), and what is needed about production is read from that order (product, what was made) and from the activity graph that traces to the claim. Production Planning (work orders with number, product code, mix, planned start/end, shift status) is the next step of Operations.
+- New commands (journaled): `issue-notice <claim> --date=.. [--kind=claim|scrap|other] [--content=..] [--informed=..] [--by=..]` (numbered 1-2026, 2-2026 ... per year; made-quantity from the order, claimed-quantity from the claim) and `record-decision <claim> --date=.. --justified=yes|no [--credit=N] [--actions=..] [--eight-d=required|not_required] [--defect=<pattern>]` (a justified claim needs the credit note). Types `quality.claim-notice`, `quality.claim-decision`; the claim page shows tables *Notices of ..* and *Decisions of ..* with the text worked out (decision: "Quality claim .. is justified due to: <pattern>. We propose a credit note of .. (part .., quantity ..). Corrective actions: .. 8D not demanded."); buttons *Issue notice* and *Record decision* in the window, the easy view and the browser. MUTATING_COMMANDS 73.
+- Texts are English only; the owner's minutes are Slovenian and English at once: a Slovenian line per pattern is still to be added with the new HTML/print version.
+
+## Reports and PDF files made by the application (owner: "naredi, da lahko aplikacija sama naredi ta poročila in pdf-je")
+- `pdf.rs`: a writer of PDF without a library (ADR-0010): A4, Helvetica and Helvetica Bold, č ć đ Č Đ by `Differences`, page numbers and a footer, tables with the head repeated over pages, wrapped text, signature lines; the same facts give the same bytes. Tests: well-formed file (offsets of the xref), escaping, encoded letters, wrapping, page breaks.
+- `report page <page> [--select=ID]`, `report record <ID>` (a claim or a part of one, a notice, a decision) and `report minutes <YYYY-MM-DD>`, each with `--file=<report.pdf>`: the page as shown; the claim report (facts, ten steps, causes, team, notices, decisions, lessons); the *Obvestilo o SLABI KAKOVOSTI / Notice of POOR QUALITY* with the people to sign; the *Izpis sklepov sestanka tima za reklamacije* with each conclusion in Slovenian and in English (the Slovenian names of the defect patterns are in `claims_model::pattern_name_si`). Read-only, not journaled.
+- Window: *Container* menu > *Report: this page / selected record / latest minutes of the claims team (PDF)*: written to `reports` beside the container and opened. Browser: a *Reports* part in the Container box with *This page as PDF*, *Selected record as PDF*, *Minutes ... (latest) as PDF*; the server now answers binary bodies (`application/pdf`).
+- Not checked by eye: no PDF viewer or renderer could be driven here; the layout was checked by the coordinates of every line in the content streams. Open one of the files in `reports` and tell what to move.
+
+## Production plan in Operations (owner: production data comes from Production Planning)
+- Production order gets the fields of a plan row: `--work-order=DN`, `--mix`, `--line`, `--start`, `--end` (end not before start). New type `operations.shift-entry` and command `report-shift <order> --date --shift --outcome=realised|partial|not_realised|continues [--quantity] [--note]` (journaled, in the window's Production area as *Report shift* and in the browser through the same forms).
+- Production page: tables *Production plan* (DN, product, mix, line, planned start/end, last shift, status) and *Shift reports*. Claim and notice reports now name the work order (DN), mix and line of the linked order.
+- Not yet: import of the Production Planning sheet itself (the owner's file is needed), daily meeting log (effectiveness, KU/PU, 5M), customer list with codes and order documents.
+
+## Meetings: daily production log and weekly quality events (owner's workbooks, shape only)
+- One record type `operations.meeting-item` for both logs: topic, meeting (`production` | `quality`), raised/discussed/plan/done dates, kind (profile | line | event), line, product or location, work order (DN), customer, shift, how the work order went (realised | partial | not_realised | continues), responsible, department, quality comment, minutes of standstill, optional link to a production order.
+- Commands `log-meeting-item` and `close-meeting-item` (journaled; forms *Meeting item* and *Close item*), page `meetings` (*Daily & quality meetings* under Production in the menu): KPIs (items, open, work orders not made in full, standstill minutes), the list, open items per person for each meeting, standstill by line; the page also comes out as a PDF through `report page meetings`.
+- Counts now: MUTATING_COMMANDS 76, AVAILABLE_PAGES 56.
+- Not yet: import of the two workbooks (owner's files in, rows out), effectiveness percentage of the daily meeting, 5M tag of an item, traceability graph.
+
+## Customers with codes and their orders (Operations)
+- Types `operations.customer` (name, unique customer code, country, contact, note) and `operations.sales-order` (the customer's order number, customer, order date, product and product code, pieces, delivery date, status open > in_production > delivered | cancelled, optional production order that makes it).
+- Commands `add-customer`, `add-sales-order` (customer by id or by code; the same order number of one customer twice is refused), `set-sales-order-status` (with `--order=` to say which production order makes it); forms *New customer*, *New sales order*, *Sales order status*; page `customers` (the menu entry existed, now built): KPIs, customers with open orders and claims, orders of the customers. MUTATING_COMMANDS 79, AVAILABLE_PAGES 57.
+- Not yet: claims taking the customer from this list (a claim still names it in text), import of the customer list file, order documents as files.
+
+## PESTEL, SWOT and FIFO stock
+- `strategy_model.rs`: type `strategy.analysis-item` (method pestel | swot; category by method: political, economic, social, technological, environmental, legal | strength, weakness, opportunity, threat; importance 1-5, direction, owner, review date, note; a SWOT item can name the PESTEL factor it comes from with `--from=`). Command `add-analysis-item`; pages `pestel` and `swot` (one table per category, most important first, KPIs: items, important, without owner; findings name the categories with nothing yet); both under *Improvement methods* in the menu.
+- Lots: types `logistics.lot` and `logistics.lot-issue`; commands `receive-lot` and `issue-lot`. First in, first out is enforced: an issue from a lot while an older lot of the same material is in stock is refused unless `--reason=` is given, and the reason stays on the issue as a deviation. Page `inventory` (menu entry existed): stock oldest first with *issue next* per material, issues, KPIs including FIFO deviations.
+- Forms (window and browser): *New PESTEL factor*, *New SWOT item*, *Receive lot*, *Issue lot*. MUTATING_COMMANDS 82, AVAILABLE_PAGES 60.
+- Not yet: lots tied to the production order's material (BOM), expiry dates, traceability from a lot to a claim.
+
+## Documents between departments
+- `docs_model.rs`: type `qms.department-document` (document, made by, needed by, how often, the page or command of the application that makes it, note) and a starter set of 26 usual documents of a plant (order of the customer, production plan, work order, shift report, daily meeting minutes, scrap and downtime reports, notice of poor quality, claim report, minutes of the claims team, receiving and visual inspection, measurement report, FMEA, control plan, PPAP, MSA, calibration, maintenance plan, work instruction, training record, lot record, delivery note, management review, strategic analysis); shape only, no company names.
+- Commands `add-department-document` and `load-department-documents` (loads those not in the register yet, so it is safe to repeat); page `departmentdocs` under *QMS Management*: KPIs (documents, made by the application, not yet), the register and a table by department (what each makes and needs). A document with `--app` is marked as made by the application; the rest show *not yet* and are the list of what is still to build (receiving inspection, visual inspection, measurement report, calibration, order confirmation, delivery note, management review).
+- MUTATING_COMMANDS 84, AVAILABLE_PAGES 61.
+
+## Correction: the side columns of the full view (owner: no "2/3" label, the columns belong to the left and right edge)
+- The three-way *Context* button with the label "Context 2/3" is gone. *Menu* is the first button of the top bar (left edge) and *Context* the last (right edge); each only shows or hides its column. *Wider* / *Narrower* sits beside *Context* while the panel is shown and makes it about two thirds of the window or normal again. State: `menu_hidden`, `context_hidden`, `context_wide`.
+
+## One HTML file with everything, and the records that were missing (owner: "dodaj še vse tisto kar manjka")
+- `html_export.rs`, command `export-html <file.html>`, window *Container > Export everything as one HTML file...* and a browser download (*Everything as one HTML file*): every built page as the application shows it, the left menu in its M1 groups, *Menu* / *Context* / *Wider* as check-box toggles (no script: pages switch with `:target`, columns with `:checked`), and the shared container inside as a data link (`id="container-download"`). The file needs no server, no network, and has the same bytes for the same state. `import-container` takes such a file in again (it reads the container out of it). Checked in a browser: pages switch, Menu hides the left column, Wider takes 62% of the width for the context.
+- Records that were missing (`records_model.rs`): receiving inspection (`add-receiving-inspection`), visual and measured checks of samples (`add-sample-check`: a measurement is judged by the limits given with it, a contradicting `--result` is refused; no standard's tolerance table is built in), calibration (`add-calibration`), delivery to the customer (`add-delivery`, the last pieces close the customer's order), management review (`add-management-review`). Pages: `testresults`, `calibration`, `delivery`, `managementreview` (menu entries that existed). `report record <id>` prints each: receiving inspection report, visual/measurement report (all checks of a product on a day), calibration report with the history of the equipment, *Dobavnica / Delivery note*, *Potrdilo naročila / Order confirmation* (from an order of a customer), management review. The register of documents between departments now marks these as made by the application.
+- Meeting items: `--cause=` (5M+E as in the claims), page has *Effectiveness* (work orders made in full of those told) and *By cause*. Scrap by reason has a cumulative (Pareto) column. Fixed "-0%" on the Production page.
+- Counts: MUTATING_COMMANDS 89, AVAILABLE_PAGES 65.
+- Still open: import of the owner's workbooks (Production Planning, daily log, Dogodki, customer list, tolerance classes: files needed), traceability graph, Failure Accumulation Chart, AAR, internal validation of tools, claims taking the customer from the customer list.
+
+## Lists of the owner's workbooks come in as CSV (`workbook_import.rs`)
+- `import-customers`, `import-meetings`, `import-events <file.csv>` (also `import-project customers|meetings|events <file>`): the file becomes `add-customer` / `log-meeting-item` commands, each run and journalled, so a replay needs no file. The header is found in the first 20 lines by the names of the columns (Slovenian or English, case ignored); lines above it (rules, titles) are skipped. Dates may be `YYYY-MM-DD`, `7.1.2024` or an Excel day number; standstill minutes are read from a note like `480'`; the words of the log ("ni realiziran", "delno", "nadaljuje", "realiziran") set the outcome. Rows without a date or a title are not taken. Only the shape of a workbook is known; nothing of any workbook's content is in the repository.
+- Window: Container menu has three new entries; browser: three upload forms (CSV accepted). Same commands in both.
+- Still needs the owner's own files to try on real data: Production Planning, daily log, Dogodki, customer list.
+
+## Claims name customers of the list; lots are traced to claims
+- `add-claim --customer=` accepts the id or code of a customer of the list and stores "Name (CODE)"; other text stays as written, so older claims are not touched.
+- Inventory page: *Traceability* table: each lot that was issued, the production orders it went into, the claims on those orders (claims already carry `--order`).
+
+## Forms for everything (owner: "morajo biti notri tudi obrazci")
+- Audit: a test (`every_page_button_that_changes_data_opens_a_form`) goes over every page and fails if a button that changes data would leave a person at the command line. It found 13 buttons without a form (evidence, validation, rating of a cause, gauge, 8D, characteristics, dependencies, subjects); all have forms now (`page_forms.rs`), with every key a pick list of the records named in words (`pickers.rs` does the same for the key fields of the forms that already existed: customer, production order, order of a customer, PESTEL factor).
+- The tables behind keep their keys; the form shows customer code and name, the order and its product, and so on. A form of the window and of the browser is the same `ActionForm`.
+- Customer pick lists offer the customers of the list; a customer not on it is added first with *New customer* (the label says so).
+- Not done: a calendar for the date fields (they still take YYYY-MM-DD; the application has no clock of its own on purpose).
+
+## A calendar for the date fields
+- A date field is a text field whose label says `YYYY-MM-DD` (`FormField::is_date`); a test (`every_date_a_form_asks_for_has_a_calendar`) fails when a date option has no such mark.
+- Browser: `<input type="date">` (no script). A value that is not a date stays in a text box, so nothing typed is lost.
+- Window: a *Calendar* button beside the field opens `calendar_dialog.rs` (week from Monday, *Today*); the date can still be typed. The arithmetic is in `calendar.rs` of the demo library (the window alone reads the clock, only to open at the current month). Checked with the snapshot test (`calendar.ppm`, `dateform.ppm`).
+
+## After action reviews and the failure accumulation chart
+- AAR is a register (`add-record after-action-review "<event>" --date=.. --expected=.. --happened=.. [--why=..] [--keep=..] [--change=..] [--owner=..]`), page `aar` in *Knowledge & reviews* (menu last in its group), form *New after action review* with a calendar, statuses open / followed_up, `report record <id>` prints it. REGISTERS 10, AVAILABLE_PAGES 66.
+- Claims page: *Failure accumulation* line chart, claims received so far at the end of each month from the first claim to the last.
+- Still open of the list: internal validation of tools; tolerance classes (owner's file); trial import of the owner's CSV exports.
+
+## Cartoons in a panel at the bottom left (owner: "naj gredo na bottom left ... in naj se prikazujejo ne glede na delo, tko kot podokno")
+- Replaces the window that came up by chance after some steps of work. `cartoon_panel.rs`: a fixed panel at the bottom left of the window (under the menu in the full view, in its own column when the menu is hidden and in the simple view), another cartoon every 90 s whatever is being done; buttons *Next*, *Bigger* (the old window), *Hide* (kept in the settings file; Settings brings it back). Not in the terminal view.
+- The panel's picture is 200 px, so words that would be under 9 pt go under the picture and the bubbles hold 1 / 2. *Bigger* writes them into the bubbles.
+- Browser pages carry the same panel (picture as a data link, words under it, a cross that hides it, no script). The exported HTML file does not: the pictures are the owner's and the file may be passed on.
+- The top bar was too full at 1500 px ("Search" over "Past state"); the fixed widths were reduced. Checked with the snapshot test (`workspace.ppm`, `cartoonaudit.ppm`).
+
+## The Windows program carries its own C runtime (owner: "nadaljuj", after the question)
+- `.cargo/config.toml`: `crt-static` for MSVC targets. `open-eqms-desktop.exe` no longer imports `VCRUNTIME140.dll` or the `api-ms-win-crt-*` sets, only Windows system libraries (checked in the PE import table). `fltk-sys` follows the setting, so FLTK was rebuilt (CMake on `PATH`, see above). Not tried on a bare machine.
+
+## Tool validation
+- Register `tool-validation` (page `toolvalidation` under *Evidence & instructions*, form *New tool validation* with two calendar dates): tool, mould or gauge, date, why (new / after repair / after change / periodic), result (released / with conditions / rejected, never defaulted), product, parts checked, findings, released by, next validation. `report record <id>` prints it. `--date` and `--next` of a register must be dates. REGISTERS 11, AVAILABLE_PAGES 67.
+- Open, and each needs something from the owner: tolerance classes (their file), trial import of their CSV exports.
+
+## Tolerances of any table; requirements read as they are written (owner: "samo kaj pa ostale tolerance?")
+- **No table of any standard is built in** (the ISO tables are copyrighted, and a plant may have its own). Register `tolerance` (page `tolerances` under *Research & Engineering*, form *New tolerance range*): table name, over, up to and including, plus, minus. Overlapping ranges of one table are refused. `import-tolerances <csv>` (window *Container* menu, browser `import/tolerances`, shell) takes columns table / over (nad) / up to (do in) / plus / minus.
+- A requirement written as size and table name (`4,4 ISO 3302-1 E2`) is stored as `4.4 +/- 0.25 (ISO 3302-1 E2)`; it keeps those numbers if the table is changed later. `assign-characteristic` says which limits it read, or that it read none.
+- `parse_requirement`: **fixed** a silent error with decimal commas (`4,40 +/- 0,25` gave limits 4 to 4). New: `10 +0,2 -0,1`, `10 +0.3/0`, `max 0,5`, `min 55`.
+- **Fixed:** the tool validation form preselected "released"; and the browser took the first entry of any required list without a default. Both now start at "(choose)".
+- Not done: ISO 286 fits (H7 and the like) are not computed; geometric tolerances are a `max` value only.
+
+## The requirement picks a table, a value is judged, and two browser faults (owner: "še nadaljuj")
+- Forms that ask a required value (*Assign a characteristic*, the easy "item" form) offer *Tolerance table* when there are tables (`--table=<name>`; the required value is then the size).
+- `record-value` takes a decimal comma for a quantity and says `within ...` or `OUTSIDE the requirement ...`; *Home* lists a value outside its requirement as high (Quality).
+- **Fixed:** in the browser every form of a register page ("New customer"-type buttons of the registers: tool validation, tolerance, AAR, reviews, team, projects ...) answered "add-record has no form". The address now names the register (`add-record_tolerance`, `actions::form_key`). The test that checked the buttons now also opens them.
+- **Fixed:** register numbers with decimals were shown rounded to whole numbers (0.25 as "0").
+- Browser: on a wide screen the cartoon panel has its own column and no longer lies over the page.
+- Looked at in the built-in browser with `serves_for_a_look` (ignored test in `html_server.rs`): tolerance page, new range form, save with decimal commas.
+
+## The cartoons at the very bottom, beside the terminal (owner: "ne levo ali desno, ker ne sme motiti drugih, torej zraven terminala")
+- Replaces the bottom-left column. A band across the bottom: cartoon (140 px) with its words and buttons at the left, command line and output beside it. The menu and the other columns have their full height again. In the terminal view the output is the whole width above the band (the one output widget moves). Hidden cartoon: the band is as low as the old command line.
+- Browser: a fixed band across the bottom of the page instead of the box over its left side.
+- Checked in snapshots (`workspace`, `cartoonaudit`, `terminalview`, `claims`) and in the built-in browser.
+
+## Predictions and a relationship graph (owner: "potrebno bo dodati tudi notri grafovske predstavitve kot tudi predikcije")
+- `forecast.rs` (pure, no model, no clock): least-squares line over at least 8 values, called a trend only when the slope passes a t-test, otherwise a flat band; 95 % prediction range; "reaches a limit in about N values" (shown when N <= 20); the last 3 values predicted from the ones before ("2 of 3 inside"). Claims: running total 3 months ahead at the rate of the last 12 (needs 6 months), Poisson range.
+- Page `predictions` (*Workplace* menu): table per characteristic (verdict: outside now / limit in about N / not heading out / no limit), chart with the expected line dashed and its band, the claims accumulation with its months ahead. The same months appear on the claims chart. The SPC control charts are unchanged: measured and predicted stay apart.
+- Page `graph` (*Workplace* menu): the record picked and what refers to it or is referred to, 3 steps, at most 36 boxes (12 a column), equipment included, every reference property is a line. Click a box or row to move the centre; the centre leads to its record. PNG-free: FLTK drawing in the window, script-free SVG in the browser.
+- `Chart` has two new fields, `forecast` and `graph`; every renderer (window, browser, text) draws them. AVAILABLE_PAGES 70.
+- Browser: on `graph`, `predictions` and the SPC pages a row link now picks the record as the window does (the picked one leads to its card). **Other browser pages still lead a row to the card**, also where the window would show the pick on the page itself.
+- Not done: no charts in the PDF reports (they never had any); no forecast of machine failures, since a downtime record has no date.
+- Checked: tests, clippy, window snapshots (`graph`, `predictions`), built-in browser.
+
+## Charts in the PDF reports, the next breakdown, and rows in the browser (owner: "nadaljuj")
+- `report page` draws the page's charts (`pdf_chart.rs`, no library): lines, bars, the expected range, the graph. `pdf.rs` tables give every column the room of its longest word and let a head take 3 lines.
+- `report-downtime` takes `--date=YYYY-MM-DD` (form field with calendar, optional; a real day is required). `predictions` has a second table for machines with breakdowns on 3 or more dated days: average days between, expected next, and the range between the shortest and longest gap seen.
+- Browser rows now do what a click does in the window (this replaces the limit noted in the entry above): the row's `page ...` line or menu area, otherwise the record is picked on the page and *Open the card of ...* leads to it. A pick a page cannot show gives the page without it, as in the window.
+- Impossible days (`2026-02-30`) are now refused for new entries in `session::run_recorded` (shell, window, browser, imports; date-named options). `is_calendar_date` still checks only 1..31 on purpose, so journals written before replay as they were.
+
+## Every entry of the menu is built, and the rest that needed no decision (owner, 2026-12-11: "programiraj do konca seje, vse kar je še za narediti in tam kjer ne potrebuješ mojega soglasja")
+- **198 of 198 menu entries** now show (before: 70). `AVAILABLE_PAGES` is the whole menu.
+- `registers_menu.rs`: 111 further registers (projects, audits, nonconformities, CAPA, suppliers, budgets, sensors, plants, training, safety, sales, supply chain, finance, improvement, enterprise ...), one table line each; type, form, `add-record`, `set-record-status`, page and search come from the line, as for the FMEA registers (`registers_model::all_registers`). The fields are demo content written from the menu titles, no company's or standard's form: **owner to review the fields**. A button label must stay unique (a test checks it).
+- `pages/register_insights.rs`: per register findings (below minimum, over capacity or budget, failed, CAPA closed unchecked ...) and one chart (two numbers per record, amount by category, or records by status).
+- `pages/overviews.rs`: 17 entries that are views over what is already recorded (finance, cost of quality, qualification and coverage matrices, material balance, product control plan, preventive and production maintenance, validation overview, observed against predicted, predictions with uncertainty, alerts, model quality, capabilities, performance, applicability, research evidence). Nothing is entered there.
+- A menu area still opens on the page it opened before (`view_model::area_home`). `related_page`/`nearest_page` (stand-ins for unbuilt entries) are removed.
+- Browser: a fold-out **menu** with every page and the window's **Search** in the header of every page (POST `/{token}/search`), no script. Bar charts got a legend and the highest value in window, browser and PDF; search also finds register records by name.
+- Lots: `receive-lot --expires=YYYY-MM-DD`; an issue after that day needs a reason and is a deviation; an expired lot no longer has to go first. "Now" for *Inventory* is the day of the latest receipt or issue (no clock).
+- `.gitignore`: `open-eqms-ai-connection.txt` (local address and token) and `open-eqms-desktop.settings`.
+- Checked: tests, clippy, window snapshots (`suppliers`, `finance`, `projects`), built-in browser, a PDF report of `finance`.
+- Left for the owner: commit; transcription of the tolerance tables; a trial import of real CSV exports; what "today" is (overdue, OEE); the older open items (SPECs for the Statistics and KPI engines, SHARK as a module).
+- Not done: no PPAP submission warrant layout (a standard form's layout is not copied; `report page ppap` prints the submission); the browser still has no past-state selector and no easy view (**done the same day, see below**).
+
+## Browser catches up with the window: easy view, past state, Find (owner, 2026-12-11: "nadaljuj")
+- **Easy view in the browser** (`/{token}/now/e/<area>/<line>`): the same `Worksheet` as the window (`found_worksheet`), the ten areas, the lines, the task buttons as forms (`/ef/<area>/<line>/<n>`; a new line is picked after saving, as in the window), the selected line, the charts, the news on Home. "Easy view" is in every page's header; a window in its easy view opens the browser there.
+- **Past state**: a button on pages and workspaces, then *Earlier / Later / step number / Now* (POST `/{token}/goto`). Forms stay refused in the past.
+- **Find** narrows the list of a page or of the easy view (POST `/{token}/find`), as the window's box does.
+- Still window only: settings, the owner's tools (SHARK, Open FMEA, Open PPAP), layout switches (hide menu, wide context, terminal).
+- Checked: `cargo test --workspace`, clippy, built-in browser (easy view home and risks, a past state of PFMEA).
+
+## The rest of the browser, a hole in the AI switch, a stale window (owner, 2026-12-11: "nadaljuj")
+- **Settings page** in the browser (`/{token}/now/settings`): friendliness level and cartoons (at level 5 browser forms ask only what must be answered, as the window's do), *Let an AI lead / Stop the AI* with what to tell it, and the owner's tools and the HTML version, opened by the application. What only the application can do goes through `html_server::Asked`.
+- Cartoon panel: *Next* and *Bigger / smaller*. The import of a tolerance table was missing in the browser; both now read one list (`view_model::IMPORTS`).
+- **Security fix:** the AI was given the same token as the browser, so with *AI leads* off it could still run commands through `/{token}/run` (and switch itself on). The AI now has a token of its own that opens only `/ai` and `/ai/run`. Tested.
+- **Fix:** what was saved in the browser did not show in the window until the next click there; the window now redraws.
+- Still window only: *Open container* (a file dialog) and the layout switches (hide menu, context, terminal).
+
+## Speed with many records, a clock that ran out, and every page tried (owner, 2026-12-11: "nadaljuj")
+- **The clock broke after about 6000 timestamps** (some thousands of saved commands): it wrote the 100th minute of an hour and no further event was accepted. It now carries into hours, days and years; the first 3600 times are unchanged.
+- **Commands grew slower with every record** (14 ms at 2000 records, 28 ms for a risk line at 400 lines), and startup replays them all. Reading one record, and asking whether a name is taken, now go through the Query Engine over only the records that can match (`query_only`, `named`, `query_equal`; `ObjectRuntimeQuerySource::over`), with the same predicate and authorization as before. The journal is read again only when its size changed. Now about 0.2 ms per command, 1.4 ms for a risk line; 4000 commands start in 1.2 s. Measure: `cargo test --release -p open-eqms-demo how_long -- --ignored --nocapture --test-threads=1`.
+- Still grows with the number of records: a page that lists them (home 0.1-0.2 s at 2000 records) and commands that read whole types. Going further would need the Security Engine or Query Engine to change (SPEC/ADR, owner).
+- **Picking a row gave an error** on the Risk matrix (a row), Causes (*by type*) and Risk trajectory (*by action priority*); each now lists those lines. A test picks the first row of every table of every page.
+- PDF page reports with a table of 9 or more columns are on paper on its side.
+- Tried: all 198 pages as PDF, in the HTML file and in the window (the ignored `snapshot_the_window` draws them all); `cargo test --workspace` and clippy clean.
+
+## More hidden limits, and saving that a power cut cannot garble (owner, 2026-12-11: "nadaljuj")
+- **Past `q-9999`** identities sorted as text (`q-10000` before `q-9999`), so lists and every "the latest of these" (KPI target, skill rating, validation, PPAP submission) would have been wrong. `ids::in_order` compares the number; the same order as before below 10000.
+- **Journal:** an entry is written in one piece and synced to the disk (about 4 ms), an import syncs once at its end, and nothing is glued to a line that was never finished.
+- The released window has **no console** behind it; a panic is written to `<journal>.crash.txt`.
+- Noted, not changed: a command that fails is journaled too (as before), so a replay cannot tell a failure that is new from one that happened then. Saying "this entry no longer applies" would need the journal to record the outcome (a format change, owner).
+- Checked: `cargo test --workspace`, clippy.
+
+## Saving that cannot silently fail, and a first day from nothing (owner, 2026-12-11: "programiraj do konca tele seje in odpravljaj napake")
+- A command that changes data is **refused before it runs** when the journal cannot be written (before: done in memory, then lost; one old test updated to the new rule). *Settings* (window and browser) shows the full name of the journal.
+- **Made-up data:** `register-asset` fills every field not given with demo values (`Demo Instruments`, `SN-100`). New command `add-equipment` writes `-` for what is not said; the *Register equipment* form and the new **New machine** button use it. `register-asset` is unchanged for old journals and the demo.
+- From an empty application the easy view had no way to add a machine or the first measured value, and the home page said nothing. Added both buttons and a first-steps line; *Report downtime* / *New maintenance* stay off until there is a machine.
+- Checked: `cargo test --workspace`, clippy; the empty application looked at in the built-in browser (before the changes).
+- Open: the same walk through KPIs, Claims and Activity, and filling the forms by hand.
+
+## The browser lays itself out like the window
+
+- Full view in the browser: on a screen at least 1000 px wide the menu stands open beside the page (as in the window); on a narrow one it stays the folded "Menu". The header has Home, Objects, Simple view, Settings and Search.
+- Simple view in the browser is the window's easy view: no menu, the areas are on the page, Buzz news comes before the selected line. The header link switches to Full view.
+- One function (`html_shell` in `view_model.rs`) lays out both; no script. On a wide screen an object's Context table stands on the right of its workspace page, as in the window. Not done: the window's timeline strip, and the Context panel's properties, history and action buttons beside the page (the workspace page shows them in the page itself).
+- A form opened from a button of the easy view in the browser (`ef/...`) now stays in the easy layout (no menu); forms from the full view keep the menu (`render_form_html_in`). A walk through the empty application in the browser (Home, KPIs, Claims, Activity, New machine) showed sensible texts and disabled buttons; nothing to fix there.
+- The command line of a browser page (`div.term`) stays fixed at the bottom of the screen, like the window's terminal.
+- On an object's workspace page in the browser the action buttons ("Create or change") stand under the Context table on the right, as in the window's Context panel. On a narrow screen they follow the Context above the page.
+- The window's timeline strip is in the browser too (`html_timeline`): on an object's workspace page, a dot per recorded change of the object and what is connected below it (the latest 60, same colours by layer as the window); each dot is a link to the state as it was then (`HistoryLinks::at_template`), the position shown is ringed, later ones are grey. On a page that is not about one object the strip shows the latest 60 changes of everything, as the window does (`HtmlCommands::recent`). A test locks the browser's layout (`the_browser_lays_itself_out_like_the_window`).
+
+## Potential customers and the sales overview (owner asked while away; nothing needing approval)
+
+- New register **Prospects (potential customers)** (`prospect`, page `prospects`, in Sales & Value Chain): company (entered once), country, contact, source (referral, fair, website, outreach, existing customer, other), industry, interest, next step, next contact date, responsible; statuses new, contacted, interested, qualified, not interested, converted. Contacts are personal data: they stay in the local journal like every record.
+- New command `convert-prospect <id> --code=<customer code>`: the prospect becomes a customer (name, country, contact taken over, note "From prospect q-..."), the prospect is marked converted; a prospect already converted or a code already used is refused. Button **Make a customer** on the Prospects page and the Sales overview (`ActionClick` form of `customer_forms`). `MUTATING_COMMANDS` is 91.
+- New page **Sales overview** (`salesoverview`): prospects waiting, open leads and their value, won and the share won of what was decided, open quotations, a bar chart of the value of the leads by stage, tables of prospects, leads and quotations, and findings (prospects without a next contact date, open leads with nobody responsible). Everything is counted from records. `AVAILABLE_PAGES` is 200. Both pages are last in their group on purpose: the colour shade of a page follows its place in the area, and a page placed earlier would have asked for a picture file that does not exist.
+- Tests: `a_prospect_becomes_a_customer_and_is_counted_on_its_page`, `the_sales_overview_counts_prospects_leads_and_quotations_from_their_records`.
+
+## The report for the management and the slides (owner asked while away)
+
+- `report management [--notes=<remarks for the cover>] [--file=..]` makes one PDF: a cover (state of the records as a history position, the cards at a glance, the remarks if given), the contents with the page of each section (two passes, so the numbers are right), and 11 sections (KPIs, risk matrix, risk trajectory, claims, operations, sales overview, finance, cost of quality, projects, portfolio, RAID) each with its cards, charts and the first 12 rows of each table. It holds no date of the day: the same records give the same bytes (tested).
+- `report slides [--file=..]`: the same sections on paper on its side, a title slide and one slide for each section, the cards in big figures, the first chart and up to three findings.
+- Both are in the window (Container menu: *Report: for the management (PDF)*, *Report: slides (PDF)*; they are written to the `reports` folder beside the journal and opened) and in the browser (the Reports links of a page: `report/management/all`, `report/slides/all`). `draw_page` in `reports.rs` is shared with the single-page report.
+- Not viewed: no PDF viewer here, and the browser pane downloads a PDF instead of showing it. The text of each page was read out of the file (order, page numbers, no cut names); the look of the big figures and the charts on a slide has not been seen.
+- Not done: choosing the sections or the period in a form; a logo or a letterhead; PPTX (would need a new dependency and an ADR).
+
+## Investors & funding
+
+- New register **Investors & funding** (`investor`, page `investors`, last in the Finance group): investor (entered once), kind (business angel, venture fund, bank, grant, strategic, other), contact, round, amount asked, amount committed, next step, next contact, responsible; statuses identified, contacted, interested, in review, committed, declined. It only follows people and promises: no accounts, no cap table, no valuation.
+- The **Finance overview** has a card *Funding committed* (of the amount asked), the table *Investors and funding* and the button *New investor*; all counted from the records. `AVAILABLE_PAGES` is 201. Test: `investors_are_followed_and_their_funding_is_counted_on_the_finance_page`.
+
+## Mail from files, and the communication timeline (owner asked while away; local files only)
+
+- Decision, not an ADR: this is the file-based first step of what the owner asked (mail and SharePoint content to build the sequence of events). **No network, no account, no sign-in**: it reads `.eml` files, an `.mbox` or a folder of `.eml` (what SharePoint/OneDrive sync to disk). A live connection (Microsoft Graph, IMAP) is a connector outside the Runtime and needs an ADR/SPEC (SPEC-005 is a Gate 0 draft that authorizes no code) and the owner's own sign-in: **not started**.
+- `email_import.rs` (no new dependency): headers unfolded, encoded words (B and Q) read, charsets UTF-8, ISO-8859-2 and windows-1250 (č š ž and the rest of the Central-European letters), multipart parts (plain text first, HTML stripped only when there is no plain text), attachments named, quoted reply lines left out, the date turned to **UTC** so that other time zones fall in the right order, base64 and quoted-printable by hand (tested). Only an identity written in a message (`q-0018`, `asset-0001`) ties it to a record: nothing is guessed.
+- `import-emails <file|folder>` (window: Container menu *Import e-mail*; browser: the import part) expands to `add-record communication ...` commands, one for each message, oldest first, so a replay needs no file (tested by deleting the files). The name of a message is `<day> <time> <sender>: <subject>` and a register name is entered once, so the same mail twice is refused line by line ("0 of 3 entries taken in"). `IMPORT_KINDS` 9, `IMPORTS` 8.
+- Register **Communications (mail & notes)** (`communication`, kinds email, document, note, call; fields day, time, from, to, about, attachments, excerpt) and the page **Communication timeline** (`communicationtimeline`): messages in time order, what each named record was told of (first and last), findings for records named that this application does not have. Both in QMS Management, last in the group. `AVAILABLE_PAGES` is 203.
+- Privacy: the excerpt keeps 240 characters of a message. Mail has personal data of third persons; the records stay in the owner's local journal and must not go into the public repo.
+- **Conversations**: Message-ID and In-Reply-To (else the last of References) are kept, and the timeline numbers messages that answer one another `#1`, `#2`..., also when the message answered was not brought in. Not by subject: two mails called "Offer" are not one talk. The page now shows underscores as written (it had turned `8d_report.pdf` into `8d report.pdf`).
+- Not done: reading the body of attachments, folders other than a flat one, .msg (Outlook binary), the owner's SharePoint structure, an AI proposal of a sequence from the text (AI stays external).
+
+## Reading Office, LibreOffice and PDF documents (owner asked)
+
+- New, no new dependency: `archive.rs` (deflate, zlib, zip), `documents.rs` (docx, xlsx with shared strings and date formats, pptx, odt, ods, odp, text, html; description: title, author, last change), `pdf_read.rs` (objects and object streams, Flate/ASCII85/Hex, pages in order, ToUnicode maps, Windows-1252 and glyph names, positions for words, columns and lines; scanned pages and protected files are said, not guessed).
+- `import-documents <file|folder>` (recursive; `~$` and hidden files left out; at most 1000) → `communication` entries of kind document; an unreadable document is entered with the reason. The list importers take `.xlsx/.ods/.docx/.odt` (first sheet or table with the named columns); CSV in windows-1250 is now read with its č š ž. Attached documents of a mail are read for the records they name. Window: *Import a folder of e-mail*, *Import a document*, *Import a folder of documents*; the file dialog now offers the right file types (it offered only containers).
+- Browser upload fixed: it kept only UTF-8 text (mail in older character sets and every binary file were damaged) and lost the file's name; the picker greyed out mail files.
+- Tried on the owner's reference folders (read locally, only counts printed, nothing copied): 40 docx (38 read, 2 are not zip files), 40 xlsx (37 with text), 5 pptx, 59 PDF: word spacing good (0-5 % one-letter words); 28 one-page PDFs are scans; 4 PDF protected; 6 have characters whose font does not say what they are.
+- Not done: OCR, decrypting protected PDFs, `.doc/.xls/.msg`, pictures inside documents, tables of a PDF as tables.
+
+## Connections window: mail, Microsoft 365 / SharePoint, shared folder (owner asked)
+
+- The owner: "for connections a window has to be activated where the access data is entered, e.g. e-mail, SharePoint, so that it can be automated". **ADR-0011** (status Proposed: the owner has not reviewed it).
+- `connections.rs` (demo crate): IMAP, Microsoft Graph (device-code sign-in; mail and one site's document library with delta), watched folder; the transfer is the `curl` of Windows with its orders on standard input; results are files taken in by `import-emails`/`import-documents`. `secret.rs`: DPAPI (a few `unsafe` lines, the only ones in the apps). Kept in `open-eqms-desktop.connections` (in `.gitignore`), override `OPEN_EQMS_CONNECTIONS`.
+- Window: Container menu *Connections (mail, SharePoint, folders)*; browser: `/<token>/connections` (the AI address does not lead there). Fetch now, or every N minutes while the program runs; the fetch runs on its own thread and is taken in on the window's.
+- Tested: IMAP with the real curl against an imitation server on this computer; Graph against recorded answers; DPAPI for real; the window flow with a shared folder; the browser page (the password is not in the file in clear text and never sent back). **Never run against a real mail server or Microsoft tenant**: that needs the owner's accounts.
+- **Sent mail** is read too (the folder the server marks `\\Sent`, RFC 6154), switchable; folder names with č š ž are written in IMAP's modified UTF-7; the first look goes back as many days as typed; drafts of Microsoft 365 are left out; with a time set, the first look is a minute after start.
+- **SharePoint is on hold** (owner, 2026-12-13): the Graph code stays, unused unless filled in. The owner suggested reading through the browser instead; options put to the owner, nothing built.
+- Not done: several mailboxes or sites, OAuth for Gmail (an app password is needed), Exchange on-premises (NTLM), sending anything, a Windows service that fetches while the program is closed, moving the import of a large batch off the window's thread.
+
+## Outlook `.msg`, and two messages with one name (autonomous work)
+
+- `msg_read.rs`: the compound file and the message properties, no dependency (subject, sender, recipients, text or HTML, attached files and the records they name, Message-ID, time from the travelled headers, else sent, else delivered). `import-emails`, the watched mail folder and the browser take `.msg`. Read locally on the owner's saved mail: 101 of 101 read, 497 attachments, no garbled text; elsewhere 272 files named `.msg` are not Outlook messages and are passed over.
+- Two different messages with the same sender, subject and minute: the second was refused as "already" and lost. It is now entered with `(2)` when its Message-ID is not yet in the register.
+
+## Damaged and hostile files (autonomous work)
+
+Attachments are read without anybody looking at them first, so the readers must neither break down, hang nor fill the memory. `damaged_files.rs` gives every reader spoilt copies of good files (`OPEN_EQMS_SPOILT=100000` for a longer search; run so, all five tests pass) and files built to be as bad as they can.
+- Found and fixed: a date in an `.ods` and a year in a mail header broke the readers; a PDF form that calls itself, huge font maps and repeated streams held the application for minutes; a sheet of a few hundred kilobytes could claim gigabytes.
+- Limits now: work per PDF, unpacked bytes per zip file, cells and text per document, streams and attachments per message. What is left out is said in a warning. Each reader that takes a file from outside is also guarded, so a fault not yet found means one file not read.
+- Real documents read as before (same counts as before the limits).
+
+## Speed with much mail, and files from the browser (autonomous work)
+
+Measured with `a_years_mail_is_taken_in_replayed_and_shown` (release, `OPEN_EQMS_COUNT`). Two things looked through every Object after every command, so opening a container grew with the square of its size: the history (which Objects changed) and the check that a name is not taken. The demo store now tells the history what was written and keeps an index of texts for names; queries authorize and evaluate as before.
+
+| 20,000 messages | before | after |
+|---|---|---|
+| import | 104 s | 11 s |
+| opening the container again | 86 s | 0.6 s |
+
+- Pages are linear: at 20,000 messages the home page takes 1.3 s, the timeline 0.5 s. Not addressed.
+- The browser takes several messages or documents at once (imported as a folder); a request over 32 MB is refused whole, where it used to be cut off and imported in part.
+
+- **Lost files in a watched folder (fixed):** one file held by another program ended the round, and the files already copied were noted as seen without ever being imported. A file that cannot be read is now told and left for the next look; the others are taken.
+
+## Office files from before 2007, and macro and template variants (autonomous work, "everything that needs no input")
+
+- `old_office.rs` reads `.xls` (BIFF8 and BIFF5: shared and label strings across `CONTINUE`, numbers, packed numbers, formulas with their results, dates by the cell's format, 1904) and `.doc` (Word 97 and later: piece table, tables from the paragraph properties, fields show their result), with title, author and last save from the summary property set. `.xlsm .xltx .docm .dotx .pptm .ppsx` are read as their plain kinds. The compound file moved to `compound.rs`, shared with `.msg`.
+- On the owner's folders (read locally, counts only): 121 of 121 `.xls` and 62 of 62 `.doc` read, no replacement, control or far-script characters, Slovene letters right. `.ppt` is still not read (none found).
+
+## Tables of PDF files
+
+- `pdf_tables.rs`: tables are read off where the text stands (columns = stretches that overlap; rest of a wrapped cell told by tighter line spacing; a running foot with the page number is taken away; a table going on over a page is joined and its repeated head dropped). `Extracted.tables` of a PDF feeds the list importers; `text()` of a PDF still says each line once.
+- Checked on our own reports (60 rows over two pages, wrapped cells) and on the owner's PDFs (counts only). Running text in columns also comes out as "tables"; harmless, the importers need named columns.
+
+## Every form filled and sent (autonomous work)
+
+- A test (`every_form_can_be_sent_and_nothing_is_left_half_done`) fills all forms of all pages (over 120) and sends them. Found and fixed: a wrong "Registered at" made the machine and only then refused its history (`consistency_status: PartiallyCompleted`); such a moment is now refused before anything is done (only for new entries, so old journals replay as before).
+
+## Choosing the sections of the management report and slides
+
+- `report management|slides --sections=kpi,claims,...` (the eleven sections; unknown ones are refused). Window: *Report: choose the sections...* (`report_dialog.rs`, looked at in a snapshot). Browser: `/{token}/choose-report`, a form without script. A choice of period is not built: the pages have no period filter.
+
+## BOM item picked from a list
+
+- The last key that had to be typed where a list exists (`From product BOM item` of a Process BOM item) is now a pick list (`pickers.rs`).
+
+## A mail folder is read with its folders
+
+- `import-emails <folder>` now reads the folders inside it too (hidden ones left out, links not followed, at most 20,000 messages), as the document import and the watched folder already did.
+
+## Correcting a register record
+
+- `set-record <id> [--new-name=..] [--field=value]` writes over what a record of any register says; the history keeps what was there (`quality.corrected`). `--field=-` takes away a value that need not be there.
+- Each register page offers *Correct record*; its form is filled with what is recorded, in the window and in the browser; an emptied field takes the value away.
+- One function says what a value of a field must be, for adding and for correcting; a corrected tolerance range may not overlap another.
+- A failure-catalog pattern can be corrected too (`set-catalog-failure`, button *Correct pattern*); FMEA lines taken from it keep their words.
+
+## Correcting claims, orders and customers
+
+- `correctable_model.rs` describes claims, production orders, sales orders, customers and meeting items like a register, so `set-record` and *Correct record* serve them too (pages: claims, production, meetings, customers).
+- The simple view offers it on claims and production, after the tasks. In the window the buttons of a page now go to a second row when one row is too narrow (they ran off the side).
+- The rules of entry hold: closed claims and finished or cancelled orders are not changed; a quantity stays above what is made or delivered; dates are real days; a customer's name and code stay, because claims and orders name the customer by them.
+
+## Small things seen in the window and the browser
+
+- Browser forms have a *Cancel* link back to where they were opened from.
+- A chart with up to 12 points writes each value at its point (one month of claims was a lonely dot).
+- The findings of a page say their number after the heading, "points to look at (1)", instead of "1 points to look at" (window and browser; the text of the command line is as it was).
+
+## The home page built faster (2026-12-13)
+
+- Within one build of the command center, a whole-type query is read once (`DemoApp::reads`). With 20,000 messages the home page takes about 0.9 s instead of 1.3 s.
+
+## A journal another program added to is read again
+
+- *Refresh* in the window, and every page of the browser view, read the journal again when another program has appended to it (`session::reload_if_grown`); before, only a restart did. A journal that shrank or vanished is not loaded over what is held.
+
+## Correcting receipts, checks, lots, deliveries, calibrations and reviews (2026-12-13)
+
+Six more types in `correctable_model.rs` (receiving, sample-check, lot, delivery, calibration, management-review), with *Correct record* on their pages. Rules at correction time: the ones of the entry; a measurement's result is derived again (the form sends the old one along, which is not a contradiction); a lot's `remaining` follows its quantity, not below what was issued; the pieces of a delivery stay once the order is delivered, and reaching the ordered number closes the order. Tests: `receipts_checks_calibrations_and_reviews_are_corrected`, `a_lot_and_a_delivery_are_corrected_and_what_follows_from_them_moves_along`.
+
+## Old presentations (`.ppt`, `.pps`) are read (2026-12-13)
+
+`old_office::ppt` follows `Current User` -> `UserEditAtom` chain -> persist directory (newest place wins, so a saved change is read, not the old words), takes the slides in the order of the document's slide list: outline text, then text boxes; masters, notes and handouts left out. Without that list, all text as it lies, with a warning. Protected files are refused. Checked against a file made by PowerPoint (moved slide, changed title, table, text box, Slovene letters) and a password-protected copy; no `.ppt` in the owner's folders.
+
+## A click on any row (2026-12-13)
+
+Found with a test that picks every listed line: on operations, risk matrix, production, claims, validation, waste and the failure catalog, clicking a line of a sub-table or a sum replaced the page with an error (in the browser too for linked lines). Now operations accepts the id of a stop, order or maintenance (shows its machine), the risk matrix accepts a line id (shows its cell), and the window ignores a click on a line of a sum. Test: `every_record_a_page_lists_can_be_picked_on_it`. With it, a stop of a machine can be corrected (`downtime`, it has no name field), and the waste page lists the waste records one by one and corrects them (`waste`).
+A second, fuller version of the test in `apps/open-eqms-demo/src/tests.rs` (`a_record_picked_from_any_list_does_not_turn_its_page_into_an_error`) found two more (lot issues on inventory, shift reports on production); both pages now show the lot or order of the picked line, and shift reports can be corrected (`shift`).
+Maintenance (not once completed or cancelled) and activities are correctable too. Not correctable: issues from a lot, the pieces reported done on an order, measured values (an owner's decision for those: how a wrong measurement is to be marked).
+
+## Issues from a lot, and three rough edges seen in the views (2026-12-14, owner: "nadaljuj s programiranjem")
+
+- `set-record <issue>` / *Correct record* on inventory: date, quantity, order, reason of the deviation. The lot's `remaining` moves by the difference (never below 0); an issue after the expiry needs a reason; a reason stays once given, and an issue that is no deviation takes none. Test: `an_issue_typed_wrongly_is_corrected_and_the_lot_follows`. A field that names a record may now point at a correctable type (`order`), and an optional one offers "(none)".
+- Still not correctable: measured values (owner's decision: how a wrong measurement is marked). Pieces done on a completed order stay (finished orders are not changed); on an open one they are reported again.
+- A finding with nothing under it is a hint ("No lot yet: use Receive lot"), shown plain in window, browser and PDF instead of a red "FINDING: ... (0)". The command line keeps its old text.
+- Browser tables no longer break identities, dates and status labels at their hyphens or spaces.
+- Window tables: columns are as wide as the text measures (before: characters times 7 px, which pushed the last columns, such as *Due* on production, out of sight).
+- Seen and left as is: the browser repeats *Create or change* (structure level, top subject, equipment, characteristic) on every page.
+
+## A wrong measured value, and start buttons where they belong (2026-12-14, owner: "nadaljuj")
+
+The agent proposed both and asked; the owner answered "nadaljuj", which was taken as
+agreement to the two proposals. Either is small and easy to undo.
+
+- **Marking a measured value wrong.** `mark-value-wrong <assignment> <number> --reason=..`
+  (the number is which recorded value: 1 is the first). A `quality.wrong_value` record is
+  added; no earlier state is rewritten. `measurements_from_history` leaves the value out of
+  SPC, capability, trend, statistics and predictions (a past point before the mark still
+  counts it). If it was the current value, the assignment takes the latest one that counts,
+  or none. In the GUI: *Wrong value* on the SPC page, on the card of an assignment and in the
+  easy view; the SPC page lists the values with number, chart point and whether counted.
+  `value-history` shows the numbers and the reasons. A mark cannot be taken back: the value
+  is recorded again instead.
+- **"Create or change" buttons.** Level, top subject, equipment and characteristic were on
+  every page; now only where they belong (`actions::start_form_belongs`), all four on the home
+  page and at the start of the workspace. Same rule in the window and the browser.
+- Seen on the window's snapshot and fixed: a sixth button on an object's card lay over the
+  HISTORY heading (the actions area is now as tall as its buttons), and a list of what belongs
+  to the selected record had a line marked that was not selected (marked once now, in the
+  first table that has the record).
+- Checked: 309 demo, 36 desktop and the engine tests pass, clippy clean, damaged-file stress
+  passes, the SPC page tried in the browser and drawn in the window, zip rebuilt, exe starts.
+
+## The window on small and enlarged screens (2026-12-14, owner: "nadaljuj")
+
+One of the owner's screens has 816 usable lines (125 %), and the window always opened 860
+high, with no smallest size; FLTK also moved a new window to the pointer, so its foot could
+open under the task bar.
+
+- The window opens in the middle of the screen the pointer is on, no larger than it
+  (`room.rs`; `set_screen_num` before `show`, without which FLTK overrides the position);
+  smallest size 1100 x 620.
+- Narrower than 1500: the bar shows pictures without words, narrower columns. Lower than 800:
+  shorter lists, card buttons two to a line, no cartoon in the full view. A resize that
+  crosses a step redraws (`Msg::Resized`).
+- The easy view shares its height between list, charts and selected line (its two charts
+  stand side by side), so nothing runs off the window at any size.
+- New check `window_fits_at_every_size` (ignored, run alone:
+  `cargo test -p open-eqms-desktop window_fits -- --ignored --nocapture`): every page, area
+  and card must have nothing outside its group, nothing over its neighbour and no label cut
+  without a way to read it. It found 149 such places at the start of the wider run; none now.
+  `OPEN_EQMS_SNAPSHOT_SIZE=1100x620` draws the snapshots at another size.
+- Checked: 309 demo, 39 desktop and the engine tests pass, clippy clean, the built exe
+  started, resized smaller and larger, zip rebuilt.
+
+## PRS-000 Section 44 named as priority, not documentation-only (2026-12-14, owner)
+
+- Did: PRS-000 Section 44, "Measurement, Inspection, and Metrology Equipment Integration," was
+  added (vision-only, governed by Section 0 like the rest of the document) naming the real
+  connector standards for active quality-control data capture: Mitutoyo Digimatic/USB-ITN
+  (calipers, micrometers), DMIS + I++ DME (CMM; Zeiss Calypso, Hexagon PC-DMIS, Mitutoyo
+  MCOSMOS named as external systems, not reimplemented), ASTM E2807/E57 (3D scanners),
+  GigE Vision/USB3 Vision/Camera Link plus OPC UA for Machine Vision (cameras — the owner's
+  own **ITRA-DT** equipment is the concrete instance), MTConnect/OPC UA for Machine Tools
+  (CNC monitoring — the owner's own **ACNC** equipment is the concrete instance), Q-DAS/AQDEF
+  (quality data exchange), and AIAG SPC/MSA 4th-edition minimum-sample conventions (Xbar-R
+  subgroup ~4-5; capability >=25 subgroups/~100-125 values; Gage R&R 10 parts x 3 operators x
+  2-3 trials).
+- Owner's instruction (2026-12-14): this is not meant to stay documentation —
+  "bistvo dela, da se podatke zajema, ne samo dokumentacija" (the essence of the work is that
+  data actually gets captured, not just documented). Recorded here, not only in PRS-000, so the
+  next session doing architecture/SPEC work treats Section 44 as a priority candidate.
+- Left open (for whoever picks up architecture work next): an ADR for the connector
+  architecture itself — which protocol family first (hand-gauge/Digimatic input is likely the
+  cheapest real win; CMM/DMIS-I++DME and machine vision are larger undertakings); the SPEC-level
+  question of how a live measurement value lands on a Characteristic/evidence object without
+  bypassing the Transaction Engine; and which of the owner's own instruments (ACNC, ITRA-DT,
+  others) should be the first real pilot target rather than a generic example.
+
+## Measuring with a hand gauge (2026-12-14, owner: "preveri northstar in nadaljuj s kodiranjem")
+
+- PRS-000 44.5 names measurement capture as next. Built the first item of its order, hand
+  gauges (the recommended default; the owner had not said which connector comes first).
+- `record-value` takes `--gauge` and `--date`; `gauge_input.rs` cleans what a gauge types;
+  `characteristics/measuring.rs` gives the sheet, the command line and "what was measured with
+  this gauge". A *Measure* button on SPC (page, easy view, card); window `measure_dialog.rs`;
+  browser page with the same commands. *New gauge* on MSA, and on SPC until there is one.
+- PRS-000 44.3: capability below 100 values (25 subgroups) is marked preliminary; a gage study
+  below 10 parts x 3 appraisers is marked a small study.
+- ADR-0012 written as **Proposed**; the owner has not reviewed it.
+- Not tried with a physical gauge. Not built: AQDEF import, live protocols (each needs its own
+  decision).
+- Added (owner: "ok, nadaljuj"): a gage study read from the gauge. *Measure study* (MSA page,
+  easy view, browser): `gage_session.rs` holds the turns and readings, `study_dialog.rs` and the
+  browser's `study` page show them; recorded whole with `add-msa-study --gauge=..`. Unfinished
+  studies are held in memory only. Shell: `measure <id>` and `measure-study` only read.
+- Added (owner: "nadaljuj"): `import-aqdef <file.dfq>` (`aqdef.rs`, `foreign_import.rs`; window
+  Container menu and browser import page). No sample file exists in the owner's folders and the
+  Q-DAS manual's host refused the download (403), so the rules follow the MIT reader
+  diribet/aqdef-tools (behaviour only, no code copied). Tried on made-up files (2000 values:
+  about 3 s), **not on a file from a real machine**. A real `.dfq` from the owner would confirm it.
+- Added (owner: "ok, programiraj naprej"): type 1 gage study (PRS-000 44.3/44.4):
+  `quality.msa-type1`, `add-type1-study`, *Type 1 study* on MSA (window, browser, easy view)
+  through the same guided session, `pages/type1.rs`. Cg = 0.2 T / 6s, Cgk = (0.1 T - |bias|) / 3s,
+  capable from 1.33, fixed; **the owner has not confirmed this convention** (companies differ).
+- Added (owner: "nadaljuj"): attribute agreement study (PRS-000 44.3/44.4): `attribute_model.rs`,
+  `quality.msa-attribute`, `add-attribute-study`, *Attribute study* on MSA (window, browser, easy
+  view) through the guided session (first what each part is, then the answers). AIAG MSA 4th
+  edition limits, written from memory of the manual: check them against the owner's copy.
+  Part order is not randomized.
+- Added (owner: "naprej programiraj"): part / batch identification on measured values
+  (`value_sample`, `record-value --sample`, *Part / batch* in the measuring window and browser
+  page, column on SPC and in the value list, gauge card lists what it measured, AQDEF K0014 or
+  K0006). Attribute study keeps the stricter AIAG miss / false alarm limits until the owner says
+  otherwise.
+- Added (owner: "naredi tudi da so ta merska poročila lahko izvozena v PDF"):
+  `measurement_reports.rs`: PDF of a characteristic (`report record q-..`), of a part / batch
+  (`report batch "<name>"`) and of each MSA study with all readings; buttons *PDF report* and
+  *Batch report* (window, easy view, browser). Report texts are English; the batch report does not
+  check the measured characteristics against the Control Plan.
+- Still open in PRS-000 44.5: live protocols (ACNC, ITRA-DT, CMM, scanners, sensors), each with
+  its own decision. ACNC's own bridge API for the desktop is planned there, not implemented.
+
+### 2026-12-14 - Claude - English only, no company names
+- Did: the claims minutes are English only and made of the same sentence per decision as the claim report (`reports.rs`, `claims_model.rs`; `pattern_name_si` removed). Delivery note, order confirmation, management review and notice of poor quality have English titles and signatures. The claim patterns and the importers of CSV and workbook files recognize English words and column names only (`claims_model.rs`, `workbook_import.rs`, `project_import.rs`). "Work order (DN)" is "Work order". Test data carry no company names, person names or log entries from the owner's files; one company name was taken out of an earlier, uncommitted entry above. No name was in any commit.
+- Verified: `cargo test -q --workspace` and `cargo clippy --workspace --all-targets`; release zip rebuilt and smoke-tested.
+- Left open: a journal that relied on Slovenian words to sort a claim into a pattern now sorts it as `other` when replayed (no `--pattern=` recorded).
+
+### 2026-12-14 - Claude - Linux package prepared, not yet built
+- Did: `packaging/package-linux.sh` puts the package together in a temporary folder (a source tree on a Windows drive in WSL has no Unix permissions and `dpkg-deb` refuses it), honours `CARGO_TARGET_DIR`, and the `.deb` recommends `curl` and `xdg-utils`.
+- Verified: `bash -n` only. WSL Ubuntu 22.04 on this machine has no Rust and lacks the X11 and Pango development packages.
+- Left open: the owner installs both (needs their password), then build with `CARTOONS_DIR` and `CARGO_TARGET_DIR` in the Linux home, and start the program under WSLg.
+
+### 2026-12-14 - Claude - Guidelines for every page
+- Did: a page `guidelines` (`scenario/characteristics/pages/guidelines.rs`): without a selection the general rules and the list of pages; with a page id, what the page is for (its own description), the steps of the work (written for the main flows, else derived from its buttons) and what each button asks for (taken from its form). A **Guide** button in the window's top bar and a Guide link on browser pages open it for the page shown; from the easy view the window switches to the full view. To make room in the top bar the Search button shows its picture only and the search box is narrower.
+- Verified: `cargo test -q --workspace`, `cargo clippy --workspace --all-targets`, `window_fits` and `snapshot_the_window`; release zip rebuilt and smoke-tested.
+- Left open: the exported HTML file holds the general guidelines and the list only, not the guidelines of each page.
+
+### 2026-12-14 - Claude - Work log brought up to date (owner: "posodobi worklog")
+- Did: rewrote "Current state" (it described 2026-12-05) and added open decisions 17 to 19. No code changed.
+- Verified: `cargo test -q --workspace`, `cargo fmt --all --check`, strict `cargo clippy`; branch positions and `git status` counts read from git.
+- Left open: the Linux build (waiting for the owner's two installs) and decisions 17 to 19.
+
+
+### 2026-12-16 - Claude - Templates for charts and diagrams from any page
+- Owner: templates for diagrams from all the data, and for graphs, so that they can be made.
+- Did: `chart_templates.rs` (no record access: it takes the `Table` of a page). 12 charts: Pareto, records / total / average / share by group, groups side by side, two numbers side by side, trend by month, run chart, control chart (individuals), histogram, scatter plot. 5 diagrams: tree, cause and effect, flow, timeline, relation. A column nobody picked is chosen by what it holds; what does not fit (12 groups, 12 records in a column) is said in a finding.
+- Did: page `charts` (menu Workplace, `pages/charts.rs`). Selections: a page (`claims`), a page and a template (`claims_pareto`), a saved chart (`q-0040`), a template (`pareto`); a box of a diagram adds its record (`claims_tree_q-0012`). `_` is the separator because an address in the browser allows no colon. Every page with two or more records has a button **Charts**.
+- Did: a saved chart is a record of the new register `chart` (`add-record chart <name> --template= --source= --by= --value= --second= --table=`), so correcting, history, past state and the container work as for every register. It is drawn anew from the records every time. The form "New chart" offers the columns of the page it was opened from.
+- Did: `Chart` has the new field `across` (scatter plot); window, browser, text and PDF draw it.
+- Easy to break: `home` must not be a source of a chart (`no_source`): the command center builds every page, the page of the charts included, and would never end.
+- Verified: `cargo fmt --all --check`, strict `cargo clippy`, `cargo test --workspace` (12 new tests in the demo, 1 in the desktop; every source page is drawn or says why not), `window_fits`, and pictures of the window looked at (Pareto, tree, cause and effect, timeline, gallery; the scatter plot with one point only). The look of the charts in a PDF was not viewed.
+- Left open: the release zip was not rebuilt. A chart takes one table of one page; joining two pages is not possible. Colours, sizes and axis limits cannot be chosen.
+
+### 2026-12-17 - Claude - Project documents from templates (owner: the application should make the project documentation from templates, saved, with a GUI to show it)
+- Asked about the proposal of another agent for a GUI over the existing application: no written proposal was found in the repo, the work logs, the sessions or the artifacts. The owner explained the aim: the application makes the project documentation from templates and saves it, so a GUI is needed to show it. Answers to my questions: a complete set of documents by phase; text and CSV with a PDF each (no new library); a page `projectdocs` in the existing views (no new GUI layer, no ADR needed).
+- Did: `scenario/characteristics/project_documents.rs`. 16 built-in, general templates over the pages of the application: Project charter, Deliverables, Engineering changes (folder 00), Requirements register, Strategic assessment (01), System architecture, Concept selection, DFMEA, Engineering BOM, Drawing list (02), Process plan, PFMEA, Control plan (03), Verification and validation, Test plans (04), Improvements and lessons (05). A document takes the tables of its pages, as they are: a register is a `.csv` (with the mark of the encoding), a text a `.md`; each has a `.pdf` beside it. No date of the day is written, so making again gives the same files; nothing is stored in the container.
+- Did: command `make-documents [<document-id>] [--folder=<folder>]` (folder `project-documents` beside the project file, or the last one used in the session). It is not a record command and is not in the journal. Page `projectdocs` (menu Workplace, after Guidelines): the list of documents with phase, file, records and the state `not made` / `up to date` / `out of date` (the file compared with what the records say now), KPIs, buttons Make all documents / Make this document, and a click on a document shows its purpose, file, source pages and the tables it will hold. `AVAILABLE_PAGES` is 206; the page is not a source of a chart (`no_source`); `guidelines` has its steps; `docs/USER_GUIDE.md` has a section.
+- Verified: the real Roofhopper journal (a copy in the scratchpad, the project itself not touched) gives 16 documents, 32 files (e.g. 69 requirements, 36 DFMEA lines, 61 PFMEA lines, 54 control plan lines). New test `project_documents_are_made_from_the_records_into_a_folder_per_phase`; `cargo fmt --all --check`, strict `cargo clippy`, `cargo test --workspace` (demo 343, desktop 43), `window_fits`, and the picture of the page were all good.
+- Not done / easy to break: the documents show the records as they are in the tables, in the order of the pages; they are not formatted like the old Roofhopper hand-written documents (no prose, no scores of the concept comparison: the Roofhopper concept matrix lives in files, not in records, so `Concept_Selection` is empty there). A table is one page's table; joining pages is not possible. No cover, no revision or approval block yet (needs the document control records). Roofhopper's own `00_Project_Management` etc. folders were not overwritten. The release zip was not rebuilt. Nothing is committed.
+- Next, if the owner wants: a revision and approval block from the Documents register; a template made of the project's own text parts (prose) and not only tables; the OEV-001 to OEV-004 fixes of the validation backlog (each needs the owner's approval).
+
+### 2026-12-17 - Claude - Roofhopper is a training project (owner)
+- Owner: the projects in `training_project/` (Roofhopper first) are only to train the data pipeline and the AI. They are not real products, so their content is not a requirement for the application, the documents the application makes from them are training material, and the Roofhopper validation backlog (OEV-001 to OEV-024) is a source of findings about the application, not a plan for Roofhopper. Open decision: which of those findings to act on stays with the owner.
+
+### 2026-12-17 - Claude - Document index and sources named in each document
+- Did: a whole set (`make-documents` without an id) also writes `Document_Index.csv` in the folder: id, phase, document, file, pages read, records. Each text document names the pages it was read from. Verification and validation now also reads the verification and validation plans (a text, not a register). Test `project_documents_are_made_from_the_records_into_a_folder_per_phase` checks the index.
+- Verified: fmt, strict clippy, `cargo test --workspace` green; on a copy of the Roofhopper journal 16 documents and the index were made (37 records in Verification and validation).
+- Left open: revision and approval block (needs document control records); the release zip was not rebuilt; nothing is committed.
+
+### 2026-12-17 - Claude - Records of each document, and where the previous agent stopped (owner: "piši naprej program")
+- Checked on the owner's request: the north star is `architecture/product/PRS-000-master-product-vision.md`, now v1.9 with 48 sections. The previous agent (a working session that commits as the same user) made three commits on 2026-12-17 and nothing in code: v1.8 (40.13 to 40.15 ISO 9001, space and defense overlays; Section 46 drug development, energy, agriculture, healthcare delivery) and v1.9 (Section 47 electronics manufacturing and quantum technologies). They are in the revision table of PRS-000 but were not in this log. `main` is 8 commits ahead of `origin/main`, nothing pushed. Section 44.5 is still open: the owner has to confirm the first connector (hand gauges were recommended, and are done as hand measuring). Appendix B (Section 45) is not implemented.
+- Did: a whole set from `make-documents` also writes `Document_Records.csv` (document, table, record id): which record of the application stands in which document. With `Document_Index.csv` it is the link from records to documents, for the data pipeline and the AI that train on the training projects. Test extended; on a copy of the Roofhopper journal 700 links.
+- Verified: fmt, strict clippy, `cargo test --workspace` green. Not committed; the release zip was not rebuilt.
+
+### 2026-12-17 - Claude - Package for a supplier who submits by PPAP (owner: when we look only for PPAP contractors we must also hand them the documentation, drawings and control plans)
+- Understood as: a supplier that makes a part and submits it by PPAP gets what it needs to make it, and is told what to send back. If the owner meant something else (for example the FMEAs too, or a package per part and not per submission), say so.
+- Did: `scenario/characteristics/supplier_package.rs`, command `make-supplier-package <ppap-submission-or-part-id> [--folder=<folder>]` (a part takes its latest submission; default folder `Supplier_Package_<submission>` inside the project documents folder). It writes the requirements register, drawing list, bill of materials, process plan, control plan and test plans (each with its PDF, in the folders of their phases), `Cover_Note.md` (supplier, part, customer, submission, level, what is handed over, what is asked back), `Handover_List.csv` and `Return_List.csv` (the 18 PPAP elements with what the level asks, the state, and the document). The FMEAs stay with the maker. `make-documents` now writes through `write_document`, shared by both.
+- Did: page `projectdocs` has the table "Packages for suppliers (a PPAP submission each)"; a click on a submission offers the button Make supplier package. Same in the window and the browser. `guidelines` and `docs/USER_GUIDE.md` say how.
+- Verified: new test `a_supplier_package_hands_over_the_plans_and_asks_the_ppap_elements_back`; fmt, strict clippy, `cargo test --workspace` green.
+- Left open: the documents are those of the whole project, not cut down to the one part (records are not tied to a part); which documents go to a supplier is a fixed list (`HANDED_OVER`), not yet a choice; the supplier is a name on the part, not a record of the supplier register; no picture of the page with a package was viewed; nothing is committed; the release zip was not rebuilt.
+
+### 2026-12-17 - Claude - PPAP documents made for the level, ours and foreign, with PDFs (owner: PPAP is made by level, from our documentation and from foreign documents, and the PDFs are made)
+- Did: `scenario/characteristics/ppap_package.rs`, command `make-ppap <ppap-submission-or-part-id> [--folder=<folder>]` (default folder `PPAP_<submission>` inside the project documents folder). For each of the 18 elements, by what the element asks now (`Now`, which starts as what the level asks): not applicable gives nothing; a file given for the element (`set-ppap-element --file=`, a document of ours made outside or a foreign one, say of a supplier) is copied into `Provided/`; otherwise the document is made from the records (`PPAP_ELEMENT_DOCUMENTS` in `project_documents.rs`: design records, change documents, DFMEA, process flow, PFMEA, control plan, MSA studies, dimensional results, test results, initial process studies, laboratory documentation, checking aids, customer-specific requirements), as a text with its PDF, in `Submit_to_customer/` or `Retained/`; the Part Submission Warrant is made from the submission (fields and lines to sign, no date and no person); what no record can feed (customer approval, appearance report, samples) is a line saying what to bring. `PPAP_Index.csv` has a line for each element; `PPAP_<submission>_Binder.pdf` holds the index, the warrant and every document that is to be submitted.
+- Did: button Make PPAP documents on the PPAP page (for the submission shown) and on Project documents (a submission picked); guidelines and USER_GUIDE say how. `make-supplier-package` is unchanged: it hands documents to a supplier, `make-ppap` is the submission of ours.
+- Verified: new test `ppap_documents_are_made_for_the_level_from_the_records_and_the_files_given` (a given file copied byte for byte, an element set as not applicable gets nothing, a missing file is told); fmt, strict clippy, `cargo test --workspace`, `window_fits` green. On a copy of the Roofhopper journal: 14 elements made, 3 to bring, 1 given-file case not exercised there; binder PDF 0.5 MB.
+- Left open: the binder was not looked at as a picture (no PDF viewer here); a foreign PDF is copied, not merged into the binder (no library); the records are not tied to a part, so the documents are those of the whole project; the Part Submission Warrant is a plain form, not the layout of a customer's own; nothing is committed; the release zip was not rebuilt.
+
+### 2026-12-17 - Claude - Official forms with the document control block (owner: official templates with who issued, which form, which QMS process, issue date, revision date; can the transaction engine do it?)
+- Answer on the transaction engine: it does not make the block, and does not have to. It makes each change a recorded, atomic command with its place in the history (and the journal replays to the same state). So the block is read from controlled document records, and issuing, revising and approving a form are such commands; nothing in the block comes from the clock of the day, so documents stay reproducible. What the engine could add later: the person and time of each of those commands as the actor of the history (the block now has the author and person as entered in the records), and a lock that refuses to change a released form without a new revision (a rule for the process engine; not done, needs the owner's decision).
+- Did: `scenario/characteristics/form_control.rs`. 30 official forms: FRM-PD-01..16 (documents of a project, by place in the set), FRM-PP-01..17 and FRM-PP-18 (documents of a PPAP submission, by element number; the warrant is 18). Each has a default QMS process. The block (Form, Document, QMS process, Revision, Issue date, Revision date, Issued by, Reviewed by, Approved by, Status) is read from the register Documents (code, revision, responsible, status, the new field QMS process), `document-revision` (first date = issue date, latest = revision date, author) and `approval` (latest approved review and approval with person and date). It is at the top of each `.md`, each PDF, each section of the PPAP binder and the Part Submission Warrant; a `.csv` stays pure data (block in its PDF); `Document_Index.csv` has Form, Revision and Status.
+- Did: command `register-forms` (handled in `session.rs` like an import: it records one `add-record document` for each form that has no controlled document; the journal holds those, not `register-forms`). Page `projectdocs`: columns Form and State (a file is up to date only if its text and its PDF are the same as now), KPI Forms not registered, button Register forms, the block in the detail of a picked document. New field `process` (QMS process) on the register Documents.
+- Verified: new test `official_forms_carry_the_document_control_block_read_from_the_records` (not registered, register 30 forms and again 0, issue, revise, review and approve by records, block follows, PDF and index, replay of the journal gives the same text); fmt, strict clippy and `cargo test --workspace` green. On a copy of the Roofhopper journal 30 forms were registered.
+- Left open: the block shows the person as entered, not as the logged-in user; no rule yet that a released form cannot change without a new revision; the QMS process is a text, not a link to the QMS process register; the form codes FRM-PD-nn and FRM-PP-nn are the program's own, to be replaced by the organisation's own numbering (change the code on the record, the block follows only when the code of the record equals the code of the form, so an own numbering needs a mapping that is not built); the pages of the picture were not viewed; nothing is committed; the release zip was not rebuilt.
+
+### 2026-12-18 - Claude - Second training project checked: Parvaform extruder (owner: "preveri, sedaj smo naredili še parvaform projekt")
+- Found in `D:\Konstrukcije\Parvaform Ekstruder` (outside the repo; a training project, as Roofhopper): CAD, drawings, BOM, electronics, `05_Open_EQMS` with its own journal (883 lines) and `project-documents` made by the program. Worked on a copy of the journal in the scratchpad; the project itself was not changed.
+- Checked: the journal replays; the 16 documents made now are identical to the files in its `project-documents` (so they are current); the 30 forms are registered (q-0819 on) and carry codes FRM-PD-nn; `make-ppap q-0800` gives the same 14 documents, 3 to bring, as its `PPAP_q-0800`.
+- Findings (about the application or the data, none changed): the submission q-0800 has the result approved while 0 of 15 documents are ready, which the program allows; no document revision or approval records exist although the project has revision B and seven changes, so the control blocks show draft and no dates; the PPAP part is one nozzle (PFE-007) but the documents are those of the whole machine (records are not tied to a part); the data is in Slovene (the owner's own project). Nothing is committed.
+
+### 2026-12-18 - Claude - A PPAP submission is approved only with its documents (from the Parvaform check; owner: "programiraj naprej")
+- Did: `set-ppap-result <submission> approved` is refused, with the elements named, while the level asks for documents that are neither given (a file on the element) nor made from the records (`make-ppap`; the warrant from the submission). `interim` and `rejected` are still allowed. The check is in `session.rs` (what is entered now), so journals written earlier replay unchanged; a refused command is not recorded. The page PPAP counts a made document as present (Ready, Documents missing, the finding "still lacks"): at level 3 only the customer's approval and the appearance report lack, as no record feeds them.
+- Verified: new test `a_ppap_submission_is_approved_only_when_its_documents_are_there`; the older PPAP test now sets the file on element 3 (an element no record feeds); demo tests 347 green. Not run on the Parvaform project (a copy would be refused for q-0800: elements 3 and 13).
+
+### 2026-12-18 - Claude - A released form is revised, not corrected
+- Did: `set-record <id> ..` on a controlled document (register Documents) whose status is `released` is refused in `session.rs` (what is entered now; old journals replay; a refused command is not recorded), with the way out: `set-record-status <id> in_review`, record the revision, review and approval, correct, release again. This is the rule I offered the owner for the transaction side of document control, kept in the shell layer for now; it is not yet a rule of the process engine, and a transaction that bypasses the shell (an import) is not stopped. Test `a_released_document_is_revised_and_not_corrected`.
+
+### 2026-12-18 - Claude - Records linked to a part (owner: "naredi povezave, potem pa se lotiva GUI-ja")
+- Did: new register `part-link` (page `partscope`, menu Workplace after Project documents; `AVAILABLE_PAGES` is 207): a part (PPAP part id or part number) and a record id. Command `link-part <part> [<record-id> ...] [--page=<page-id>]` (in `session.rs` like `register-forms`: it records one `add-record part-link` for each link not yet there; unknown part is refused). `part_scope.rs`: the scope of a part is its linked records plus, to a depth of four steps, the records of the source pages that refer to them (an id `q-nnnn` in a cell). While `make-ppap` or `make-supplier-package` runs for a part with links, the documents hold only the rows in that scope (`DemoApp::document_scope`, set and cleared inside the command); a part with no link gets the whole project, and the command says which. A part number is accepted where a submission or part id was. The package detail on Project documents says how many records the scope holds.
+- Verified: new test `the_documents_of_a_part_hold_only_the_records_linked_to_it` (whole project when nothing is linked, linked requirement only, the other part still whole, links twice, unknown part refused, replay of the journal gives the same documents); `cargo test --workspace`, strict clippy, fmt green.
+- Easy to break / left open: the closure follows any `q-nnnn` in a cell, so a record that many rows refer to (a person, a project) must not be linked or it pulls everything in; the links are made by hand (by id or a whole page), nothing derives them from the BOM yet; the documents of the project (`make-documents`) are not scoped; the scope is not shown on the PPAP page itself. Not committed; zip not rebuilt.
+
+### 2026-12-18 - Claude - Medical device file (owner: "fokus tudi naredi na medicinskih napravah in opremi")
+- Did: 12 new documents `MEDICAL_DOCUMENTS` (ISO 13485 7.3, 14971, device master record, equipment and measuring devices, labelling and traceability, complaints and post-market) made by `make-medical-file [--folder=]` (`medical_file.rs`) from existing pages, as official forms FRM-MD-01..12 with the control block, a PDF each and `Medical_Index.csv`; a table and a button on Project documents; forms registered by `register-forms` (now 42). The owner chose "documents for medical devices"; the equipment side is the document Equipment and measuring devices (calibration, tool validation, qualification, maintenance); no new register was added.
+- Verified: new test `the_file_of_a_medical_device_is_made_from_the_records_as_official_forms`, the forms test now expects 42; demo tests 350 green.
+- Open: the documents only read pages that exist (no UDI, no clinical evaluation, no sterilisation/biocompatibility pages); a medical training project would show what is missing; equipment IQ/OQ/PQ is read from the qualification page only. Not committed.
+
+### 2026-12-18 - Claude - Engineering practice in the Guidelines
+- Did: table "Engineering practice" (14 rules in general words, each with the pages where the work is done) on the page Guidelines, above the list of pages (`ENGINEERING` in `pages/guidelines.rs`); USER_GUIDE. General knowledge only: no company data, no standard's requirement quoted. Test of the guidelines adapted (the list of pages is the third table). All tests, strict clippy and window_fits green. Not committed.
+- Open (owner proposed 2026-12-18 that all GUIs are made in the HTML version): waits for the owner's answer on how (see the chat): the existing script-free browser view, or a new HTML version with the container inside (needs script, which today's CSP forbids).
+
+### 2026-12-18 - Claude - Browser view in the palette of the mockup (owner: "nadaljuj", after proposing the GUIs in the HTML version)
+- Did: `HTML_STYLE` in `view_model.rs` rewritten in the dark palette of `open_eqms.html` (variables bg, panel, line, accent, ok/warn/bad; top bar gradient, side menu with grey groups, KPI cards, dark tables, buttons, inputs, notice, timeline, command line). Still script-free, same markup and the same CSP; charts and diagrams (SVG) keep a white ground so their colours read. Chosen with the owner's proposal that the GUIs are in the HTML version: the existing script-free browser view first; the self-contained HTML file with the container inside (needs script, so an ADR on the CSP) later. Ignored test `write_the_pages_to_look_at` (OPEN_EQMS_SNAPSHOT_DIR) writes pages as files to look at.
+- Seen in the browser pane: home, PFMEA, Project documents, SPC. Not yet done toward the mockup: right context panel and counts on the menu items, a timeline strip as in the mockup (the timeline exists as the row of dots), Standard/Minimal profile, the user chip. The report HTML (`html_export.rs`) keeps its own light style on purpose (for print).
+
+### 2026-12-18 - Claude - Layouts and saved views (owner: template GUIs for the forms of reports, documents, reviews and queries, "da ne bo samo tista klasika")
+- Did: `layout_templates.rs` (pure): 8 layouts that turn the table of any page into KPIs and tables again: Summary (counts by status/type/level), Cards, Record sheet (all fields plus lines to sign, date, decision), Board (a table per value of a status), Cross table (two columns), Checklist (OK / not OK / comment), Compact list, Table. Page `layouts` ("Layouts & views", Workplace, `AVAILABLE_PAGES` 208) mirrors Charts: a button *Layouts* on every page with records, selection `<page>` or `<page>_<layout>`, a gallery of what suits the table, saved views in the register `view` (layout, page, group, second column, filter column and value, table number) laid out anew every time. Because a layout is made of the page's own KPIs and tables, the window, the browser view and the PDF report of the page show it alike (parity by design). Guidelines steps and USER_GUIDE written. `SOURCES` is now `AVAILABLE_PAGES.len() - 6` (layouts has no data of its own).
+- Verified: 5 unit tests in `layout_templates.rs`, `a_page_is_shown_in_a_layout_and_a_view_of_it_is_saved`; looked at the cards in the browser pane. Open: the generated documents (`make-documents`, `make-ppap`, medical file) still have one fixed form each; a layout choice for them, a layout for a query result of the Query Engine, and a picture of the new page in the window are not done. Not committed.
+
+### 2026-12-18 - Claude - Boundary test reads every file; facts corrected
+- Did: `application_layers_do_not_bypass_runtime_engine_apis` (`tests.rs`) had a list written by hand that missed 81 of 157 source files. It now reads every file under `src` (except `storage.rs` and `tests.rs`). Four files use a forbidden word with another meaning (a PDF's objects, the container's `world.objects`, an encoded word of a mail) and are named in `OTHER_MEANING`. No file bypassed an engine.
+- Did: the Git facts in "Current state". The PRS-000 commits `5089748` (v1.10: 42.5, Sections 48 and 49) and `d385fc7` (v1.11: 42.6, 42.7, 49.5) were not in this log; they change the vision only, no code.
+- Verified: the test passes, and fails for a probe file with a forbidden word (removed again).
+- Left open: 69 entries between 2026-12-08 and 2026-12-14 have headings of the wrong level, most with no date or agent; left as they are. `training_project/` is neither tracked nor ignored: decide before any commit.
+
+### 2026-12-18 - Claude - Traceable PDFs (owner: "da se lahko naredijo sledljivi")
+- Did: `pdf.rs`: every document made while `pdf::traced(source, position, ..)` is active carries in its foot (and in the /Subject of the file) `Trace: <source> | records <n> | check <16 hex>`; the check is FNV-1a over the pages' content, so it changes with what the document says. `DemoApp::report` traces as `report <kind> :: <arg> :: <select>`; `make-documents`, `make-ppap`, `make-supplier-package` and `make-medical-file` trace as `make :: <command and words>` (the folder is not part of it). New command `verify-report <file.pdf>` (`session.rs`, read-only, not journaled): reads the trace, finds the position in the journal (replays it once to see where the records stood after each command), replays up to it, makes the report or documents again and compares byte for byte; says "identical", or "DIFFERENT" for an altered file, and how many commands are newer. The page Project documents and the medical table compare a file in the folder with the records now by making the document under the trace of the file (`document_made_like_on_disk`), so a traced file is still "up to date".
+- Verified: tests `a_report_is_traced_to_its_records_and_found_again_from_them` (with a changed file and a file without a trace), `a_made_document_is_traced_and_found_again_from_its_records`; in the shell: report of the page, verify, record another, verify again ("records have changed since"). The minutes test now compares the check of the report by decision id with the minutes of the day (their sources differ).
+- Open: the trace is for reports and made documents; PDFs made by other paths (measurement reports for a batch use `report`, so they are covered; exports to PDF from the window go through `report`) were not each tried; a trace is not a signature (anyone can make a file with a trace; the check only says the pages match what the records of that position give); the verify command needs the journal of the records, so another installation cannot verify; the foot has 6.5 pt text.
+
+### 2026-12-18 - Claude - Analyses: methods for engineering, research and market work (owner: "izvedbe notranjih metod ... inženirske/raziskovalne/tržne metode")
+- Did: `method_templates.rs` (pure): 7 methods on the table of any page: describe the numbers (n, mean, sd, min, median, max, values beyond 1.5 IQR), correlation (r, r squared, the line, the records used), compare groups (one-way F, eta squared, no p-value), main effects of a two-level experiment (balance is checked and said), weighted decision matrix (`Cost:-2, Quality:3`, min-max per criterion, score of 100), Pareto / ABC (A to 80 %, B to 95 %), shares with the HHI. A cell is a number only when it says one (`12.5`, `95 %`, `3.2 mm`; not a date or an identity). Page `analyses` (menu "Analyses", `AVAILABLE_PAGES` 209; not `methods`, which is the existing catalogue of methodologies) mirrors Layouts: button *Analyses* on every page with three or more records, selection `<page>`, `<page>_<method>` or a saved run of the register `method-run` (method, page, value, group, second, weights, filter column and value, table). Each result lists the records it was worked out from (links) and says how to read it. `SOURCES` is now `AVAILABLE_PAGES.len() - 7`. Guidelines steps and USER_GUIDE written.
+- Verified: 5 unit tests in `method_templates.rs`, `a_page_is_worked_out_with_a_method_and_a_run_is_saved_and_traced_to_its_records`; in the shell on five cost entries (Pareto by category adds up the amount; the PDF of it verifies). All tests, strict clippy, fmt and `window_fits` green.
+- Open: no p-values (no distribution tables built); no regression with more than one factor, no full DOE with interactions, no QFD or tolerance stack; the amount column is chosen by its name (amount, value, cost, sales, ...) when none is asked; the pages were not photographed in the window or the browser pane. Not committed.
+
+### 2026-12-18 - Claude - Analyses: p-values, a line through several columns, QFD, tolerance stack (owner: "ok, še naprej programiraj")
+- Did: `method_templates.rs`: the regularized incomplete beta function (Lanczos log-gamma, Lentz continued fraction) gives the p of an F (compare groups, the whole line) and of a t (correlation, each coefficient); the note of the comparison no longer says that no p is given. New methods: `regression` (several numeric columns, normal equations by Gauss-Jordan; coefficients with std error, t, p; R squared, adjusted R squared; refuses predictors that depend on one another and too few records), `priority` (QFD: importance column times relation columns, score and share of each characteristic), `stack` (nominal and tolerance columns with an optional direction column; worst case and RSS range). 10 methods in all.
+- Verified: unit tests (the 5 % points of the F and t tables give p 0.05, coefficients found, dependent columns refused, QFD and stack figures); demo tests 368 green.
+- Open: no interactions in the experiment method (main effects only), no p for the effects, no non-linear fit; the p of a comparison assumes about equal spread in the groups (said in the note); no Welch correction.
