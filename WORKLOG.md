@@ -132,6 +132,7 @@ cargo fmt -p <crate>
 - **All work since `3532f9f` except PRS-000 is uncommitted** in the working tree (58 changed
   and 113 new entries in `git status`). Commit and push are the owner's call. Owner,
   2026-12-18: leave commits alone until the software works; they are done then. Do not ask.
+  2026-12-18 (later): owner asked for the commit and push (instruction file `Codex_Instruction_Commit_and_Push_Working_Tree.md`). Done as dromation: five commits f4c5dc0..2556e43 on `main`, pushed and checked with `git ls-remote`; `training_project/` is in `.gitignore` and not committed; no tag. Intermediate commits are not built one by one; only the tip is verified.
 
 ### What the application has
 
