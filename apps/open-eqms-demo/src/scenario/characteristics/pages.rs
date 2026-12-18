@@ -12,20 +12,43 @@ use crate::quality_model::CONTROL_TYPE;
 use crate::view_model::{Cell, DetailPanel, Finding, Kpi, Page, PageAction, Table, TableRow, Tone};
 
 mod activity;
+mod analyses;
+mod attribute;
+mod catalog;
+mod charts;
 mod claims;
 mod command_center;
 mod controls;
+mod customers;
+mod department_docs;
+mod design;
 mod documents;
 mod elements;
 mod evidence;
 mod fmea;
+mod fmea_extra;
+mod graph;
+mod guidelines;
 mod insights;
+mod inventory;
 mod kpi;
+mod layouts;
+mod meetings;
 mod msa;
 mod operations;
+mod overviews;
+mod ppap;
+mod predictions;
 mod problem_solving;
 mod process_flow;
+mod project;
+mod records;
+mod register_insights;
+mod registers;
 mod spc;
+mod strategy;
+mod type1;
+mod waste;
 
 fn by_id(rows: Vec<Row>) -> BTreeMap<String, Row> {
     rows.into_iter().map(|row| (row.id.clone(), row)).collect()
@@ -373,7 +396,7 @@ charts: Vec::new(),
 
     /// Builds one page View Model by its navigation id.
     pub fn page(&mut self, id: &str, select: Option<&str>) -> Result<Page, String> {
-        Ok(match (id, select) {
+        let mut page = match (id, select) {
             ("home", None) => self.page_command_center()?,
             (view, select) if FmeaView::of(view).is_some() => {
                 let (design, view) = FmeaView::of(view).expect("just checked");
@@ -382,12 +405,33 @@ charts: Vec::new(),
             (view, select) if SpcView::of(view).is_some() => {
                 self.page_spc_view(SpcView::of(view).expect("just checked"), select)?
             }
+            ("guidelines", select) => self.page_guidelines(select)?,
+            ("projectdocs", select) => self.page_project_documents(select)?,
             ("kpi", select) => self.page_kpi(select)?,
+            ("charts", select) => self.page_charts(select)?,
+            ("layouts", select) => self.page_layouts(select)?,
+            ("analyses", select) => self.page_analyses(select)?,
+            ("graph", select) => self.page_graph(select)?,
+            ("predictions", select) => self.page_predictions(select)?,
             ("msa", select) => self.page_msa(select)?,
             ("operations", select) => self.page_operations(select)?,
             ("claims", select) => self.page_claims(select)?,
             ("activity", select) => self.page_activity(select)?,
             ("production", select) => self.page_production(select)?,
+            ("meetings", select) => self.page_meetings(select)?,
+            ("customers", select) => self.page_customers(select)?,
+            ("inventory", select) => self.page_inventory(select)?,
+            ("departmentdocs", select) => self.page_department_documents(select)?,
+            ("testresults", select) => self.page_test_results(select)?,
+            ("calibration", select) => self.page_calibration(select)?,
+            ("delivery", select) => self.page_delivery(select)?,
+            ("managementreview", select) => self.page_management_review(select)?,
+            ("pestel", select) => self.page_analysis("pestel", select)?,
+            ("swot", select) => self.page_analysis("swot", select)?,
+            ("waste", select) => self.page_waste(select)?,
+            (page, select) if crate::catalog_model::is_catalog_page(page) => {
+                self.page_failure_catalog(page, select)?
+            }
             ("maintenance", select) => self.page_maintenance(select)?,
             ("instructions", select) => self.page_instructions(select)?,
             ("training", select) => self.page_training(select)?,
@@ -400,6 +444,18 @@ charts: Vec::new(),
             ("changeimpact", select) => self.page_change_impact(select)?,
             ("evidence", select) => self.page_evidence(select)?,
             ("validation", select) => self.page_validation(select)?,
+            ("requirements", select) => self.page_requirements(select)?,
+            ("ppap", select) => self.page_ppap(select)?,
+            ("functions", select) => self.page_functions(select)?,
+            ("pokayoke", select) => self.page_poka_yoke(select)?,
+            (page, _) if overviews::OVERVIEWS.contains(&page) => self.page_overview(page)?,
+            (page, select) if crate::registers_model::register_of_page(page).is_some() => {
+                self.page_register(page, select)?
+            }
+            ("drawings", select) => self.page_drawings(select)?,
+            ("designbom", select) => self.page_design_bom(select)?,
+            ("productionbom", select) => self.page_process_bom(select)?,
+            ("aipilot", select) => self.page_ai_pilot(select)?,
             ("actions", select) => self.page_actions(select)?,
             ("systemchars", select) => self.page_system_characteristics(select)?,
             ("processflow", select) => self.page_process_flow(select)?,
@@ -411,11 +467,15 @@ charts: Vec::new(),
             ("home", Some(_)) => return Err("the home page has no selection".to_owned()),
             (other, _) => {
                 return Err(format!(
-                    "page {other} is not built yet; available: {}",
+                    "there is no page {other}; the pages are: {}",
                     crate::view_model::AVAILABLE_PAGES.join(", ")
                 ))
             }
-        })
+        };
+        charts::offer(id, &mut page);
+        layouts::offer(id, &mut page);
+        analyses::offer(id, &mut page);
+        Ok(page)
     }
 }
 
@@ -902,12 +962,22 @@ impl DemoApp {
     }
 
     /// The Open FMEA HTML risk matrix: severity rows 10 to 1, occurrence columns 1 to 10,
-    /// the number of PFMEA lines in each cell. `select` is a cell, written `S-O`.
+    /// the number of PFMEA lines in each cell. `select` is a cell, written `S-O`, or a row of
+    /// the matrix (`S8`), which is what picking that row asks for.
     pub fn page_risk_matrix(&mut self, select: Option<&str>) -> Result<Page, String> {
         self.ensure_metadata_registered()?;
         let lines = self.risk_lines()?;
+        // Row `S8` of the matrix: every line of that severity.
+        let row = select
+            .and_then(|text| text.strip_prefix('S'))
+            .and_then(|text| text.parse::<u8>().ok())
+            .filter(|severity| (1..=10).contains(severity));
+        // A line of the list below is shown in its cell.
+        let picked = select.and_then(|id| lines.iter().find(|line| line.cause.id == id));
         let cell = match select {
             None => None,
+            Some(_) if row.is_some() => None,
+            Some(_) if picked.is_some() => picked.map(|line| (line.severity, line.occurrence)),
             Some(text) => {
                 let parsed = text.split_once('-').and_then(|(s, o)| {
                     let s = s.parse::<u8>().ok().filter(|s| (1..=10).contains(s))?;
@@ -954,7 +1024,7 @@ impl DemoApp {
             right
                 .rpn()
                 .cmp(&left.rpn())
-                .then_with(|| left.cause.id.cmp(&right.cause.id))
+                .then_with(|| crate::ids::in_order(&left.cause.id, &right.cause.id))
         });
         let level_count = |level: &str| {
             lines
@@ -974,6 +1044,17 @@ impl DemoApp {
                 rows: ranked.iter().map(|line| line.row()).collect(),
             },
         ];
+        if let Some(severity) = row {
+            tables.push(Table {
+                title: format!("Selected severity S{severity}"),
+                columns: RISK_COLUMNS.map(str::to_owned).to_vec(),
+                rows: ranked
+                    .iter()
+                    .filter(|line| line.severity == severity)
+                    .map(|line| line.row())
+                    .collect(),
+            });
+        }
         if let Some((severity, occurrence)) = cell {
             tables.push(Table {
                 title: format!("Selected cell S{severity} O{occurrence}"),

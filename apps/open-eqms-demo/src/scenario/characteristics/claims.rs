@@ -5,8 +5,9 @@ use super::fmea::is_calendar_date;
 use super::workspace::{field as form_field, fixed, form, text_arg, text_opt};
 use super::*;
 use crate::claims_model::{
-    can_close, can_set, claim_state, next_step, CAUSE_CATEGORIES, CLAIM_CAUSE_TYPE,
-    CLAIM_MEMBER_TYPE, CLAIM_STEP_TYPE, CLAIM_TYPE, END_STEP, STEPS,
+    can_close, can_set, claim_state, next_step, pattern_of, CAUSE_CATEGORIES, CLAIM_CAUSE_TYPE,
+    CLAIM_DECISION_TYPE, CLAIM_MEMBER_TYPE, CLAIM_NOTICE_TYPE, CLAIM_STEP_TYPE, CLAIM_TYPE,
+    END_STEP, PATTERN_IDS, STEPS,
 };
 use crate::view_model::{ActionForm, FieldArg, FieldKind, PickOption};
 
@@ -45,6 +46,8 @@ pub(super) struct ClaimView {
     pub(super) steps: Vec<Row>,
     pub(super) members: Vec<Row>,
     pub(super) causes: Vec<Row>,
+    pub(super) notices: Vec<Row>,
+    pub(super) decisions: Vec<Row>,
 }
 
 impl ClaimView {
@@ -66,6 +69,22 @@ impl ClaimView {
         self.steps
             .iter()
             .find(|row| row.text("step").as_deref() == Some(step))
+    }
+
+    /// The pattern of the defect: the one set, or the one the words of the claim point to
+    /// (for a claim made before patterns were kept).
+    pub(super) fn pattern(&self) -> String {
+        self.claim
+            .text("pattern")
+            .filter(|id| !id.is_empty())
+            .unwrap_or_else(|| {
+                pattern_of(&format!(
+                    "{} {}",
+                    self.claim.text("title").unwrap_or_default(),
+                    self.claim.text("description").unwrap_or_default()
+                ))
+                .to_owned()
+            })
     }
 
     pub(super) fn state(&self) -> &'static str {
@@ -123,9 +142,19 @@ impl DemoApp {
             rows(&self.query_quality(CLAIM_CAUSE_TYPE, None, None)?),
             "claim",
         );
+        let mut notices = by_claim(
+            rows(&self.query_quality(CLAIM_NOTICE_TYPE, None, None)?),
+            "claim",
+        );
+        let mut decisions = by_claim(
+            rows(&self.query_quality(CLAIM_DECISION_TYPE, None, None)?),
+            "claim",
+        );
         Ok(claims
             .into_iter()
             .map(|claim| ClaimView {
+                notices: notices.remove(&claim.id).unwrap_or_default(),
+                decisions: decisions.remove(&claim.id).unwrap_or_default(),
                 steps: steps.remove(&claim.id).unwrap_or_default(),
                 members: members.remove(&claim.id).unwrap_or_default(),
                 causes: causes.remove(&claim.id).unwrap_or_default(),
@@ -163,19 +192,32 @@ impl DemoApp {
                 "add-claim",
                 vec![
                     text_arg("Claim"),
-                    text_opt("Customer", "customer", true),
+                    text_opt(
+                        "Customer (name, or a code from the customers)",
+                        "customer",
+                        true,
+                    ),
                     text_opt("Received (YYYY-MM-DD)", "received", true),
                     text_opt("Customer's reference", "reference", false),
                     text_opt("Product", "product", false),
                     text_opt("Quantity claimed", "quantity", false),
                     text_opt("Claim value", "value", false),
                     text_opt("What was reported", "description", false),
+                    text_opt("Line", "line", false),
+                    text_opt("Work order", "work-order", false),
+                    text_opt("Pattern (blank: from the words)", "pattern", false),
+                    text_opt("Production order", "order", false),
                 ],
             )));
         }
         if !matches!(
             button,
-            "Step status" | "Claim cause" | "Add member" | "Close claim"
+            "Step status"
+                | "Claim cause"
+                | "Add member"
+                | "Close claim"
+                | "Issue notice"
+                | "Record decision"
         ) {
             return Ok(None);
         }
@@ -268,6 +310,58 @@ impl DemoApp {
                     text_opt("Contact", "contact", false),
                 ],
             ),
+            "Issue notice" => form(
+                &format!("Notice of poor quality for {claim}"),
+                "issue-notice",
+                vec![
+                    fixed(claim),
+                    text_opt("Date (YYYY-MM-DD)", "date", true),
+                    form_field(
+                        "About",
+                        FieldArg::Option("kind"),
+                        FieldKind::Choice(vec![
+                            ("claim".to_owned(), "Claim".to_owned()),
+                            ("scrap".to_owned(), "Scrap".to_owned()),
+                            ("other".to_owned(), "Other".to_owned()),
+                        ]),
+                        "claim",
+                        false,
+                    ),
+                    text_opt("Content (blank: what was reported)", "content", false),
+                    text_opt("Informed (names)", "informed", false),
+                    text_opt("Prepared by", "by", false),
+                ],
+            ),
+            "Record decision" => form(
+                &format!("Decision on {claim}"),
+                "record-decision",
+                vec![
+                    fixed(claim),
+                    text_opt("Date (YYYY-MM-DD)", "date", true),
+                    form_field(
+                        "Justified",
+                        FieldArg::Option("justified"),
+                        FieldKind::Choice(vec![
+                            ("yes".to_owned(), "Yes".to_owned()),
+                            ("no".to_owned(), "No".to_owned()),
+                        ]),
+                        "yes",
+                        true,
+                    ),
+                    text_opt("Credit note", "credit", false),
+                    text_opt("Corrective actions", "actions", false),
+                    form_field(
+                        "8D",
+                        FieldArg::Option("eight-d"),
+                        FieldKind::Choice(vec![
+                            ("not_required".to_owned(), "Not demanded".to_owned()),
+                            ("required".to_owned(), "Demanded".to_owned()),
+                        ]),
+                        "not_required",
+                        false,
+                    ),
+                ],
+            ),
             _ => form(
                 &format!("Close {claim}"),
                 "close-claim",
@@ -300,9 +394,25 @@ impl DemoApp {
                 "quantity",
                 "value",
                 "description",
+                "pattern",
+                "line",
+                "work-order",
+                "order",
             ],
         )?;
         let customer = options.get("customer").ok_or("--customer is required")?;
+        // A customer of the list (by id or code) is named with its code, so the claim, the
+        // notices and the reports all say the same; any other text stays as it was written.
+        let customer = &self.customer_by(customer).ok().map_or_else(
+            || customer.clone(),
+            |known| {
+                format!(
+                    "{} ({})",
+                    known.text("title").unwrap_or_default(),
+                    known.text("code").unwrap_or_default()
+                )
+            },
+        );
         let received = options.get("received").ok_or("--received is required")?;
         if !is_calendar_date(received) {
             return Err(format!(
@@ -316,11 +426,37 @@ impl DemoApp {
             ("customer".to_owned(), text_value(customer)),
             ("received".to_owned(), text_value(received)),
         ]);
-        for name in ["reference", "product", "description"] {
+        for name in ["reference", "product", "description", "line"] {
             if let Some(text) = options.get(name) {
                 properties.insert(name.to_owned(), text_value(text));
             }
         }
+        if let Some(order) = options.get("work-order") {
+            properties.insert("work_order".to_owned(), text_value(order));
+        }
+        if let Some(order) = options.get("order") {
+            self.fetch_quality(crate::operations_model::PRODUCTION_ORDER_TYPE, order)
+                .map_err(|_| format!("{order} is not a production order"))?;
+            properties.insert("order".to_owned(), reference_value(order));
+        }
+        // The pattern is the one named, or the one the words of the report point to.
+        let pattern = match options.get("pattern") {
+            Some(named) if PATTERN_IDS.contains(&named.as_str()) => named.as_str(),
+            Some(named) => {
+                return Err(format!(
+                    "--pattern {named} is not a pattern; patterns: {}",
+                    PATTERN_IDS.join(", ")
+                ))
+            }
+            None => pattern_of(&format!(
+                "{title} {}",
+                options.get("description").map_or("", String::as_str)
+            )),
+        };
+        properties.insert(
+            "pattern".to_owned(),
+            PropertyValue::EnumValue(pattern.to_owned()),
+        );
         if let Some(quantity) = quantity {
             properties.insert("quantity".to_owned(), PropertyValue::Number(quantity));
         }

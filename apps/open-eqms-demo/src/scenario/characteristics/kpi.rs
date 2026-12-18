@@ -25,7 +25,7 @@ impl DemoApp {
         let newest = targets
             .iter()
             .filter(|row| row.text("kpi").as_deref() == Some(kpi))
-            .max_by(|left, right| left.id.cmp(&right.id));
+            .max_by(|left, right| crate::ids::in_order(&left.id, &right.id));
         Some(match newest {
             Some(row) => (
                 row.number("target").unwrap_or(definition.target),

@@ -20,6 +20,13 @@ use std::collections::BTreeMap;
 pub const FAILURE_MODE_TYPE: &str = "quality.failure_mode";
 pub const FAILURE_CAUSE_TYPE: &str = "quality.failure_cause";
 pub const ACTION_TYPE: &str = "quality.action";
+pub const FUNCTION_TYPE: &str = "quality.function";
+pub const POKA_YOKE_TYPE: &str = "quality.poka-yoke";
+
+/// What a poka-yoke does, as Open FMEA names it.
+pub const POKA_YOKE_KINDS: [&str; 3] = ["prevention", "detection", "prevention_and_detection"];
+pub const POKA_YOKE_STATUSES: [&str; 4] = ["proposed", "planned", "implemented", "verified"];
+pub const FUNCTION_STATUSES: [&str; 2] = ["active", "retired"];
 
 /// Where the failure effect shows (Open FMEA HTML: Local, Subsequent, System, End Effect).
 pub const EFFECT_LEVELS: [&str; 4] = ["local", "subsequent", "system", "end"];
@@ -43,6 +50,8 @@ pub fn fmea_object_type_definitions() -> Vec<ObjectTypeDefinition> {
                 text("effect", true),
                 choice("effect_level", &EFFECT_LEVELS),
                 rating("severity", true),
+                // The catalog pattern the line was taken from, when it was.
+                prop("pattern", PropertyValueKind::Reference, false),
             ],
         ),
         definition(
@@ -56,6 +65,29 @@ pub fn fmea_object_type_definitions() -> Vec<ObjectTypeDefinition> {
                 choice("status", &CAUSE_STATUSES),
                 text("prevention", false),
                 prop("detection_control", PropertyValueKind::Reference, false),
+            ],
+        ),
+        definition(
+            FUNCTION_TYPE,
+            vec![
+                text("name", true),
+                // The design element or process step that carries the function.
+                text("element", false),
+                choice("status", &FUNCTION_STATUSES),
+            ],
+        ),
+        definition(
+            POKA_YOKE_TYPE,
+            vec![
+                prop("failure_mode", PropertyValueKind::Reference, true),
+                prop("cause", PropertyValueKind::Reference, false),
+                text("name", true),
+                choice("kind", &POKA_YOKE_KINDS),
+                text("mechanism", true),
+                text("reaction", true),
+                choice("status", &POKA_YOKE_STATUSES),
+                // The share of the failures it must stop, per cent.
+                prop("target", PropertyValueKind::Number, false),
             ],
         ),
         definition(
@@ -172,7 +204,7 @@ fn choice(name: &str, values: &[&str]) -> PropertyDefinition {
     )
 }
 
-fn rating(name: &str, required: bool) -> PropertyDefinition {
+pub(crate) fn rating(name: &str, required: bool) -> PropertyDefinition {
     PropertyDefinition::new(
         name,
         PropertyValueKind::Number,

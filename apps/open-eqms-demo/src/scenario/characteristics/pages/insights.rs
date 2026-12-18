@@ -190,7 +190,28 @@ impl DemoApp {
             })
             .collect();
 
+        // A row of the second table: the lines that are now at one action priority.
+        let of_priority = select.filter(|id| ["H", "M", "L"].contains(id));
+        let priority_table = of_priority.map(|priority| Table {
+            title: format!("Lines now at AP {priority}"),
+            columns: ["ID", "Cause", "RPN"].map(str::to_owned).to_vec(),
+            rows: trajectories
+                .iter()
+                .filter(|(line, _)| line.priority() == priority)
+                .map(|(line, _)| TableRow {
+                    id: line.cause.id.clone(),
+                    cells: vec![
+                        Cell::Link(line.cause.id.clone()),
+                        Cell::text(field(Some(&line.cause), "cause")),
+                        Cell::text(line.rpn().to_string()),
+                    ],
+                })
+                .collect(),
+        });
         let selected = match select {
+            Some(priority) if of_priority.is_some() => trajectories
+                .iter()
+                .find(|(line, _)| line.priority() == priority),
             Some(id) => Some(
                 trajectories
                     .iter()
@@ -267,7 +288,7 @@ charts: Vec::new(),
                     },
                 },
             ],
-            tables: vec![
+            tables: [
                 Table {
                     title: "Trajectory per line (RPN at each change)".to_owned(),
                     columns: [
@@ -291,7 +312,10 @@ charts: Vec::new(),
                     columns: ["AP", "First", "Now"].map(str::to_owned).to_vec(),
                     rows: priority_rows,
                 },
-            ],
+            ]
+            .into_iter()
+            .chain(priority_table)
+            .collect(),
             detail,
             findings: if risen.is_empty() {
                 Vec::new()

@@ -17,10 +17,12 @@ pub struct Limits {
     pub upper: Option<f64>,
 }
 
-/// The limits in the text of a requirement: `<= 30 s`, `>= 55 HRC`, `20-30 C`, `20..30`,
-/// `10 +/- 0.5`. Anything else has no limits.
+/// The limits in the text of a requirement: `<= 30 s`, `>= 55 HRC`, `max 3`, `min 5`,
+/// `20-30 C`, `20..30`, `10 +/- 0.5`, `10 +0.2 -0.1`. A decimal comma is a decimal point.
+/// Anything else has no limits.
 pub fn parse_requirement(text: &str) -> Limits {
-    let text = text.trim();
+    let text = with_points(text.trim());
+    let text = text.as_str();
     for sign in ["+/-", "\u{b1}"] {
         if let Some((nominal, tolerance)) = text.split_once(sign) {
             if let (Some((nominal, _)), Some((tolerance, _))) =
@@ -49,7 +51,30 @@ pub fn parse_requirement(text: &str) -> Limits {
             };
         }
     }
+    let lower_case = text.to_lowercase();
+    for (word, upper) in [("max", true), ("maks", true), ("min", false)] {
+        let Some(rest) = lower_case.strip_prefix(word) else {
+            continue;
+        };
+        let number = number_prefix(rest.trim_start_matches(['.', ':', ' '])).map(|(n, _)| n);
+        if number.is_some() {
+            return if upper {
+                Limits {
+                    lower: None,
+                    upper: number,
+                }
+            } else {
+                Limits {
+                    lower: number,
+                    upper: None,
+                }
+            };
+        }
+    }
     if let Some((first, rest)) = number_prefix(text) {
+        if let Some(limits) = deviations(first, rest) {
+            return limits;
+        }
         let rest = rest.trim_start();
         let after = rest
             .strip_prefix("..")
@@ -67,8 +92,44 @@ pub fn parse_requirement(text: &str) -> Limits {
     Limits::default()
 }
 
+/// The text with a decimal comma (a comma between two digits) written as a point.
+fn with_points(text: &str) -> String {
+    let characters = text.chars().collect::<Vec<_>>();
+    let digit = |at: usize| characters.get(at).is_some_and(char::is_ascii_digit);
+    characters
+        .iter()
+        .enumerate()
+        .map(|(at, &c)| match c {
+            ',' if at > 0 && digit(at - 1) && digit(at + 1) => '.',
+            '\u{2212}' => '-',
+            c => c,
+        })
+        .collect()
+}
+
+/// `+0.2 -0.1` (also with `/`, in either order, after a unit) around a nominal value.
+fn deviations(nominal: f64, rest: &str) -> Option<Limits> {
+    let rest = rest
+        .trim_start()
+        .trim_start_matches(char::is_alphabetic)
+        .trim_start();
+    // A deviation is written with its sign, except a plain 0.
+    let one = |text: &str| -> Option<(f64, String)> {
+        let text = text.trim_start();
+        let (value, after) = number_prefix(text)?;
+        (text.starts_with(['+', '-']) || value == 0.0).then(|| (value, after.to_owned()))
+    };
+    let (first, after) = one(rest)?;
+    let (second, _) = one(after.trim_start().trim_start_matches('/'))?;
+    let (low, high) = (first.min(second), first.max(second));
+    (low <= 0.0 && high >= 0.0).then_some(Limits {
+        lower: Some(nominal + low),
+        upper: Some(nominal + high),
+    })
+}
+
 /// A number at the start of the text, and what follows it.
-fn number_prefix(text: &str) -> Option<(f64, &str)> {
+pub fn number_prefix(text: &str) -> Option<(f64, &str)> {
     let text = text.trim_start();
     let mut end = 0;
     for (index, character) in text.char_indices() {
@@ -111,6 +172,20 @@ pub enum ChartKind {
     Individuals,
     /// Means and ranges of subgroups of this size (2 to 10).
     XbarR(usize),
+}
+
+/// The least a capability index is usually taken to rest on (AIAG SPC manual): this many
+/// subgroups, or this many single values. Below it the index is preliminary.
+pub const LEAST_SUBGROUPS: usize = 25;
+pub const LEAST_VALUES: usize = 100;
+
+/// Why a capability index from this chart is only preliminary, when it is.
+pub fn preliminary(chart: &ControlChart) -> Option<String> {
+    let (have, least, what) = match chart.kind {
+        ChartKind::Individuals => (chart.points.len(), LEAST_VALUES, "values"),
+        ChartKind::XbarR(_) => (chart.points.len(), LEAST_SUBGROUPS, "subgroups"),
+    };
+    (have < least).then(|| format!("{have} {what} of the usual {least}"))
 }
 
 /// A control chart: the plotted points of the main chart and of the spread chart, with

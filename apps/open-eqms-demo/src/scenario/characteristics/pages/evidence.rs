@@ -4,6 +4,11 @@
 use super::elements::priority_cell;
 use super::*;
 use crate::evidence_model::{EVIDENCE_TYPE, VALIDATION_TYPE};
+use crate::fmea_model::{FAILURE_CAUSE_TYPE, FAILURE_MODE_TYPE};
+use crate::validation_model::{
+    state_name, status_of, STAGES, STAGE_STATES, TEST_KINDS, VALIDATION_TEST_TYPE,
+};
+use crate::view_model::{Chart, ChartSeries};
 
 fn result_cell(result: &str) -> Cell {
     let tone = match result {
@@ -20,9 +25,17 @@ fn by_date(mut rows: Vec<Row>) -> Vec<Row> {
     rows.sort_by(|left, right| {
         field(Some(left), "date")
             .cmp(&field(Some(right), "date"))
-            .then_with(|| left.id.cmp(&right.id))
+            .then_with(|| crate::ids::in_order(&left.id, &right.id))
     });
     rows
+}
+
+fn table_of(title: &str, columns: &[&str], rows: Vec<TableRow>) -> Table {
+    Table {
+        title: title.to_owned(),
+        columns: columns.iter().map(|&column| column.to_owned()).collect(),
+        rows,
+    }
 }
 
 fn is_done(action: &Row) -> bool {
@@ -241,6 +254,8 @@ impl DemoApp {
     /// page. `select` is an action.
     pub fn page_validation(&mut self, select: Option<&str>) -> Result<Page, String> {
         self.ensure_metadata_registered()?;
+        let mut tests = rows(&self.query_quality(VALIDATION_TEST_TYPE, None, None)?);
+        tests.sort_by(|a, b| crate::ids::in_order(&a.id, &b.id));
         let actions = rows(&self.query_quality(ACTION_TYPE, None, None)?);
         let evidence = grouped(
             by_date(rows(&self.query_quality(EVIDENCE_TYPE, None, None)?)),
@@ -351,7 +366,7 @@ impl DemoApp {
             });
         }
 
-        let selected = match select {
+        let selected = match select.filter(|id| !tests.iter().any(|test| test.id == *id)) {
             Some(id) => Some(
                 shown
                     .iter()
@@ -421,8 +436,8 @@ impl DemoApp {
             }
         });
 
-        Ok(Page {
-charts: Vec::new(),
+        let mut page = Page {
+            charts: Vec::new(),
             id: "validation".to_owned(),
             title: "Validation Trajectory".to_owned(),
             description: "Whether each completed action worked, validation by validation, and what happened to its PFMEA line.".to_owned(),
@@ -488,6 +503,281 @@ charts: Vec::new(),
                 items,
             })
             .collect(),
-        })
+        };
+        self.add_trajectory(&mut page, &tests, select)?;
+        Ok(page)
+    }
+
+    /// The trajectory of the validation tests through the stages, in front of the page of the
+    /// effectiveness of the actions: what the Open FMEA HTML Validation Trajectory shows.
+    fn add_trajectory(
+        &mut self,
+        page: &mut Page,
+        tests: &[Row],
+        select: Option<&str>,
+    ) -> Result<(), String> {
+        page.description = "Plan, execute and track validation tests through the stages of the product, and whether each completed action worked, validation by validation.".to_owned();
+        page.actions.insert(
+            0,
+            PageAction {
+                label: "Set stage".to_owned(),
+                command: "set-validation-stage".to_owned(),
+            },
+        );
+        page.actions.insert(
+            0,
+            PageAction {
+                label: "New validation test".to_owned(),
+                command: "add-validation-test".to_owned(),
+            },
+        );
+        let states_of = |test: &Row| {
+            STAGES
+                .iter()
+                .map(|(stage, _)| field(Some(test), stage))
+                .collect::<Vec<_>>()
+        };
+        let modes = rows(&self.query_quality(FAILURE_MODE_TYPE, None, None)?);
+        let causes = rows(&self.query_quality(FAILURE_CAUSE_TYPE, None, None)?);
+        let ids_of = |test: &Row| {
+            field(Some(test), "linked")
+                .split(',')
+                .map(|id| id.trim().to_owned())
+                .filter(|id| !id.is_empty())
+                .collect::<Vec<_>>()
+        };
+        // A failure mode is covered by a test that names it, or one of its causes.
+        let covered = |mode: &Row, only_validated: bool| {
+            tests.iter().any(|test| {
+                let linked = ids_of(test);
+                let proves = linked.contains(&mode.id)
+                    || causes.iter().any(|cause| {
+                        cause.text("failure_mode").as_deref() == Some(mode.id.as_str())
+                            && linked.contains(&cause.id)
+                    });
+                proves && (!only_validated || field(Some(test), "validation") == "completed")
+            })
+        };
+        let statuses = tests
+            .iter()
+            .map(|test| status_of(&states_of(test)))
+            .collect::<Vec<_>>();
+        let count = |status: &str| statuses.iter().filter(|known| **known == status).count();
+        let linked_tests = tests.iter().filter(|test| !ids_of(test).is_empty()).count();
+
+        let mut kpis = vec![
+            kpi("Validations", tests.len(), "tests", Tone::Blue),
+            kpi("Planned", count("Planned"), "not begun", Tone::Orange),
+            kpi("In execution", count("In execution"), "begun", Tone::Blue),
+            kpi("Completed", count("Completed"), "all done", Tone::Green),
+            kpi("Overdue", count("Overdue"), "late", Tone::Red),
+            kpi("Linked to FMEA", linked_tests, "name a line", Tone::Blue),
+        ];
+        kpis.append(&mut page.kpis);
+        page.kpis = kpis;
+
+        let stage_cell = |state: &str| match state {
+            "completed" => Cell::Pill("done".to_owned(), Tone::Green),
+            "in_execution" => Cell::Pill("running".to_owned(), Tone::Blue),
+            "overdue" => Cell::Pill("overdue".to_owned(), Tone::Red),
+            _ => Cell::text("-"),
+        };
+        let mut columns = vec!["ID", "Validation / Test", "Linked FMEA items"];
+        columns.extend(STAGES.iter().map(|(_, name)| *name));
+        columns.push("Status");
+        let table_rows = tests
+            .iter()
+            .zip(&statuses)
+            .map(|(test, status)| {
+                let mut cells = vec![
+                    Cell::Link(test.id.clone()),
+                    Cell::text(field(Some(test), "name")),
+                    Cell::text(field(Some(test), "linked")),
+                ];
+                cells.extend(states_of(test).iter().map(|state| stage_cell(state)));
+                cells.push(Cell::Pill(
+                    (*status).to_owned(),
+                    match *status {
+                        "Completed" => Tone::Green,
+                        "Overdue" => Tone::Red,
+                        "In execution" => Tone::Blue,
+                        _ => Tone::Orange,
+                    },
+                ));
+                TableRow {
+                    id: test.id.clone(),
+                    cells,
+                }
+            })
+            .collect::<Vec<_>>();
+        let mut front = vec![table_of(
+            "Validation trajectory per test",
+            &columns,
+            table_rows,
+        )];
+
+        if !tests.is_empty() {
+            let at_stage = |state: &str| {
+                STAGES
+                    .iter()
+                    .map(|(stage, _)| {
+                        tests
+                            .iter()
+                            .filter(|test| field(Some(test), stage) == state)
+                            .count() as f64
+                    })
+                    .collect::<Vec<_>>()
+            };
+            page.charts.push(Chart {
+                forecast: Vec::new(),
+                graph: None,
+                across: Vec::new(),
+                title: "Tests at each stage".to_owned(),
+                points: Vec::new(),
+                lines: Vec::new(),
+                flagged: Vec::new(),
+                bars: STAGE_STATES
+                    .iter()
+                    .skip(1)
+                    .map(|state| ChartSeries {
+                        label: state_name(state).to_owned(),
+                        values: at_stage(state),
+                        tone: match *state {
+                            "completed" => Tone::Green,
+                            "overdue" => Tone::Red,
+                            _ => Tone::Blue,
+                        },
+                    })
+                    .collect(),
+                labels: STAGES.iter().map(|(_, name)| (*name).to_owned()).collect(),
+            });
+            let by_kind = TEST_KINDS
+                .iter()
+                .filter_map(|kind| {
+                    let of_kind = tests
+                        .iter()
+                        .filter(|test| field(Some(test), "kind") == *kind)
+                        .count();
+                    (of_kind > 0).then(|| TableRow {
+                        id: (*kind).to_owned(),
+                        cells: vec![Cell::text(*kind), Cell::text(of_kind.to_string())],
+                    })
+                })
+                .collect::<Vec<_>>();
+            front.push(table_of(
+                "Validation type distribution",
+                &["Kind", "Tests"],
+                by_kind,
+            ));
+        }
+        if !modes.is_empty() {
+            let linked = modes.iter().filter(|mode| covered(mode, false)).count();
+            let validated = modes.iter().filter(|mode| covered(mode, true)).count();
+            let share = |count: usize| {
+                format!(
+                    "{count} of {} ({}%)",
+                    modes.len(),
+                    count * 100 / modes.len()
+                )
+            };
+            front.push(table_of(
+                "Validation coverage of the failure modes",
+                &["Coverage", "Failure modes"],
+                vec![
+                    TableRow {
+                        id: "linked".to_owned(),
+                        cells: vec![
+                            Cell::text("named by a validation test"),
+                            Cell::text(share(linked)),
+                        ],
+                    },
+                    TableRow {
+                        id: "validated".to_owned(),
+                        cells: vec![
+                            Cell::text("named by a test whose Validation stage is completed"),
+                            Cell::text(share(validated)),
+                        ],
+                    },
+                ],
+            ));
+            let uncovered = modes
+                .iter()
+                .filter(|mode| {
+                    !covered(mode, false) && mode.number("severity").unwrap_or(0.0) >= 9.0
+                })
+                .map(|mode| {
+                    format!(
+                        "{} {} (severity {})",
+                        mode.id,
+                        field(Some(mode), "mode"),
+                        field(Some(mode), "severity")
+                    )
+                })
+                .collect::<Vec<_>>();
+            if !uncovered.is_empty() {
+                page.findings.insert(
+                    0,
+                    Finding {
+                        title:
+                            "severe failure modes (severity 9 or 10) that no validation test names"
+                                .to_owned(),
+                        items: uncovered,
+                    },
+                );
+            }
+        }
+        front.append(&mut page.tables);
+        page.tables = front;
+        let overdue = tests
+            .iter()
+            .zip(&statuses)
+            .filter(|(_, status)| **status == "Overdue")
+            .map(|(test, _)| format!("{} {}", test.id, field(Some(test), "name")))
+            .collect::<Vec<_>>();
+        if !overdue.is_empty() {
+            page.findings.insert(
+                0,
+                Finding {
+                    title: "validation tests with an overdue stage".to_owned(),
+                    items: overdue,
+                },
+            );
+        }
+
+        // The detail: the picked test, or the first test while nothing is picked.
+        let picked = match select {
+            Some(id) => tests.iter().find(|test| test.id == id),
+            None => tests.first(),
+        };
+        if let Some(test) = picked {
+            let mut fields = vec![
+                ("Test".to_owned(), Cell::text(field(Some(test), "name"))),
+                ("Kind".to_owned(), Cell::text(field(Some(test), "kind"))),
+                ("Status".to_owned(), Cell::pill(status_of(&states_of(test)))),
+                (
+                    "Proves".to_owned(),
+                    Cell::text(match field(Some(test), "linked").as_str() {
+                        "" => "no FMEA line named".to_owned(),
+                        linked => linked.to_owned(),
+                    }),
+                ),
+            ];
+            for (key, label) in [("owner", "Owner"), ("due", "Due")] {
+                if let Some(value) = test.text(key) {
+                    fields.push((label.to_owned(), Cell::text(value)));
+                }
+            }
+            for (stage, name) in STAGES {
+                fields.push((
+                    name.to_owned(),
+                    Cell::text(state_name(&field(Some(test), stage))),
+                ));
+            }
+            page.detail = Some(DetailPanel {
+                title: format!("Validation test {}", test.id),
+                fields,
+            });
+        }
+        Ok(())
     }
 }

@@ -19,6 +19,10 @@ fn title_case(word: &str) -> String {
         .unwrap_or_default()
 }
 
+fn label_of(report: &Row) -> String {
+    format!("{} {}", report.id, field(Some(report), "title"))
+}
+
 /// The 8D reports and their analysis entries, each report's entries in their order.
 struct Analyses {
     reports: Vec<Row>,
@@ -78,8 +82,9 @@ impl DemoApp {
         let modes = by_id(rows(&self.query_quality(FAILURE_MODE_TYPE, None, None)?));
         let actions = grouped(rows(&self.query_quality(ACTION_TYPE, None, None)?), "cause");
 
-        let (mut with_why, mut named, mut still_high) = (0, 0, 0);
+        let (mut with_why, mut named, mut still_high, mut checked) = (0, 0, 0, 0);
         let (mut without_why, mut without_root) = (Vec::new(), Vec::new());
+        let (mut unchecked, mut dead_end) = (Vec::new(), Vec::new());
         let mut table_rows = Vec::new();
         for report in &analyses.reports {
             let whys = analyses.of(report, "why");
@@ -96,10 +101,22 @@ impl DemoApp {
             if line.is_some_and(|line| line.priority() == "H") {
                 still_high += 1;
             }
+            checked += whys
+                .iter()
+                .filter(|why| why.text("gemba").is_some())
+                .count();
             if open && whys.is_empty() {
                 without_why.push(label);
             } else if open && root.is_none() {
                 without_root.push(label);
+            }
+            // The last why of an open report: was the place looked at, and was the cause there?
+            if open {
+                match whys.last().map(|why| why.text("gemba")) {
+                    Some(None) => unchecked.push(label_of(report)),
+                    Some(Some(result)) if result == "ok" => dead_end.push(label_of(report)),
+                    _ => {}
+                }
             }
             table_rows.push(TableRow {
                 id: report.id.clone(),
@@ -141,9 +158,14 @@ impl DemoApp {
                 fields.push(("Why".to_owned(), Cell::text("not asked yet")));
             }
             for why in whys {
+                let check = match why.text("gemba").as_deref() {
+                    Some("nok") => " [Gemba NOK: the cause is there, ask one why deeper]",
+                    Some(_) => " [Gemba OK: not the cause, this branch stops]",
+                    None => " [not checked at the Gemba]",
+                };
                 fields.push((
                     format!("Why {}", field(Some(why), "order")),
-                    Cell::text(field(Some(why), "text")),
+                    Cell::text(format!("{}{check}", field(Some(why), "text"))),
                 ));
             }
             match report
@@ -200,7 +222,7 @@ impl DemoApp {
             actions: vec![
                 PageAction {
                     label: "Ask why".to_owned(),
-                    command: "add-8d-analysis <8d-id> why <text>".to_owned(),
+                    command: "add-8d-analysis <8d-id> why <text> [--gemba=ok|nok]".to_owned(),
                 },
                 PageAction {
                     label: "Name root cause".to_owned(),
@@ -214,6 +236,7 @@ impl DemoApp {
             kpis: vec![
                 kpi("8D reports", analyses.reports.len(), "all", Tone::Blue),
                 kpi("With 5 Why", with_why, "at least one why", Tone::Green),
+                kpi("Checked at Gemba", checked, "whys seen at the place", Tone::Blue),
                 kpi("Root cause named", named, "a PFMEA cause", Tone::Green),
                 kpi(
                     "Root cause AP H",
@@ -241,6 +264,14 @@ impl DemoApp {
             detail,
             findings: [
                 ("open 8D reports without a 5 Why", without_why),
+                (
+                    "open 8D reports whose last why was not checked at the Gemba",
+                    unchecked,
+                ),
+                (
+                    "open 8D reports whose last why was OK at the Gemba: not the cause, try another branch",
+                    dead_end,
+                ),
                 (
                     "open 8D reports with whys but no root cause named",
                     without_root,

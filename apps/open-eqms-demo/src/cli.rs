@@ -7,7 +7,12 @@ pub const PRE_ALPHA_BANNER: &str =
     "Open-EQMS demo: pre-alpha, local, single-process, non-production reference application.";
 
 /// Commands that change Runtime state. Only these are recorded in the journal.
-const MUTATING_COMMANDS: [&str; 45] = [
+const MUTATING_COMMANDS: [&str; 96] = [
+    "add-equipment",
+    "add-record",
+    "set-record-status",
+    "set-record",
+    "import-object",
     "register-asset",
     "record-calibration",
     "transition-asset",
@@ -16,6 +21,7 @@ const MUTATING_COMMANDS: [&str; 45] = [
     "define-characteristic",
     "assign-characteristic",
     "record-value",
+    "mark-value-wrong",
     "add-dependency",
     "end-assignment",
     "add-control",
@@ -28,9 +34,52 @@ const MUTATING_COMMANDS: [&str; 45] = [
     "add-evidence",
     "validate-action",
     "add-msa-study",
+    "add-type1-study",
+    "add-attribute-study",
     "set-kpi-target",
     "add-production-order",
     "report-production",
+    "report-scrap",
+    "report-shift",
+    "add-analysis-item",
+    "add-department-document",
+    "load-department-documents",
+    "receive-lot",
+    "issue-lot",
+    "add-receiving-inspection",
+    "add-sample-check",
+    "add-calibration",
+    "add-delivery",
+    "add-management-review",
+    "add-customer",
+    "convert-prospect",
+    "add-sales-order",
+    "set-sales-order-status",
+    "log-meeting-item",
+    "close-meeting-item",
+    "report-downtime",
+    "record-waste",
+    "add-catalog-failure",
+    "use-catalog-failure",
+    "set-catalog-failure",
+    "add-function",
+    "set-function-status",
+    "add-poka-yoke",
+    "set-poka-yoke-status",
+    "add-drawing",
+    "set-drawing-status",
+    "add-bom-item",
+    "add-process-bom-item",
+    "derive-process-bom",
+    "add-ppap-part",
+    "add-ppap-submission",
+    "set-ppap-element",
+    "set-ppap-result",
+    "add-project-document",
+    "add-requirement",
+    "cover-requirement",
+    "add-validation-test",
+    "set-validation-stage",
     "set-order-status",
     "add-maintenance",
     "set-maintenance-status",
@@ -41,6 +90,8 @@ const MUTATING_COMMANDS: [&str; 45] = [
     "set-claim-step",
     "add-claim-cause",
     "close-claim",
+    "issue-notice",
+    "record-decision",
     "open-8d",
     "set-8d-step",
     "add-8d-analysis",
@@ -99,6 +150,19 @@ pub fn is_mutating(command: &str) -> bool {
 
 pub fn is_help_request(args: &[String]) -> bool {
     args.is_empty() || args[0] == "--help" || args[0] == "help"
+}
+
+/// What a set of documents was asked for, as the trace in the foot of each says it: `make`, the
+/// command and its words, separated by ` :: `, without the folder (where they are put does not
+/// change what they say).
+fn make_source(args: &[String]) -> String {
+    let mut words = vec!["make".to_owned()];
+    words.extend(
+        args.iter()
+            .filter(|arg| !arg.starts_with("--folder="))
+            .cloned(),
+    );
+    words.join(" :: ")
 }
 
 /// Runs one command against the app and returns what it would print.
@@ -169,7 +233,15 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
                 CommandOutput::from_result(app.record_value(assignment, value, &args[3..]))
             }
             _ => CommandOutput::usage(
-                "record-value requires <assignment-id> <value> --basis=<basis> --reference=<..> [--assessor=..] [--rationale=..]",
+                "record-value requires <assignment-id> <value> --basis=<basis> --reference=<..> [--assessor=..] [--rationale=..] [--gauge=<equipment-id>] [--date=YYYY-MM-DD] [--sample=<part or batch>]",
+            ),
+        },
+        "mark-value-wrong" => match (args.get(1), args.get(2)) {
+            (Some(assignment), Some(reading)) => {
+                CommandOutput::from_result(app.mark_value_wrong(assignment, reading, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "mark-value-wrong requires <assignment-id> <value-no> --reason=<why>",
             ),
         },
         "add-dependency" => match (args.get(1), args.get(2), args.get(3)) {
@@ -301,12 +373,475 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
         "add-production-order" => match args.get(1) {
             Some(title) => CommandOutput::from_result(app.add_production_order(title, &args[2..])),
             None => CommandOutput::usage(
-                "add-production-order requires <title> --product=.. --quantity=N --due=YYYY-MM-DD [--machine=<asset-id>] [--customer=..]",
+                "add-production-order requires <title> --product=.. --quantity=N --due=YYYY-MM-DD [--machine=<asset-id>] [--customer=..] [--work-order=<number>] [--mix=..] [--line=..] [--start=YYYY-MM-DD] [--end=YYYY-MM-DD]",
             ),
         },
         "report-production" => match (args.get(1), args.get(2)) {
             (Some(order), Some(done)) => CommandOutput::from_result(app.report_production(order, done)),
             _ => CommandOutput::usage("report-production requires <order-id> <number-done>"),
+        },
+        "add-analysis-item" => match args.get(1) {
+            Some(title) => CommandOutput::from_result(app.add_analysis_item(title, &args[2..])),
+            None => CommandOutput::usage(
+                "add-analysis-item requires <title> --method=pestel|swot --category=.. [--importance=1..5] [--direction=positive|negative|neutral] [--owner=..] [--review=YYYY-MM-DD] [--note=..] [--from=<pestel item>]; pestel categories: political, economic, social, technological, environmental, legal; swot: strength, weakness, opportunity, threat",
+            ),
+        },
+        "add-department-document" => match args.get(1) {
+            Some(title) => {
+                CommandOutput::from_result(app.add_department_document(title, &args[2..]))
+            }
+            None => CommandOutput::usage(
+                "add-department-document requires <title> --from=<department> --to=<departments, comma separated> [--when=..] [--app=<page or command that makes it>] [--note=..]",
+            ),
+        },
+        "load-department-documents" => {
+            CommandOutput::from_result(app.load_department_documents())
+        }
+        "receive-lot" => match args.get(1) {
+            Some(material) => CommandOutput::from_result(app.receive_lot(material, &args[2..])),
+            None => CommandOutput::usage(
+                "receive-lot requires <material> --lot=<lot number> --date=YYYY-MM-DD --quantity=N [--location=..] [--supplier=..] [--expires=YYYY-MM-DD]",
+            ),
+        },
+        "issue-lot" => match (args.get(1), args.get(2)) {
+            (Some(lot), Some(quantity)) => {
+                CommandOutput::from_result(app.issue_lot(lot, quantity, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "issue-lot requires <lot-id> <quantity> --date=YYYY-MM-DD [--order=<production order>] [--reason=..] (first in, first out: an older lot in stock needs a reason)",
+            ),
+        },
+        "add-receiving-inspection" => match args.get(1) {
+            Some(material) => {
+                CommandOutput::from_result(app.add_receiving_inspection(material, &args[2..]))
+            }
+            None => CommandOutput::usage(
+                "add-receiving-inspection requires <material> --supplier=.. --date=YYYY-MM-DD --delivered=N --checked=N --result=accepted|accepted_with_deviation|rejected [--delivery-note=..] [--findings=..] [--inspector=..]",
+            ),
+        },
+        "add-sample-check" => match args.get(1) {
+            Some(characteristic) => {
+                CommandOutput::from_result(app.add_sample_check(characteristic, &args[2..]))
+            }
+            None => CommandOutput::usage(
+                "add-sample-check requires <characteristic> --kind=visual|measurement --subject=<product or order> --sample=<number> --date=YYYY-MM-DD; a measurement needs --measured and --lower/--upper (the result follows from them), a visual check needs --result=pass|fail; [--nominal=..] [--unit=..] [--inspector=..] [--note=..] [--order=<production order>]",
+            ),
+        },
+        "add-calibration" => match args.get(1) {
+            Some(equipment) => CommandOutput::from_result(app.add_calibration(equipment, &args[2..])),
+            None => CommandOutput::usage(
+                "add-calibration requires <equipment> --date=YYYY-MM-DD --next=YYYY-MM-DD --result=pass|adjusted|fail [--standard=..] [--by=..] [--certificate=..]",
+            ),
+        },
+        "add-delivery" => match args.get(1) {
+            Some(note) => CommandOutput::from_result(app.add_delivery(note, &args[2..])),
+            None => CommandOutput::usage(
+                "add-delivery requires <delivery note number> --order=<order of the customer> --date=YYYY-MM-DD --quantity=N [--carrier=..]; the last pieces close the order",
+            ),
+        },
+        "add-management-review" => match args.get(1) {
+            Some(title) => CommandOutput::from_result(app.add_management_review(title, &args[2..])),
+            None => CommandOutput::usage(
+                "add-management-review requires <title> --date=YYYY-MM-DD [--attendees=..] [--inputs=..] [--decisions=..] [--actions=..] [--next=YYYY-MM-DD]",
+            ),
+        },
+        "add-customer" => match args.get(1) {
+            Some(name) => CommandOutput::from_result(app.add_customer(name, &args[2..])),
+            None => CommandOutput::usage(
+                "add-customer requires <name> --code=<customer code> [--country=..] [--contact=..] [--note=..]",
+            ),
+        },
+        "convert-prospect" => match args.get(1) {
+            Some(id) => CommandOutput::from_result(app.convert_prospect(id, &args[2..])),
+            None => CommandOutput::usage(
+                "convert-prospect requires <prospect id> --code=<customer code>: the prospect becomes a customer",
+            ),
+        },
+        "add-sales-order" => match args.get(1) {
+            Some(number) => CommandOutput::from_result(app.add_sales_order(number, &args[2..])),
+            None => CommandOutput::usage(
+                "add-sales-order requires <the customer's order number> --customer=<id or code> --date=YYYY-MM-DD --product=.. --quantity=N --delivery=YYYY-MM-DD [--product-code=..] [--order=<production order>]",
+            ),
+        },
+        "set-sales-order-status" => match (args.get(1), args.get(2)) {
+            (Some(id), Some(status)) => {
+                CommandOutput::from_result(app.set_sales_order_status(id, status, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "set-sales-order-status requires <order-id> <in_production|delivered|cancelled> [--order=<production order>]",
+            ),
+        },
+        "log-meeting-item" => match args.get(1) {
+            Some(topic) => CommandOutput::from_result(app.log_meeting_item(topic, &args[2..])),
+            None => CommandOutput::usage(
+                "log-meeting-item requires <topic> --meeting=production|quality --date=YYYY-MM-DD [--discussed=..] [--kind=profile|line|event] [--line=..] [--product=..] [--work-order=<number>] [--customer=..] [--shift=..] [--status=realised|partial|not_realised|continues] [--responsible=..] [--department=..] [--plan=..] [--done=..] [--comment=..] [--downtime=minutes] [--order=<id>]",
+            ),
+        },
+        "close-meeting-item" => match args.get(1) {
+            Some(item) => CommandOutput::from_result(app.close_meeting_item(item, &args[2..])),
+            None => CommandOutput::usage(
+                "close-meeting-item requires <item-id> --done=YYYY-MM-DD [--status=..] [--comment=..]",
+            ),
+        },
+        "report-shift" => match args.get(1) {
+            Some(order) => CommandOutput::from_result(app.report_shift(order, &args[2..])),
+            None => CommandOutput::usage(
+                "report-shift requires <order-id> --date=YYYY-MM-DD --shift=.. --outcome=realised|partial|not_realised|continues [--quantity=N] [--note=..]",
+            ),
+        },
+        "report-scrap" => match (args.get(1), args.get(2)) {
+            (Some(order), Some(quantity)) => {
+                CommandOutput::from_result(app.report_scrap(order, quantity, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "report-scrap requires <order-id> <pieces> --reason=material|setup|tool|process|handling|other [--note=..]",
+            ),
+        },
+        "add-equipment" => match args.get(1) {
+            Some(name) => CommandOutput::from_result(app.add_equipment(name, &args[2..])),
+            None => CommandOutput::usage(
+                "add-equipment requires <name> [--class=machine|robot|tool|fixture|measuring_equipment|generic] [--location=..] [--maker=..] [--model=..] [--serial=..]",
+            ),
+        },
+        "report-downtime" => match (args.get(1), args.get(2)) {
+            (Some(machine), Some(minutes)) => {
+                CommandOutput::from_result(app.report_downtime(machine, minutes, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "report-downtime requires <machine-id> <minutes> --reason=breakdown|changeover|material_shortage|no_operator|quality_stop|planned_stop|other [--order=<order-id>] [--date=YYYY-MM-DD] [--note=..]",
+            ),
+        },
+        "record-waste" => match (args.get(1), args.get(2)) {
+            (Some(scrap), Some(kg)) => {
+                CommandOutput::from_result(app.record_waste(scrap, kg, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "record-waste requires <scrap-id> <kg> --disposition=reuse|rework|recycle|recovery|disposal --stream=<name> [--contractor=..]",
+            ),
+        },
+        "add-catalog-failure" => match (args.get(1), args.get(2)) {
+            (Some(area), Some(mode)) => {
+                CommandOutput::from_result(app.add_catalog_failure(area, mode, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "add-catalog-failure requires <area> <failure mode> --effect=.. --severity=1..10 [--cause=..]   (area: production, maintenance, quality, design, ehs, logistics)",
+            ),
+        },
+        "set-catalog-failure" => match args.get(1) {
+            Some(pattern) => CommandOutput::from_result(app.set_catalog_failure(pattern, &args[2..])),
+            None => CommandOutput::usage(
+                "set-catalog-failure requires <pattern-id> [--mode=..] [--effect=..] [--cause=..] [--severity=1..10] (--cause=- takes it away)",
+            ),
+        },
+        "use-catalog-failure" => match (args.get(1), args.get(2)) {
+            (Some(pattern), Some(assignment)) => {
+                CommandOutput::from_result(app.use_catalog_failure(pattern, assignment, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "use-catalog-failure requires <pattern-id> <assignment-id> [--effect-level=local|subsequent|system|end]",
+            ),
+        },
+        "add-function" => match args.get(1) {
+            Some(name) => CommandOutput::from_result(app.add_function(name, &args[2..])),
+            None => CommandOutput::usage("add-function requires <what it does> [--element=..]"),
+        },
+        "set-function-status" => match (args.get(1), args.get(2)) {
+            (Some(id), Some(status)) => CommandOutput::from_result(app.set_function_status(id, status)),
+            _ => CommandOutput::usage("set-function-status requires <function-id> <active|retired>"),
+        },
+        "add-poka-yoke" => match (args.get(1), args.get(2)) {
+            (Some(mode), Some(name)) => {
+                CommandOutput::from_result(app.add_poka_yoke(mode, name, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "add-poka-yoke requires <failure-mode-id> <name> --mechanism=.. --reaction=.. [--kind=prevention|detection|prevention_and_detection] [--cause=<cause-id>] [--target=0..100]",
+            ),
+        },
+        "add-record" => match (args.get(1), args.get(2)) {
+            (Some(register), Some(name)) => {
+                CommandOutput::from_result(app.add_record(register, name, &args[3..]))
+            }
+            _ => CommandOutput::usage(format!(
+                "add-record requires <{}> <name> [--field=value ...] (the fields are on the page of the register)",
+                crate::registers_model::register_slugs()
+            )),
+        },
+        "set-record" => match args.get(1) {
+            Some(id) => CommandOutput::from_result(app.set_record(id, &args[2..])),
+            None => CommandOutput::usage(
+                "set-record requires <record-id> [--new-name=..] [--field=value] (--field=- takes a value away)",
+            ),
+        },
+        "set-record-status" => match (args.get(1), args.get(2)) {
+            (Some(id), Some(status)) => CommandOutput::from_result(app.set_record_status(id, status)),
+            _ => CommandOutput::usage("set-record-status requires <record-id> <status> (the statuses are on the page of the register)"),
+        },
+        "set-poka-yoke-status" => match (args.get(1), args.get(2)) {
+            (Some(id), Some(status)) => CommandOutput::from_result(app.set_poka_yoke_status(id, status)),
+            _ => CommandOutput::usage("set-poka-yoke-status requires <poka-yoke-id> <proposed|planned|implemented|verified>"),
+        },
+        "add-drawing" => match args.get(1) {
+            Some(number) => CommandOutput::from_result(app.add_drawing(number, &args[2..])),
+            None => CommandOutput::usage(
+                "add-drawing requires <number> --title=.. --product=.. [--revision=A] [--kind=part|assembly|installation|other] [--file=..] [--bom=yes|no]",
+            ),
+        },
+        "set-drawing-status" => match (args.get(1), args.get(2)) {
+            (Some(drawing), Some(status)) => {
+                CommandOutput::from_result(app.set_drawing_status(drawing, status))
+            }
+            _ => CommandOutput::usage("set-drawing-status requires <drawing-id> <draft|released|obsolete>"),
+        },
+        "add-bom-item" => match args.get(1) {
+            Some(product) => CommandOutput::from_result(app.add_bom_item(product, &args[2..])),
+            None => CommandOutput::usage(
+                "add-bom-item requires <product> --part=.. --description=.. --quantity=N [--unit=pcs] [--parent=<item-id>] [--drawing=<drawing-id>]",
+            ),
+        },
+        "add-process-bom-item" => match args.get(1) {
+            Some(product) => CommandOutput::from_result(app.add_process_bom_item(product, &args[2..])),
+            None => CommandOutput::usage(
+                "add-process-bom-item requires <product> --operation=.. (--item=.. --quantity=N | --from=<product BOM item>) [--unit=pcs]",
+            ),
+        },
+        "derive-process-bom" => match args.get(1) {
+            Some(product) => CommandOutput::from_result(app.derive_process_bom(product, &args[2..])),
+            None => CommandOutput::usage("derive-process-bom requires <product> --operation=.."),
+        },
+        "add-ppap-part" => match args.get(1) {
+            Some(number) => CommandOutput::from_result(app.add_ppap_part(number, &args[2..])),
+            None => CommandOutput::usage(
+                "add-ppap-part requires <part-number> --name=.. [--customer=..] [--supplier=..] [--supplier-code=..]",
+            ),
+        },
+        "add-ppap-submission" => match args.get(1) {
+            Some(part) => CommandOutput::from_result(app.add_ppap_submission(part, &args[2..])),
+            None => CommandOutput::usage(
+                "add-ppap-submission requires <part-id> [--level=1..5] [--revision=A] [--reason=..]",
+            ),
+        },
+        "set-ppap-element" => match args.get(1) {
+            Some(element) => CommandOutput::from_result(app.set_ppap_element(element, &args[2..])),
+            None => CommandOutput::usage(
+                "set-ppap-element requires <element-id> [--status=submit|retain|customer|not_applicable] [--include=yes|no] [--file=..] [--notes=..]",
+            ),
+        },
+        "set-ppap-result" => match (args.get(1), args.get(2)) {
+            (Some(submission), Some(result)) => {
+                CommandOutput::from_result(app.set_ppap_result(submission, result))
+            }
+            _ => CommandOutput::usage("set-ppap-result requires <submission-id> <approved|rejected|interim>"),
+        },
+        "add-project-document" => match (args.get(1), args.get(2)) {
+            (Some(kind), Some(title)) => {
+                CommandOutput::from_result(app.add_project_document(kind, title, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "add-project-document requires <scope|statement> <title> --body=<text>",
+            ),
+        },
+        "add-requirement" => match args.get(1) {
+            Some(requirement) => {
+                CommandOutput::from_result(app.add_requirement(requirement, &args[2..]))
+            }
+            None => CommandOutput::usage(
+                "add-requirement requires <text> [--priority=must|should|could] [--source=..]",
+            ),
+        },
+        "cover-requirement" => match (args.get(1), args.get(2)) {
+            (Some(requirement), Some(assignment)) => {
+                CommandOutput::from_result(app.cover_requirement(requirement, assignment))
+            }
+            _ => CommandOutput::usage("cover-requirement requires <requirement-id> <assignment-id>"),
+        },
+        "add-validation-test" => match args.get(1) {
+            Some(name) => CommandOutput::from_result(app.add_validation_test(name, &args[2..])),
+            None => CommandOutput::usage(
+                "add-validation-test requires <name> [--kind=functional|environmental|durability|reliability|other] [--linked=<id>,<id>] [--owner=..] [--due=YYYY-MM-DD]",
+            ),
+        },
+        "set-validation-stage" => match (args.get(1), args.get(2), args.get(3)) {
+            (Some(test), Some(stage), Some(state)) => {
+                CommandOutput::from_result(app.set_validation_stage(test, stage, state))
+            }
+            _ => CommandOutput::usage(
+                "set-validation-stage requires <test-id> <concept|design|prototype|verification|validation|release> <not_started|in_execution|completed|overdue>",
+            ),
+        },
+        "import-object" => match (args.get(1), args.get(2)) {
+            (Some(type_name), Some(old_id)) => {
+                CommandOutput::from_result(app.import_object(type_name, old_id, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "import-object requires <type> <id-in-the-file> [name=value ...] (import-container writes these lines)",
+            ),
+        },
+        "import-customers" | "import-meetings" | "import-events" | "import-tolerances" | "import-emails" | "import-documents" => CommandOutput::usage(
+            "import-customers, import-meetings, import-events, import-tolerances <file.csv | .xlsx | .ods>, import-emails <message.eml | box.mbox | folder of .eml> and import-documents <file | folder> run through the session (the window, the shell or the browser), not as a single command",
+        ),
+        "import-fmea" | "import-ppap" => CommandOutput::usage(
+            "import-fmea <open_fmea.container> and import-ppap <open_ppap_backup.json> run through the session (the window, the shell or the browser), not as a single command",
+        ),
+        "import-aqdef" => CommandOutput::usage(
+            "import-aqdef <measurements.dfq> runs through the session (the window, the shell or the browser), not as a single command",
+        ),
+        "import-container" => CommandOutput::usage(
+            "import-container <file.json> runs through the session (the window, the shell or the browser), not as a single command",
+        ),
+        "export-container" => match args.get(1) {
+            Some(path) => match app.export_container() {
+                Ok((json, count)) => match std::fs::write(path, &json) {
+                    Ok(()) => CommandOutput::ok(format!(
+                        "exported the container to {path}: {count} objects (JSON, as open_eqms.container)"
+                    )),
+                    Err(error) => {
+                        CommandOutput::from_result(Err(format!("cannot write {path}: {error}")))
+                    }
+                },
+                Err(error) => CommandOutput::from_result(Err(error)),
+            },
+            None => CommandOutput::usage("export-container requires <file.json>"),
+        },
+        "export-html" => match args.get(1) {
+            Some(path) => match app.export_html() {
+                Ok((html, count)) => match std::fs::write(path, &html) {
+                    Ok(()) => CommandOutput::ok(format!(
+                        "wrote {path}: all pages and the container ({count} objects) in one HTML file, {} bytes",
+                        html.len()
+                    )),
+                    Err(error) => {
+                        CommandOutput::from_result(Err(format!("cannot write {path}: {error}")))
+                    }
+                },
+                Err(error) => CommandOutput::from_result(Err(error)),
+            },
+            None => CommandOutput::usage("export-html requires <file.html>"),
+        },
+        "report" if args.len() == 2 && args[1] == "record" => CommandOutput::from_result(
+            app.measurement_records().map(|found| {
+                let mut said = "measurement reports: report record <id>\n".to_owned();
+                for (id, words) in found {
+                    said.push_str(&format!("  {id}  {words}\n"));
+                }
+                said
+            }),
+        ),
+        "report" if args.len() == 2 && args[1] == "batch" => {
+            let mut said = "parts and batches measured: report batch \"<name>\"\n".to_owned();
+            for sample in app.measured_samples() {
+                said.push_str(&format!("  {sample}\n"));
+            }
+            CommandOutput::ok(said)
+        }
+        "report" => match extract_option(&args[1..], "select")
+            .and_then(|(select, rest)| extract_option(&rest, "file").map(|(file, rest)| (select, file, rest)))
+            .and_then(|(select, file, rest)| {
+                extract_option(&rest, "notes").map(|(notes, rest)| (select, file, notes, rest))
+            })
+            .and_then(|(select, file, notes, rest)| {
+                extract_option(&rest, "sections").map(|(sections, rest)| (select, file, notes, sections, rest))
+            }) {
+            Ok((select, file, notes, sections, rest))
+                if rest.len() == 2 || (rest.len() == 1 && matches!(rest[0].as_str(), "management" | "slides")) =>
+            {
+                let arg = match sections.as_deref() {
+                    Some(sections) if rest.len() == 1 => sections,
+                    _ => rest.get(1).map_or("", String::as_str),
+                };
+                let select = if rest[0] == "management" { notes } else { select };
+                match app.report(&rest[0], arg, select.as_deref()) {
+                    Ok((name, bytes)) => {
+                        let path = file.unwrap_or(name);
+                        match std::fs::write(&path, &bytes) {
+                            Ok(()) => CommandOutput::ok(format!(
+                                "wrote the report {path} ({} bytes, PDF)",
+                                bytes.len()
+                            )),
+                            Err(error) => CommandOutput::from_result(Err(format!(
+                                "cannot write {path}: {error}"
+                            ))),
+                        }
+                    }
+                    Err(error) => CommandOutput::from_result(Err(error)),
+                }
+            }
+            Ok(_) => CommandOutput::usage(
+                "report page <page-id> [--select=<record-id>] [--file=<report.pdf>] | report record [<record-id>] [--file=..] | report batch [<part or batch>] [--file=..] | report minutes <YYYY-MM-DD> [--file=..] | report management [--sections=kpi,claims,..] [--notes=<remarks for the cover>] [--file=..] | report slides [--sections=..] [--file=..]",
+            ),
+            Err(message) => CommandOutput::usage(message),
+        },
+        "make-documents" => match extract_option(&args[1..], "folder") {
+            Ok((folder, rest)) if rest.len() <= 1 => {
+                let folder = folder.unwrap_or_else(|| app.documents_folder());
+                let source = make_source(args);
+                let position = app.history_last_position();
+                CommandOutput::from_result(crate::pdf::traced(&source, position, || {
+                    app.make_documents(&folder, rest.first().map(String::as_str))
+                }))
+            }
+            Ok(_) => CommandOutput::usage("make-documents [<document-id>] [--folder=<folder>]"),
+            Err(message) => CommandOutput::usage(message),
+        },
+        "make-supplier-package" => match extract_option(&args[1..], "folder") {
+            Ok((folder, rest)) if rest.len() == 1 => {
+                let source = make_source(args);
+                let position = app.history_last_position();
+                CommandOutput::from_result(crate::pdf::traced(&source, position, || {
+                    app.make_supplier_package(&rest[0], folder.as_deref())
+                }))
+            }
+            Ok(_) => CommandOutput::usage(
+                "make-supplier-package <ppap-submission-or-part-id> [--folder=<folder>]",
+            ),
+            Err(message) => CommandOutput::usage(message),
+        },
+        "link-part" => CommandOutput::usage(
+            "link-part <part-id-or-number> [<record-id> ...] [--page=<page-id>]: run by the window, the browser or the shell session; it records the links",
+        ),
+        "register-forms" => CommandOutput::usage(
+            "register-forms is run by the window, the browser or the shell session: it records the forms",
+        ),
+        "make-medical-file" => match extract_option(&args[1..], "folder") {
+            Ok((folder, rest)) if rest.is_empty() => {
+                let source = make_source(args);
+                let position = app.history_last_position();
+                CommandOutput::from_result(crate::pdf::traced(&source, position, || {
+                    app.make_medical_file(folder.as_deref())
+                }))
+            }
+            Ok(_) => CommandOutput::usage("make-medical-file [--folder=<folder>]"),
+            Err(message) => CommandOutput::usage(message),
+        },
+        "make-ppap" => match extract_option(&args[1..], "folder") {
+            Ok((folder, rest)) if rest.len() == 1 => {
+                let source = make_source(args);
+                let position = app.history_last_position();
+                CommandOutput::from_result(crate::pdf::traced(&source, position, || {
+                    app.make_ppap(&rest[0], folder.as_deref())
+                }))
+            }
+            Ok(_) => CommandOutput::usage(
+                "make-ppap <ppap-submission-or-part-id> [--folder=<folder>]",
+            ),
+            Err(message) => CommandOutput::usage(message),
+        },
+        "ai-lead" => match args.get(1).map(String::as_str) {
+            None | Some("status") => CommandOutput::ok(format!(
+                "AI leads the project: {}",
+                if app.ai_lead() { "on" } else { "off" }
+            )),
+            Some(choice @ ("on" | "off")) => {
+                app.set_ai_lead(choice == "on");
+                CommandOutput::ok(format!(
+                    "AI leads the project: {choice}{}",
+                    if choice == "on" {
+                        " (an AI may read the brief and send commands over the local address)"
+                    } else {
+                        ""
+                    }
+                ))
+            }
+            _ => CommandOutput::usage("ai-lead [on|off|status]"),
         },
         "set-order-status" => match (args.get(1), args.get(2)) {
             (Some(order), Some(status)) => {
@@ -368,6 +903,18 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
                 "add-claim-cause requires <claim-id> <failure> --cause=.. --category=man|machine|method|material|measurement|environment --severity=1-10 --action=.. [--focus=yes|no] [--responsible=..] [--due=YYYY-MM-DD] [--comment=..]",
             ),
         },
+        "issue-notice" => match args.get(1) {
+            Some(claim) => CommandOutput::from_result(app.issue_notice(claim, &args[2..])),
+            None => CommandOutput::usage(
+                "issue-notice requires <claim-id> --date=YYYY-MM-DD [--kind=claim|scrap|other] [--content=..] [--informed=..] [--by=..]",
+            ),
+        },
+        "record-decision" => match args.get(1) {
+            Some(claim) => CommandOutput::from_result(app.record_decision(claim, &args[2..])),
+            None => CommandOutput::usage(
+                "record-decision requires <claim-id> --date=YYYY-MM-DD --justified=yes|no [--credit=N] [--actions=..] [--eight-d=required|not_required] [--defect=<pattern>]",
+            ),
+        },
         "close-claim" => match (args.get(1), args.get(2)) {
             (Some(claim), Some(lessons)) => CommandOutput::from_result(app.close_claim(claim, lessons)),
             _ => CommandOutput::usage("close-claim requires <claim-id> <lessons-learned>"),
@@ -378,10 +925,30 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
             }
             _ => CommandOutput::usage("set-kpi-target requires <kpi-id> <target> [--warning=<number>]"),
         },
+        "add-attribute-study" => match args.get(1) {
+            Some(title) => CommandOutput::from_result(app.add_attribute_study(title, &args[2..])),
+            None => CommandOutput::usage(
+                "add-attribute-study requires <title> --appraisers=N --parts=N --trials=N --reference=<1|0,..> --values=<1|0,..> --date=YYYY-MM-DD [--gauge=<id>] [--control=<id>]",
+            ),
+        },
+        "measure-attribute" => CommandOutput::ok(
+            "An attribute study is answered with the button \"Attribute study\", in the window or \
+             in the browser.\nIn the shell, record a finished one with add-attribute-study.\n",
+        ),
+        "add-type1-study" => match args.get(1) {
+            Some(title) => CommandOutput::from_result(app.add_type1_study(title, &args[2..])),
+            None => CommandOutput::usage(
+                "add-type1-study requires <title> --gauge=<id> --reference=<number> --tolerance=<number> --values=<numbers> --date=YYYY-MM-DD [--control=<id>] [--resolution=<number>]",
+            ),
+        },
+        "measure-type1" => CommandOutput::ok(
+            "A type 1 study is measured with the button \"Type 1 study\", in the window or in the \
+             browser.\nIn the shell, record a finished one with add-type1-study.\n",
+        ),
         "add-msa-study" => match args.get(1) {
             Some(title) => CommandOutput::from_result(app.add_msa_study(title, &args[2..])),
             None => CommandOutput::usage(
-                "add-msa-study requires <title> --appraisers=N --parts=N --trials=N --values=<numbers> --date=YYYY-MM-DD [--control=<id>] [--tolerance=<number>]",
+                "add-msa-study requires <title> --appraisers=N --parts=N --trials=N --values=<numbers> --date=YYYY-MM-DD [--control=<id>] [--gauge=<id>] [--tolerance=<number>]",
             ),
         },
         "validate-action" => match (args.get(1), args.get(2)) {
@@ -405,11 +972,11 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
             _ => CommandOutput::usage("set-8d-step requires <8d-id> <D0..D8> <text>"),
         },
         "add-8d-analysis" => match (args.get(1), args.get(2), args.get(3)) {
-            (Some(report), Some(kind), Some(text)) if args.len() == 4 => {
-                CommandOutput::from_result(app.add_eight_d_analysis(report, kind, text))
+            (Some(report), Some(kind), Some(text)) => {
+                CommandOutput::from_result(app.add_eight_d_analysis(report, kind, text, &args[4..]))
             }
             _ => CommandOutput::usage(
-                "add-8d-analysis requires <8d-id> <why|man|machine|method|material|measurement|environment> <text>",
+                "add-8d-analysis requires <8d-id> <why|man|machine|method|material|measurement|environment> <text> [--gemba=ok|nok]",
             ),
         },
         "set-8d-root-cause" => match (args.get(1), args.get(2)) {
@@ -525,6 +1092,15 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
             Some(assignment) => CommandOutput::from_result(app.show_value_history(assignment)),
             None => CommandOutput::usage("value-history requires <assignment-id>"),
         },
+        // Measuring is a sheet of the window and the browser; the shell says what is on it.
+        "measure" => match args.get(1) {
+            Some(assignment) => CommandOutput::from_result(app.show_measure(assignment)),
+            None => CommandOutput::usage("measure requires <assignment-id>"),
+        },
+        "measure-study" => CommandOutput::ok(
+            "A study is measured with the button \"Measure study\", in the window or in the \
+             browser.\nIn the shell, record a finished one with add-msa-study.\n",
+        ),
         "export-history" => CommandOutput::from_result(app.export_history()),
         "run-demo" => CommandOutput::ok(app.run_demo()),
         other => CommandOutput::usage(format!("unknown command: {other}\n{}", help_text())),
@@ -634,6 +1210,7 @@ pub fn help_text() -> String {
     [
         PRE_ALPHA_BANNER,
         "Commands:",
+        "  add-equipment <name> [--class=machine] [--location=..] [--maker=..] [--model=..] [--serial=..]",
         "  register-asset [--field=value]",
         "  record-calibration [--field=value]",
         "  transition-asset <asset-id> <node>",
@@ -648,7 +1225,8 @@ pub fn help_text() -> String {
         "  add-subject <name> <level> [--parent=<subject-id>]",
         "  define-characteristic <name> --kind=.. --value-space=.. [--domain=..] [--significance=..] [--unit=..]",
         "  assign-characteristic <characteristic-id> <subject-id> [--role=..] [--requirement=..]",
-        "  record-value <assignment-id> <value> --basis=.. --reference=.. [--assessor=.. --rationale=..]",
+        "  record-value <assignment-id> <value> --basis=.. --reference=.. [--assessor=.. --rationale=..] [--gauge=.. --date=.. --sample=<part or batch>]",
+        "  mark-value-wrong <assignment-id> <value-no> --reason=..   (the value stays in the history and counts no more)",
         "  add-dependency <cause-id> <effect-id> <kind> [--evidence=..] [--direction=..] [--note=..]",
         "  end-assignment <assignment-id> --reason=<text>",
         "  show-characteristics [<subject-id>] [--as-of=<point>]",
@@ -674,8 +1252,47 @@ pub fn help_text() -> String {
         "  set-prevention <cause-id> <prevention> [--occurrence=<1-10>]",
         "  correct-text <line-id> [--part=..] [--mode=..] [--cause=..] ...   fix wording; the old text stays in the history",
         "  add-evidence <action-or-control-id> <title> --kind=test|measurement|capability_study|audit|inspection|trial_run|document --result=pass|fail|inconclusive --date=YYYY-MM-DD [--reference=..]",
-        "  add-production-order <title> --product=.. --quantity=N --due=YYYY-MM-DD [--machine=<asset-id>] [--customer=..]   a production order, planned",
+        "  add-production-order <title> --product=.. --quantity=N --due=YYYY-MM-DD [--machine=<asset-id>] [--customer=..] [--work-order=<number>] [--mix=..] [--line=..] [--start=..] [--end=..]   a production order, planned",
+        "  add-analysis-item <title> --method=pestel|swot --category=.. [--importance=1..5] [--direction=..] [--owner=..] [--review=..] [--from=<pestel item>]   an item of the PESTEL or SWOT analysis\n  add-receiving-inspection <material> --supplier=.. --date=.. --delivered=N --checked=N --result=accepted|accepted_with_deviation|rejected [--findings=..]   inspection of a delivery\n  add-sample-check <characteristic> --kind=visual|measurement --subject=.. --sample=.. --date=.. [--lower=..] [--upper=..] [--measured=..] [--result=pass|fail]   a visual or measured check of a sample\n  add-calibration <equipment> --date=.. --next=.. --result=pass|adjusted|fail   calibration of measuring equipment\n  add-delivery <delivery note> --order=<order of the customer> --date=.. --quantity=N   a delivery; the last pieces close the order\n  add-management-review <title> --date=.. [--attendees=..] [--decisions=..] [--actions=..] [--next=..]\n  add-department-document <title> --from=.. --to=.. [--when=..] [--app=..]   a document one department makes for others\n  load-department-documents   the usual documents of a plant, those not in the register yet\n  receive-lot <material> --lot=.. --date=.. --quantity=N [--location=..] [--supplier=..]   a lot comes into stock\n  issue-lot <lot-id> <quantity> --date=.. [--order=..] [--reason=..]   issue from a lot, first in first out",
+        "  add-customer <name> --code=.. [--country=..] [--contact=..] [--note=..]   a customer with its code\n  convert-prospect <prospect id> --code=..   a prospect becomes a customer with that code\n  add-sales-order <number> --customer=<id or code> --date=.. --product=.. --quantity=N --delivery=.. [--product-code=..] [--order=<production order>]   an order a customer placed\n  set-sales-order-status <order-id> <in_production|delivered|cancelled> [--order=..]",
+        "  log-meeting-item <topic> --meeting=production|quality --date=YYYY-MM-DD [--line=..] [--product=..] [--work-order=<number>] [--shift=..] [--status=..] [--responsible=..] [--department=..] [--plan=..] [--downtime=minutes] ...   an item of the daily production or weekly quality meeting\n  close-meeting-item <item-id> --done=YYYY-MM-DD [--status=..] [--comment=..]   the item is done",
+        "  report-shift <order-id> --date=YYYY-MM-DD --shift=.. --outcome=realised|partial|not_realised|continues [--quantity=N] [--note=..]   how a shift went on an order of the plan",
         "  report-production <order-id> <number-done>   how many are done; the first starts the order, the last completes it",
+        "  report-scrap <order-id> <pieces> --reason=material|setup|tool|process|handling|other [--note=..]   pieces scrapped on an order",
+        "  report-downtime <machine-id> <minutes> --reason=breakdown|changeover|material_shortage|no_operator|quality_stop|planned_stop|other [--order=<order-id>] [--date=YYYY-MM-DD] [--note=..]",
+        "  add-catalog-failure <area> <failure mode> --effect=.. --severity=1..10 [--cause=..]   a failure pattern for the catalog of an area",
+        "  export-container <file.json>   write everything as the JSON of the Open-EQMS container, the shared file of the desktop, Open FMEA and Open PPAP (not journaled)",
+        "  ai-lead [on|off|status]   let an AI read the brief and send commands over the local address (off until switched on; not journaled)",
+        "  add-record <design-element|interface|p-diagram|software-characteristic|requirement-gap|learning-case|review|team-member|fmea-project> <name> [--field=value ...]   a record of one of the FMEA registers of Open FMEA (the fields are on its page)",
+        "  set-record-status <record-id> <status>   the status of a register record that has one",
+        "  set-record <record-id> [--new-name=..] [--field=value]   write over what a register record, a claim, an order, a delivery, a lot, an inspection, a calibration, a review, a meeting item, a stop of a machine, an issue from a lot, a shift report, a mass of waste, maintenance, an activity or a customer says; the history keeps what was there; --field=- takes a value away",
+        "  import-fmea <open_fmea.container>   bring in an Open FMEA container: projects, team, DFMEA/PFMEA/PM-FMEA/System FMEA rows (as subjects, characteristics, failure modes and causes), actions, validations, poka-yoke, functions and the registers; each record is a journaled command, what is there is not made twice",
+        "  import-ppap <open_ppap_backup.json>   bring in an Open PPAP backup: parts, submissions and the 18 elements with their status and file names",
+        "  import-aqdef <measurements.dfq>   bring in measured values of a Q-DAS (AQDEF) file: part, characteristics with unit and limits, and each value as a journaled record-value; values already taken in are not taken twice; values with an attribute other than 0 and attribute characteristics are left out",
+        "  import-container <file.json>   bring in a shared container (JSON of open-eqms-container): every object becomes an import-object command, referenced objects first, each journaled; an object taken in before is not taken in twice",
+        "  import-object <type> <id-in-the-file> [name=value ...]   one object of a shared container (written by import-container)",
+        "  import-project <scope|statement|requirements|orders|customers|meetings|events> <file>   bring in the Project Scope, the Project Statement, a list of requirements (lines or CSV) or a CSV of orders",
+        "  add-function <what it does> [--element=..]   a function of the product or process, as in Open FMEA",
+        "  set-function-status <function-id> <active|retired>   keep or retire a function",
+        "  add-poka-yoke <failure-mode-id> <name> --mechanism=.. --reaction=.. [--kind=..] [--cause=<cause-id>] [--target=0..100]   mistake-proofing against a failure mode",
+        "  set-poka-yoke-status <poka-yoke-id> <proposed|planned|implemented|verified>   how far a poka-yoke is built",
+        "  add-drawing <number> --title=.. --product=.. [--revision=A] [--kind=..] [--file=..] [--bom=yes|no]   a drawing of a product; --bom=yes starts the product BOM from it",
+        "  set-drawing-status <drawing-id> <draft|released|obsolete>   release or retire a drawing",
+        "  add-bom-item <product> --part=.. --description=.. --quantity=N [--unit=pcs] [--parent=<item-id>] [--drawing=<drawing-id>]   an item of the product BOM (Design BOM)",
+        "  add-process-bom-item <product> --operation=.. (--item=.. --quantity=N | --from=<product BOM item>) [--unit=pcs]   an item of the Process BOM of operations",
+        "  derive-process-bom <product> --operation=..   take the parts of the product BOM that no operation uses into the Process BOM at one operation",
+        "  add-ppap-part <part-number> --name=.. [--customer=..] [--supplier=..] [--supplier-code=..]   a part for PPAP, as in Open PPAP",
+        "  add-ppap-submission <part-id> [--level=1..5] [--revision=A] [--reason=..]   a submission of the part with its 18 elements as the level asks",
+        "  set-ppap-element <element-id> [--status=..] [--include=yes|no] [--file=..] [--notes=..]   what an element asks and the document that answers it",
+        "  set-ppap-result <submission-id> <approved|rejected|interim>   the result of a submission",
+        "  add-project-document <scope|statement> <title> --body=<text>   a part of the Project Scope or Statement",
+        "  add-requirement <text> [--priority=must|should|could] [--source=..]   a requirement of the project, open until a characteristic answers it",
+        "  cover-requirement <requirement-id> <assignment-id>   a characteristic on a part or process answers the requirement",
+        "  add-validation-test <name> [--kind=..] [--linked=<id>,<id>] [--owner=..] [--due=YYYY-MM-DD]   a test on the validation trajectory, every stage not started",
+        "  set-validation-stage <test-id> <stage> <state>   move a stage of a validation test (not_started, in_execution, completed, overdue)",
+        "  use-catalog-failure <pattern-id> <assignment-id> [--effect-level=..]   take a catalog failure into the FMEA of an assignment",
+        "  set-catalog-failure <pattern-id> [--mode=..] [--effect=..] [--cause=..] [--severity=..]   write over what a catalog failure says",
+        "  record-waste <scrap-id> <kg> --disposition=reuse|rework|recycle|recovery|disposal --stream=<name> [--contractor=..]   measured mass of a scrap report and what became of it",
         "  set-order-status <order-id> <in_progress|completed|cancelled>",
         "  add-maintenance <title> --machine=<asset-id> --kind=preventive|corrective|inspection --planned=YYYY-MM-DD   maintenance of a machine, planned",
         "  set-maintenance-status <maintenance-id> <in_progress|completed|cancelled>",
@@ -684,10 +1301,14 @@ pub fn help_text() -> String {
         "  add-claim <title> --customer=.. --received=YYYY-MM-DD [--reference=..] [--product=..] [--quantity=N] [--value=N] [--description=..]   a customer claim with its ten steps",
         "  set-claim-step <claim-id> <step> <open|in_progress|done|skipped> [--responsible=..] [--due=YYYY-MM-DD] [--note=..] [--evidence=..]   steps 1-1 to 3-3; skipping needs --note",
         "  add-claim-cause <claim-id> <failure> --cause=.. --category=man|machine|method|material|measurement|environment --severity=1-10 --action=.. [--focus=yes|no] ...   a row of the cause table",
-        "  add-claim-member <claim-id> <name> --role=.. [--department=..] [--contact=..]   a person of the claim team",
+        "  issue-notice <claim-id> --date=YYYY-MM-DD [--kind=..] [--content=..] [--informed=..] [--by=..]   a notice of poor quality\n  record-decision <claim-id> --date=YYYY-MM-DD --justified=yes|no [--credit=N] [--actions=..] [--eight-d=..]   the decision of the claims team\n  make-documents [<document-id>] [--folder=<folder>]   the project documents (one subfolder per phase; text or register, each with a PDF) made from the templates and the records; page projectdocs lists them\n  link-part <part-id-or-number> [<record-id> ...] [--page=<page-id>]   links records (or every record of a page) to a PPAP part, so that its PPAP documents and supplier package hold only what belongs to it (page partscope)\n  register-forms   makes a controlled document record (code, revision, QMS process) for each official form of the project documents and of PPAP that has none; each issue, revision and approval is then recorded on the Documents pages and shows in the block of the form\n  make-medical-file [--folder=<folder>]   the documents of the file of a medical device (description and intended use, design plan, inputs and outputs, risk management, verification, validation, transfer, changes, device master record, equipment, labelling and traceability, complaints), each an official form with a PDF, from the records\n  make-ppap <submission-or-part-id> [--folder=<folder>]   the documents of a PPAP submission for its level: what is given for each of the 18 elements is copied, the rest is made from the records with its PDF, the Part Submission Warrant is made from the submission, and one PDF binder holds what is to be submitted\n  make-supplier-package <submission-or-part-id> [--folder=<folder>]   for a supplier who submits by PPAP: the requirements, drawings, BOM, process plan, control plan and test plans, a cover note, the list handed over and the 18 elements asked back\n  export-html <file.html>   all pages and the container in one HTML file (import-container takes it in again)\n  report page <page-id> [--select=<id>] [--file=..] | report record [<id>] | report batch [<part or batch>] | report minutes <YYYY-MM-DD> | report management [--sections=..] [--notes=..] | report slides [--sections=..]   a report as a PDF file (the management report has a cover, contents and the key sections; the slides show the same on paper on its side); each page of it says in its foot what it was made from, the position of the records and a check\n  verify-report <report.pdf>   finds the report again from the records of the moment it was made (the foot names them) and says whether the file is exactly that report\n  add-claim-member <claim-id> <name> --role=.. [--department=..] [--contact=..]   a person of the claim team",
         "  close-claim <claim-id> <lessons-learned>   when every other step is finished",
         "  set-kpi-target <kpi-id> <target> [--warning=<number>]   the target a KPI is judged against (see: page kpi)",
-        "  add-msa-study <title> --appraisers=N --parts=N --trials=N --values=<numbers> --date=YYYY-MM-DD [--control=<id>] [--tolerance=<number>]   a Gage R&R study; values appraiser by appraiser, part by part, trial by trial",
+        "  add-attribute-study <title> --appraisers=N --parts=N --trials=N --reference=<1|0,..> --values=<1|0,..> --date=YYYY-MM-DD [--gauge=<id>] [--control=<id>]   an attribute agreement study: 1 is OK, 0 not OK; the reference says what each part is, the values appraiser by appraiser, part by part, trial by trial",
+        "  measure-attribute                     how an attribute study is answered (window or browser)",
+        "  add-type1-study <title> --gauge=<id> --reference=<number> --tolerance=<number> --values=<numbers> --date=YYYY-MM-DD [--control=<id>] [--resolution=<number>]   a type 1 gage study: one gauge on one reference part, at least 10 readings (25 or more is usual); gives Cg and Cgk",
+        "  measure-type1                         how a type 1 study is measured (window or browser)",
+        "  add-msa-study <title> --appraisers=N --parts=N --trials=N --values=<numbers> --date=YYYY-MM-DD [--control=<id>] [--gauge=<id>] [--tolerance=<number>]   a Gage R&R study; values appraiser by appraiser, part by part, trial by trial",
         "  validate-action <action-id> <evidence-id> --result=effective|not_effective --date=YYYY-MM-DD [--note=..]   was a completed action effective",
         "  show-fmea [<subject-id>] [--as-of=<point>]   failure modes, causes, risk, actions and findings",
         "  GUI pages (View Models laid out like the Open FMEA HTML application, drawn as text):",
@@ -697,7 +1318,7 @@ pub fn help_text() -> String {
         "  8D (closes only when every step is written, a root cause is analysed and the PFMEA line was updated):",
         "  open-8d <failure-mode-id> <title> --owner=.. --team=..",
         "  set-8d-step <8d-id> <D0..D8> <text>",
-        "  add-8d-analysis <8d-id> <why|man|machine|method|material|measurement|environment> <text>",
+        "  add-8d-analysis <8d-id> <why|man|machine|method|material|measurement|environment> <text> [--gemba=ok|nok]   a why can carry its Gemba check: nok = the cause is there, ask one why deeper; ok = this branch stops",
         "  set-8d-root-cause <8d-id> <failure-cause-id>",
         "  close-8d <8d-id>",
         "  show-8d [<8d-id>]                     all 8D reports, or one with its analysis and what is missing",
@@ -706,6 +1327,8 @@ pub fn help_text() -> String {
         "  show-state <object-id> <point>        one object as it was at that point",
         "  compare <from> <to>                   what changed between two points",
         "  value-history <assignment-id>         how an assignment's value developed",
+        "  measure <assignment-id>               the measuring sheet: requirement, gauges, latest values",
+        "  measure-study                         how a gage study is measured (window or browser)",
         "  show-evaluation [--as-of=<point>] [--vs=<earlier point>]   evidence counts, now or then",
         "  show-statistics [--as-of=<point>]     count, min, max, mean of recorded values per assignment",
         "  export-history                        every state as tab-separated rows",

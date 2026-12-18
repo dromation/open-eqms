@@ -15,13 +15,32 @@ use open_eqms_runtime_contracts::PropertyValueKind;
 
 pub const MSA_STUDY_TYPE: &str = "quality.msa-study";
 
+pub const TYPE1_STUDY_TYPE: &str = "quality.msa-type1";
+
 pub fn msa_object_type_definitions() -> Vec<ObjectTypeDefinition> {
-    vec![definition(
+    let type1 = definition(
+        TYPE1_STUDY_TYPE,
+        vec![
+            text("title", true),
+            prop("gauge", PropertyValueKind::Reference, true),
+            prop("control", PropertyValueKind::Reference, false),
+            // The value of the reference part (the master) that was measured.
+            prop("reference", PropertyValueKind::Number, true),
+            prop("tolerance", PropertyValueKind::Number, true),
+            // The smallest step the gauge shows.
+            prop("resolution", PropertyValueKind::Number, false),
+            text("values", true),
+            text("date", true),
+        ],
+    );
+    let crossed = definition(
         MSA_STUDY_TYPE,
         vec![
             text("title", true),
             // The control whose gauge was studied.
             prop("control", PropertyValueKind::Reference, false),
+            // The gauge itself, when the readings were taken from it.
+            prop("gauge", PropertyValueKind::Reference, false),
             prop("appraisers", PropertyValueKind::Number, true),
             prop("parts", PropertyValueKind::Number, true),
             prop("trials", PropertyValueKind::Number, true),
@@ -31,8 +50,117 @@ pub fn msa_object_type_definitions() -> Vec<ObjectTypeDefinition> {
             prop("tolerance", PropertyValueKind::Number, false),
             text("date", true),
         ],
-    )]
+    );
+    let attribute = definition(
+        crate::attribute_model::ATTRIBUTE_STUDY_TYPE,
+        vec![
+            text("title", true),
+            prop("gauge", PropertyValueKind::Reference, false),
+            prop("control", PropertyValueKind::Reference, false),
+            prop("appraisers", PropertyValueKind::Number, true),
+            prop("parts", PropertyValueKind::Number, true),
+            prop("trials", PropertyValueKind::Number, true),
+            // What each part really is, then the answers, `1` OK and `0` not OK.
+            text("reference", true),
+            text("values", true),
+            text("date", true),
+        ],
+    );
+    vec![crossed, type1, attribute]
 }
+
+/// The convention of a type 1 study used here: the gauge may take 20% of the tolerance with six
+/// of its standard deviations, and it is capable when Cg and Cgk reach 1.33. Companies differ;
+/// the figures are said beside the result.
+pub const TYPE1_SHARE: f64 = 0.2;
+pub const TYPE1_SPREAD: f64 = 6.0;
+pub const CAPABLE_GAUGE: f64 = 1.33;
+/// Fewer readings than the first say too little; with fewer than the second the study is small.
+pub const LEAST_TYPE1: usize = 10;
+pub const USUAL_TYPE1: usize = 25;
+
+/// One gauge measuring one reference part again and again (a type 1 gage study).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Type1 {
+    pub reference: f64,
+    pub tolerance: f64,
+    pub values: Vec<f64>,
+}
+
+/// What a type 1 study says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GaugeCapability {
+    pub mean: f64,
+    pub std_dev: f64,
+    /// The mean less the reference value.
+    pub bias: f64,
+    /// Neither is worked out when every reading is the same: the gauge then shows too coarsely
+    /// to say how much it scatters.
+    pub cg: Option<f64>,
+    pub cgk: Option<f64>,
+}
+
+impl GaugeCapability {
+    pub fn reading(&self) -> &'static str {
+        match (self.cg, self.cgk) {
+            (Some(cg), Some(cgk)) if cg >= CAPABLE_GAUGE && cgk >= CAPABLE_GAUGE => "capable",
+            (Some(_), Some(_)) => "not capable",
+            _ => "cannot be judged",
+        }
+    }
+}
+
+impl Type1 {
+    pub fn new(reference: f64, tolerance: f64, values: Vec<f64>) -> Result<Self, String> {
+        if !reference.is_finite() || values.iter().any(|value| !value.is_finite()) {
+            return Err("the reference value and the readings must be numbers".to_owned());
+        }
+        if !(tolerance.is_finite() && tolerance > 0.0) {
+            return Err("the tolerance must be a number above 0".to_owned());
+        }
+        if values.len() < LEAST_TYPE1 {
+            return Err(format!(
+                "a type 1 study needs at least {LEAST_TYPE1} readings, got {}",
+                values.len()
+            ));
+        }
+        Ok(Self {
+            reference,
+            tolerance,
+            values,
+        })
+    }
+
+    /// The band around the reference value that the gauge may use.
+    pub fn band(&self) -> (f64, f64) {
+        let half = self.tolerance * TYPE1_SHARE / 2.0;
+        (self.reference - half, self.reference + half)
+    }
+
+    pub fn capability(&self) -> GaugeCapability {
+        let mean = crate::spc_model::mean(&self.values);
+        let same = self.values.iter().all(|value| *value == self.values[0]);
+        let std_dev = if same {
+            0.0
+        } else {
+            crate::spc_model::std_dev(&self.values)
+        };
+        let bias = mean - self.reference;
+        let allowed = self.tolerance * TYPE1_SHARE;
+        let scattering = (std_dev > 0.0).then_some(std_dev);
+        GaugeCapability {
+            mean,
+            std_dev,
+            bias,
+            cg: scattering.map(|s| allowed / (TYPE1_SPREAD * s)),
+            cgk: scattering.map(|s| (allowed / 2.0 - bias.abs()) / (TYPE1_SPREAD / 2.0 * s)),
+        }
+    }
+}
+
+/// The usual crossed study (AIAG MSA 4th edition): 10 parts by 3 appraisers, 2 or 3 trials.
+pub const USUAL_PARTS: usize = 10;
+pub const USUAL_APPRAISERS: usize = 3;
 
 /// The values of a study, appraiser after appraiser, part after part, trial after trial.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +187,16 @@ const K23: [f64; 9] = [
 const D4: [f64; 4] = [3.267, 2.574, 2.282, 2.114];
 
 impl Study {
+    /// Why this study says less than the usual one, when it is smaller.
+    pub fn reduced(&self) -> Option<String> {
+        (self.parts < USUAL_PARTS || self.appraisers < USUAL_APPRAISERS).then(|| {
+            format!(
+                "{} parts x {} appraisers, where the usual study has {USUAL_PARTS} x {USUAL_APPRAISERS}",
+                self.parts, self.appraisers
+            )
+        })
+    }
+
     /// A study of this size, if the values are the right number of finite numbers and the
     /// size is one the constants cover.
     pub fn new(
@@ -313,5 +451,44 @@ mod tests {
         assert!(parse_values("1 x")
             .unwrap_err()
             .contains("x is not a number"));
+    }
+}
+
+#[cfg(test)]
+mod type1_tests {
+    use super::*;
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn a_gauge_is_judged_by_its_scatter_and_its_offset() {
+        // Twelve readings around 10.002 with a standard deviation that can be worked by hand.
+        let values = [10.001, 10.003].repeat(6);
+        let study = Type1::new(10.0, 0.2, values).unwrap();
+        let found = study.capability();
+        let s = (12.0 * 0.001_f64.powi(2) / 11.0).sqrt();
+        assert!(
+            close(found.mean, 10.002) && close(found.std_dev, s),
+            "{found:?}"
+        );
+        assert!(close(found.bias, 0.002));
+        assert!(close(found.cg.unwrap(), 0.04 / (6.0 * s)));
+        assert!(close(found.cgk.unwrap(), (0.02 - 0.002) / (3.0 * s)));
+        assert_eq!(found.reading(), "capable");
+        assert!(close(study.band().0, 9.98) && close(study.band().1, 10.02));
+
+        // The same scatter far from the reference: repeatable but wrong.
+        let off = Type1::new(9.98, 0.2, [10.001, 10.003].repeat(6)).unwrap();
+        let found = off.capability();
+        assert!(found.cg.unwrap() > CAPABLE_GAUGE && found.cgk.unwrap() < 0.0);
+        assert_eq!(found.reading(), "not capable");
+
+        let coarse = Type1::new(10.0, 0.2, vec![10.0; 12]).unwrap().capability();
+        assert_eq!((coarse.cg, coarse.reading()), (None, "cannot be judged"));
+
+        assert!(Type1::new(10.0, 0.0, vec![10.0; 12]).is_err());
+        assert!(Type1::new(10.0, 0.2, vec![10.0; 9]).is_err());
     }
 }

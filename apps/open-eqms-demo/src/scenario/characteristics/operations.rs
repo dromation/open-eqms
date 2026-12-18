@@ -6,7 +6,9 @@ use super::workspace::{field, fixed, form, text_arg, text_opt};
 use super::*;
 use crate::asset_model::ASSET_OBJECT_TYPE_NAME;
 use crate::operations_model::{
-    next_statuses, MAINTENANCE_KINDS, MAINTENANCE_TYPE, PRODUCTION_ORDER_TYPE, STATUSES,
+    next_statuses, stays_in_use, DISPOSITIONS, DOWNTIME_REASONS, DOWNTIME_TYPE, MAINTENANCE_KINDS,
+    MAINTENANCE_TYPE, PRODUCTION_ORDER_TYPE, SCRAP_REASONS, SCRAP_TYPE, SHIFT_OUTCOMES, SHIFT_TYPE,
+    STATUSES, WASTE_TYPE,
 };
 use crate::view_model::{ActionForm, FieldArg, FieldKind, PickOption};
 
@@ -39,6 +41,14 @@ const KIND_ICONS: [(&str, &str, &str); 3] = [
     ("inspection", "Inspection", "eye"),
 ];
 
+/// The reasons of a list as choices: the value and the words.
+fn reason_choices(reasons: &[&str]) -> Vec<(String, String)> {
+    reasons
+        .iter()
+        .map(|reason| ((*reason).to_owned(), reason.replace('_', " ")))
+        .collect()
+}
+
 fn pick(options: &[(&'static str, &'static str, &'static str)]) -> FieldKind {
     FieldKind::Pick {
         options: options
@@ -51,6 +61,89 @@ fn pick(options: &[(&'static str, &'static str, &'static str)]) -> FieldKind {
 
 impl DemoApp {
     /// The machines of the register, as a list to choose from.
+    /// Records a machine or another piece of equipment from what is known about it. What is
+    /// not said is written as `-`: nothing about it is made up.
+    pub fn add_equipment(&mut self, name: &str, args: &[String]) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("the name must not be empty".to_owned());
+        }
+        let options = options(
+            args,
+            &[
+                "class",
+                "location",
+                "maker",
+                "model",
+                "serial",
+                "organization",
+                "responsible",
+                "registered-at",
+                "calibration-every",
+                "calibration-due",
+            ],
+        )?;
+        let said = |key: &str, otherwise: &str| {
+            options
+                .get(key)
+                .map(|value| value.trim())
+                .filter(|value| !value.is_empty())
+                .unwrap_or(otherwise)
+                .to_owned()
+        };
+        // Reading the assets needs them to exist: there is nothing to compare the first with.
+        let taken = self.query_assets_where(None).is_ok_and(|result| {
+            rows(&result).iter().any(|asset| {
+                asset
+                    .text("identity_label")
+                    .is_some_and(|known| known.eq_ignore_ascii_case(name))
+            })
+        });
+        if taken {
+            return Err(format!("{name} is already registered"));
+        }
+        let mut input = RegisterAssetInput::demo();
+        input.identity_label = name.to_owned();
+        input.asset_class = said("class", "machine");
+        input.organization = said("organization", "-");
+        input.location = said("location", "-");
+        input.manufacturer = said("maker", "-");
+        input.model = said("model", "-");
+        input.serial_number = said("serial", "-");
+        input.responsible_reference = said("responsible", "-");
+        input.registered_at = said("registered-at", &input.registered_at);
+        // Calibration is required when the interval and the next day are both said.
+        (
+            input.calibration_required,
+            input.calibration_interval_days,
+            input.next_calibration_due,
+        ) = match (
+            options.get("calibration-every").filter(|v| !v.is_empty()),
+            options.get("calibration-due").filter(|v| !v.is_empty()),
+        ) {
+            (None, None) => (false, None, None),
+            (Some(every), Some(due)) => {
+                let days = every.trim().parse::<f64>().ok().filter(|days| *days > 0.0);
+                let days = days.ok_or("--calibration-every is a number of days")?;
+                if !is_calendar_date(due) {
+                    return Err(format!("--calibration-due must be YYYY-MM-DD, got {due}"));
+                }
+                (true, Some(days), Some(format!("{due}T00:00:00Z")))
+            }
+            _ => {
+                return Err(
+                    "give both --calibration-every and --calibration-due, or neither".to_owned(),
+                )
+            }
+        };
+        let class = input.asset_class.clone();
+        let outcome = self.register_asset(input);
+        if !outcome.is_complete() {
+            return Err(outcome.to_cli_report());
+        }
+        Ok(format!("registered {}: {name}", class.replace('_', " ")))
+    }
+
     pub(super) fn machine_choices(&self) -> Result<Vec<(String, String)>, String> {
         Ok(rows(&self.query_assets_where(None)?)
             .into_iter()
@@ -84,7 +177,16 @@ impl DemoApp {
                 required,
             )
         };
-        let preset = select
+        // A picked stop, order or maintenance stands for the machine it is on.
+        let of_record = select.and_then(|id| {
+            [DOWNTIME_TYPE, PRODUCTION_ORDER_TYPE, MAINTENANCE_TYPE]
+                .into_iter()
+                .find_map(|type_name| self.fetch_quality(type_name, id).ok())
+                .and_then(|record| record.text("machine"))
+        });
+        let preset = of_record
+            .as_deref()
+            .or(select)
             .filter(|id| machines.iter().any(|(machine, _)| machine == id))
             .unwrap_or_default();
         let status_form = |app: &Self,
@@ -116,7 +218,54 @@ impl DemoApp {
                 ],
             ))
         };
+        if let Some(form) = self.meeting_forms(select, button)? {
+            return Ok(Some(form));
+        }
+        if let Some(form) = self.customer_forms(select, button)? {
+            return Ok(Some(form));
+        }
+        if let Some(form) = self.department_document_forms(button)? {
+            return Ok(Some(form));
+        }
+        if let Some(form) = self.record_forms(select, button)? {
+            return Ok(Some(form));
+        }
+        if let Some(form) = self.lot_forms(select, button)? {
+            return Ok(Some(form));
+        }
+        if let Some(form) = self.strategy_forms(select, button)? {
+            return Ok(Some(form));
+        }
+        // Nothing can be said about a machine before there is one.
+        if machines.is_empty() && matches!(button, "New maintenance" | "Report downtime") {
+            return Err("There is no machine yet: add one with New machine".to_owned());
+        }
         Ok(Some(match button {
+            "New machine" => form(
+                "New machine",
+                "add-equipment",
+                vec![
+                    text_arg("Name"),
+                    text_opt("Location", "location", true),
+                    text_opt("Maker", "maker", false),
+                    text_opt("Model", "model", false),
+                    text_opt("Serial number", "serial", false),
+                ],
+            ),
+            "New gauge" => form(
+                "New gauge",
+                "add-equipment",
+                vec![
+                    text_arg("Name"),
+                    fixed("--class=measuring_equipment"),
+                    text_opt("Maker", "maker", false),
+                    text_opt("Model", "model", false),
+                    text_opt("Serial number", "serial", false),
+                    text_opt("Location", "location", false),
+                    text_opt("Calibrate every (days)", "calibration-every", false),
+                    text_opt("Next calibration (YYYY-MM-DD)", "calibration-due", false),
+                ],
+            ),
             "New order" => form(
                 "New production order",
                 "add-production-order",
@@ -127,6 +276,11 @@ impl DemoApp {
                     text_opt("Due (YYYY-MM-DD)", "due", true),
                     machine_field(preset, false),
                     text_opt("Customer", "customer", false),
+                    text_opt("Work order", "work-order", false),
+                    text_opt("Mix", "mix", false),
+                    text_opt("Line", "line", false),
+                    text_opt("Planned start (YYYY-MM-DD)", "start", false),
+                    text_opt("Planned end (YYYY-MM-DD)", "end", false),
                 ],
             ),
             "Report production" => {
@@ -148,6 +302,136 @@ impl DemoApp {
                             &format!("{done:.0}"),
                             true,
                         ),
+                    ],
+                )
+            }
+            "Report shift" => {
+                let id = select.ok_or("There is no order yet, or none is picked")?;
+                self.fetch_quality(PRODUCTION_ORDER_TYPE, id)
+                    .map_err(|_| format!("{id} is not a production order: pick another row"))?;
+                form(
+                    &format!("Shift on {id}"),
+                    "report-shift",
+                    vec![
+                        fixed(id),
+                        text_opt("Date (YYYY-MM-DD)", "date", true),
+                        text_opt("Shift (1, 2, 3)", "shift", true),
+                        field(
+                            "How it went",
+                            FieldArg::Option("outcome"),
+                            FieldKind::Choice(reason_choices(&SHIFT_OUTCOMES)),
+                            "",
+                            true,
+                        ),
+                        text_opt("Pieces made in the shift", "quantity", false),
+                        text_opt("Note", "note", false),
+                    ],
+                )
+            }
+            "Report scrap" => {
+                let id = select.ok_or("There is no order yet, or none is picked")?;
+                self.fetch_quality(PRODUCTION_ORDER_TYPE, id)
+                    .map_err(|_| format!("{id} is not a production order: pick another row"))?;
+                form(
+                    &format!("Scrap on {id}"),
+                    "report-scrap",
+                    vec![
+                        fixed(id),
+                        field(
+                            "Pieces scrapped",
+                            FieldArg::Positional,
+                            FieldKind::Text,
+                            "",
+                            true,
+                        ),
+                        field(
+                            "Why",
+                            FieldArg::Option("reason"),
+                            FieldKind::Choice(reason_choices(&SCRAP_REASONS)),
+                            "",
+                            true,
+                        ),
+                        text_opt("Note", "note", false),
+                    ],
+                )
+            }
+            "Record waste" => {
+                let id = select.ok_or("There is no scrap report yet, or none is picked")?;
+                self.fetch_quality(SCRAP_TYPE, id)
+                    .map_err(|_| format!("{id} is not a scrap report: pick another row"))?;
+                form(
+                    &format!("Waste of {id}"),
+                    "record-waste",
+                    vec![
+                        fixed(id),
+                        field(
+                            "Mass in kg (measured)",
+                            FieldArg::Positional,
+                            FieldKind::Text,
+                            "",
+                            true,
+                        ),
+                        field(
+                            "What became of it",
+                            FieldArg::Option("disposition"),
+                            FieldKind::Choice(reason_choices(&DISPOSITIONS)),
+                            "",
+                            true,
+                        ),
+                        text_opt("Waste stream (e.g. steel chips)", "stream", true),
+                        text_opt("Taken away by", "contractor", false),
+                    ],
+                )
+            }
+            "Report downtime" => {
+                let orders = rows(&self.query_quality(PRODUCTION_ORDER_TYPE, None, None)?)
+                    .into_iter()
+                    .filter(|order| {
+                        matches!(
+                            order.text("status").as_deref(),
+                            Some("planned" | "in_progress")
+                        )
+                    })
+                    .map(|order| {
+                        let label =
+                            format!("{} {}", order.id, order.text("title").unwrap_or_default());
+                        (order.id, label)
+                    })
+                    .collect::<Vec<_>>();
+                form(
+                    "Machine downtime",
+                    "report-downtime",
+                    vec![
+                        field(
+                            "Machine",
+                            FieldArg::Positional,
+                            FieldKind::Choice(machines.clone()),
+                            preset,
+                            true,
+                        ),
+                        field(
+                            "Minutes stopped",
+                            FieldArg::Positional,
+                            FieldKind::Text,
+                            "",
+                            true,
+                        ),
+                        field(
+                            "Why",
+                            FieldArg::Option("reason"),
+                            FieldKind::Choice(reason_choices(&DOWNTIME_REASONS)),
+                            "",
+                            true,
+                        ),
+                        field(
+                            "Order that was waiting",
+                            FieldArg::Option("order"),
+                            FieldKind::Choice(orders),
+                            "",
+                            false,
+                        ),
+                        text_opt("Date (YYYY-MM-DD)", "date", false),
+                        text_opt("Note", "note", false),
                     ],
                 )
             }
@@ -206,7 +490,21 @@ impl DemoApp {
         args: &[String],
     ) -> Result<String, String> {
         self.ensure_metadata_registered()?;
-        let options = options(args, &["product", "quantity", "due", "machine", "customer"])?;
+        let options = options(
+            args,
+            &[
+                "product",
+                "quantity",
+                "due",
+                "machine",
+                "customer",
+                "work-order",
+                "mix",
+                "line",
+                "start",
+                "end",
+            ],
+        )?;
         let product = options.get("product").ok_or("--product is required")?;
         let quantity = whole_number(
             options.get("quantity").ok_or("--quantity is required")?,
@@ -236,6 +534,26 @@ impl DemoApp {
         }
         if let Some(customer) = options.get("customer") {
             properties.insert("customer".to_owned(), text_value(customer));
+        }
+        for (option, property) in [
+            ("work-order", "work_order"),
+            ("mix", "mix"),
+            ("line", "line"),
+        ] {
+            if let Some(value) = options.get(option) {
+                properties.insert(property.to_owned(), text_value(value));
+            }
+        }
+        for (option, property) in [("start", "planned_start"), ("end", "planned_end")] {
+            if options.contains_key(option) {
+                let date = required_date(&options, option)?;
+                properties.insert(property.to_owned(), text_value(&date));
+            }
+        }
+        if let (Some(start), Some(end)) = (options.get("start"), options.get("end")) {
+            if end < start {
+                return Err(format!("--end {end} is before --start {start}"));
+            }
         }
         let id = self.create_quality_object(
             PRODUCTION_ORDER_TYPE,
@@ -299,6 +617,203 @@ impl DemoApp {
         )?;
         Ok(format!(
             "{order_id}: {done} of {quantity} done ({new_status})"
+        ))
+    }
+
+    /// Records how a shift went on an order of the production plan.
+    pub(in crate::scenario) fn report_shift_inner(
+        &mut self,
+        order_id: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        self.ensure_metadata_registered()?;
+        let order = self.fetch_quality(PRODUCTION_ORDER_TYPE, order_id)?;
+        if order.text("status").as_deref() == Some("cancelled") {
+            return Err(format!(
+                "{order_id} is cancelled; nothing can be reported on it"
+            ));
+        }
+        let options = options(args, &["date", "shift", "outcome", "quantity", "note"])?;
+        let date = required_date(&options, "date")?;
+        let shift = options
+            .get("shift")
+            .ok_or("--shift is required (1, 2, 3 or a name)")?;
+        let outcome = required_choice(&options, "outcome", &SHIFT_OUTCOMES)?;
+        let mut properties = BTreeMap::from([
+            ("order".to_owned(), reference_value(order_id)),
+            ("date".to_owned(), text_value(&date)),
+            ("shift".to_owned(), text_value(shift)),
+            (
+                "outcome".to_owned(),
+                PropertyValue::EnumValue(outcome.clone()),
+            ),
+        ]);
+        if let Some(quantity) = options.get("quantity") {
+            let pieces = whole_number(quantity, "--quantity")?;
+            properties.insert("quantity".to_owned(), PropertyValue::Number(pieces as f64));
+        }
+        if let Some(note) = options.get("note") {
+            properties.insert("note".to_owned(), text_value(note));
+        }
+        let id = self.create_quality_object(
+            SHIFT_TYPE,
+            properties,
+            BTreeSet::new(),
+            format!("shift {shift} of {date} on {order_id}"),
+        )?;
+        Ok(format!(
+            "created {SHIFT_TYPE} {id}: shift {shift} on {date}, {order_id} {}",
+            outcome.replace('_', " ")
+        ))
+    }
+
+    /// Records pieces of an order that were scrapped, and why.
+    pub(in crate::scenario) fn report_scrap_inner(
+        &mut self,
+        order_id: &str,
+        quantity: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        self.ensure_metadata_registered()?;
+        let order = self.fetch_quality(PRODUCTION_ORDER_TYPE, order_id)?;
+        if order.text("status").as_deref() == Some("cancelled") {
+            return Err(format!(
+                "{order_id} is cancelled; nothing can be reported on it"
+            ));
+        }
+        let pieces = whole_number(quantity, "the number of pieces")?;
+        if pieces == 0 {
+            return Err("the number of pieces must be above 0".to_owned());
+        }
+        let options = options(args, &["reason", "note"])?;
+        let reason = required_choice(&options, "reason", &SCRAP_REASONS)?;
+        let mut properties = BTreeMap::from([
+            ("order".to_owned(), reference_value(order_id)),
+            ("quantity".to_owned(), PropertyValue::Number(pieces as f64)),
+            (
+                "reason".to_owned(),
+                PropertyValue::EnumValue(reason.clone()),
+            ),
+        ]);
+        if let Some(note) = options.get("note") {
+            properties.insert("note".to_owned(), text_value(note));
+        }
+        let id = self.create_quality_object(
+            SCRAP_TYPE,
+            properties,
+            BTreeSet::new(),
+            format!("scrap of {pieces} on {order_id}"),
+        )?;
+        Ok(format!(
+            "created {SCRAP_TYPE} {id}: {pieces} scrapped on {order_id} ({reason})"
+        ))
+    }
+
+    /// Records the measured mass of a scrap report and what became of it. Pieces are never
+    /// turned into mass: the mass is measured and given. Material that stays in the plant
+    /// (reuse, rework) is not waste and has no contractor.
+    pub(in crate::scenario) fn record_waste_inner(
+        &mut self,
+        scrap_id: &str,
+        kg: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        self.ensure_metadata_registered()?;
+        self.fetch_quality(SCRAP_TYPE, scrap_id)
+            .map_err(|_| format!("{scrap_id} is not a scrap report"))?;
+        let mass = kg
+            .parse::<f64>()
+            .ok()
+            .filter(|mass| mass.is_finite())
+            .ok_or_else(|| format!("the mass must be a number of kg, got {kg}"))?;
+        if mass <= 0.0 || mass > 1_000_000.0 {
+            return Err("the mass must be above 0 and at most 1000000 kg".to_owned());
+        }
+        let options = options(args, &["disposition", "stream", "contractor"])?;
+        let disposition = required_choice(&options, "disposition", &DISPOSITIONS)?;
+        let stream = options.get("stream").ok_or("--stream is required")?;
+        let mut properties = BTreeMap::from([
+            ("scrap".to_owned(), reference_value(scrap_id)),
+            ("mass_kg".to_owned(), PropertyValue::Number(mass)),
+            (
+                "disposition".to_owned(),
+                PropertyValue::EnumValue(disposition.clone()),
+            ),
+            ("stream".to_owned(), text_value(stream)),
+        ]);
+        if let Some(contractor) = options.get("contractor") {
+            if stays_in_use(&disposition) {
+                return Err(format!(
+                    "{disposition} stays in the plant: there is no contractor to take it away"
+                ));
+            }
+            properties.insert("contractor".to_owned(), text_value(contractor));
+        }
+        let id = self.create_quality_object(
+            WASTE_TYPE,
+            properties,
+            BTreeSet::new(),
+            format!("waste of {mass} kg from {scrap_id}"),
+        )?;
+        Ok(format!(
+            "created {WASTE_TYPE} {id}: {mass} kg from {scrap_id} ({disposition}, {stream})"
+        ))
+    }
+
+    /// Records time a machine stood still, and why.
+    pub(in crate::scenario) fn report_downtime_inner(
+        &mut self,
+        machine_id: &str,
+        minutes: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        self.ensure_metadata_registered()?;
+        self.check_machine(machine_id)?;
+        let minutes = whole_number(minutes, "the minutes")?;
+        if minutes == 0 || minutes > 7 * 24 * 60 {
+            return Err("the minutes must be above 0 and at most a week (10080)".to_owned());
+        }
+        let options = options(args, &["reason", "order", "date", "note"])?;
+        let reason = required_choice(&options, "reason", &DOWNTIME_REASONS)?;
+        let mut properties = BTreeMap::from([
+            ("machine".to_owned(), reference_value(machine_id)),
+            ("minutes".to_owned(), PropertyValue::Number(minutes as f64)),
+            (
+                "reason".to_owned(),
+                PropertyValue::EnumValue(reason.clone()),
+            ),
+        ]);
+        if let Some(order_id) = options.get("order") {
+            let order = self.fetch_quality(PRODUCTION_ORDER_TYPE, order_id)?;
+            if let Some(planned_on) = order.text("machine") {
+                if planned_on != machine_id {
+                    return Err(format!(
+                        "{order_id} is planned on {planned_on}, not on {machine_id}"
+                    ));
+                }
+            }
+            properties.insert("order".to_owned(), reference_value(order_id));
+        }
+        if options.contains_key("date") {
+            let date = required_date(&options, "date")?;
+            // The next stop is counted from it, so it must be a day there is.
+            if crate::calendar::parts(&date).is_none() {
+                return Err(format!("--date must be a date YYYY-MM-DD, got {date}"));
+            }
+            properties.insert("date".to_owned(), text_value(&date));
+        }
+        if let Some(note) = options.get("note") {
+            properties.insert("note".to_owned(), text_value(note));
+        }
+        let id = self.create_quality_object(
+            DOWNTIME_TYPE,
+            properties,
+            BTreeSet::new(),
+            format!("downtime of {minutes} minutes on {machine_id}"),
+        )?;
+        Ok(format!(
+            "created {DOWNTIME_TYPE} {id}: {machine_id} stood {minutes} minutes ({})",
+            reason.replace('_', " ")
         ))
     }
 

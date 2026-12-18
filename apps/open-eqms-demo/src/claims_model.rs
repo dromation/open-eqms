@@ -18,6 +18,103 @@ pub const CLAIM_TYPE: &str = "quality.claim";
 pub const CLAIM_STEP_TYPE: &str = "quality.claim-step";
 pub const CLAIM_MEMBER_TYPE: &str = "quality.claim-member";
 pub const CLAIM_CAUSE_TYPE: &str = "quality.claim-cause";
+/// The notice of poor quality that tells the line what was claimed.
+pub const CLAIM_NOTICE_TYPE: &str = "quality.claim-notice";
+/// The decision of the claims team on a claim.
+pub const CLAIM_DECISION_TYPE: &str = "quality.claim-decision";
+
+/// What a notice of poor quality is about.
+pub const NOTICE_KINDS: [&str; 3] = ["claim", "scrap", "other"];
+
+/// The patterns a claim is sorted by: the id, the words of the picture, and the words that give
+/// the pattern away in what was reported. The first pattern whose words occur wins, so the
+/// specific ones come before the broad ones.
+pub const CLAIM_PATTERNS: [(&str, &str, &[&str]); 14] = [
+    (
+        "length",
+        "Short length or quantity",
+        &["too short", "short length", "short coil", "quantity short"],
+    ),
+    ("winding", "Winding and coils", &["winding", "wound"]),
+    (
+        "burnt",
+        "Burnt spots and lumps",
+        &["burnt", "burn mark", "lump"],
+    ),
+    ("coating", "Coating", &["coating", "slip layer"]),
+    ("glued", "Glued together", &["glued", "stuck together"]),
+    ("torn", "Torn or cracked", &["torn", "crack"]),
+    (
+        "contamination",
+        "Dirt and contamination",
+        &["dirt", "contamin"],
+    ),
+    ("packaging", "Packaging", &["packag", "carton", "pallet"]),
+    (
+        "labelling",
+        "Labels and marking",
+        &["ink-jet", "inkjet", "ink jet", "label", "marking"],
+    ),
+    (
+        "mixup",
+        "Wrong part or code",
+        &["wrong", "mix-up", "mixed up"],
+    ),
+    ("deformed", "Deformed part", &["deform", "bent", "crushed"]),
+    (
+        "surface",
+        "Surface defect",
+        &["surface", "blister", "bubble", "scratch"],
+    ),
+    (
+        "dimension",
+        "Dimension deviation",
+        &[
+            "dimension",
+            "tolerance",
+            "oversize",
+            "undersize",
+            "too small",
+            "too large",
+        ],
+    ),
+    ("other", "Other", &[]),
+];
+
+/// The ids of the patterns.
+pub const PATTERN_IDS: [&str; 14] = [
+    "length",
+    "winding",
+    "burnt",
+    "coating",
+    "glued",
+    "torn",
+    "contamination",
+    "packaging",
+    "labelling",
+    "mixup",
+    "deformed",
+    "surface",
+    "dimension",
+    "other",
+];
+
+/// The pattern the words of a report point to, `other` when none does.
+pub fn pattern_of(text: &str) -> &'static str {
+    let lower = text.to_lowercase();
+    CLAIM_PATTERNS
+        .iter()
+        .find(|(_, _, words)| words.iter().any(|word| lower.contains(word)))
+        .map_or("other", |(id, _, _)| id)
+}
+
+/// The words of the picture of a pattern.
+pub fn pattern_name(id: &str) -> &'static str {
+    CLAIM_PATTERNS
+        .iter()
+        .find(|(known, _, _)| *known == id)
+        .map_or("Other", |(_, name, _)| name)
+}
 
 /// Where a step stands. A step that is skipped needs the reason in its note.
 pub const STEP_STATUSES: [&str; 4] = ["open", "in_progress", "done", "skipped"];
@@ -156,6 +253,13 @@ pub fn claims_object_type_definitions() -> Vec<ObjectTypeDefinition> {
                 prop("value", PropertyValueKind::Number, false),
                 text("received", true),
                 text("description", false),
+                // The pattern of the defect, as the quality team sorts its claims.
+                choice("pattern", &PATTERN_IDS),
+                // The line and the work order the claimed parts came from.
+                text("line", false),
+                text("work_order", false),
+                // The production order the claimed parts were made on (Operations).
+                prop("order", PropertyValueKind::Reference, false),
                 // What was learned, set when the claim is closed.
                 text("lessons", false),
             ],
@@ -180,6 +284,34 @@ pub fn claims_object_type_definitions() -> Vec<ObjectTypeDefinition> {
                 text("role", true),
                 text("department", false),
                 text("contact", false),
+            ],
+        ),
+        definition(
+            CLAIM_NOTICE_TYPE,
+            vec![
+                prop("claim", PropertyValueKind::Reference, true),
+                // 1-2026, 2-2026: the notices of the year in the order they were issued.
+                text("number", true),
+                choice("kind", &NOTICE_KINDS),
+                text("date", true),
+                text("content", true),
+                prop("produced", PropertyValueKind::Number, false),
+                prop("claimed", PropertyValueKind::Number, false),
+                // The people told: shift leaders, line leaders, production specialist.
+                text("informed", false),
+                text("prepared_by", false),
+            ],
+        ),
+        definition(
+            CLAIM_DECISION_TYPE,
+            vec![
+                prop("claim", PropertyValueKind::Reference, true),
+                text("date", true),
+                choice("justified", &["yes", "no"]),
+                choice("defect", &PATTERN_IDS),
+                prop("credit", PropertyValueKind::Number, false),
+                text("actions", false),
+                choice("eight_d", &["required", "not_required"]),
             ],
         ),
         definition(

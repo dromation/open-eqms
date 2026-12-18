@@ -30,7 +30,7 @@ use crate::quality_model::{
     BASES, CONTROL_METHODS, DEPENDENCY_KINDS, DOMAINS, EFFECT_DIRECTIONS, EVIDENCE_STATUSES, KINDS,
     ROLES, SIGNIFICANCES, VALUE_SPACES,
 };
-use crate::quality_model::{CONTROL_TYPE, DEPENDENCY_TYPE};
+use crate::quality_model::{CONTROL_TYPE, DEPENDENCY_TYPE, WRONG_VALUE_TYPE};
 use crate::view_model::{
     ActionForm, Cell, DetailPanel, FieldArg, FieldKind, FormArg, FormField, Kpi, LayerTab,
     ObjectCard, ObjectWorkspace, Page, PageAction, RelationLine, Table, TableRow, ThreadStep,
@@ -42,7 +42,8 @@ use std::collections::{BTreeSet, VecDeque};
 /// (object type, reference property, referenced type). The thread runs from the referenced
 /// object (upstream) to the referencing one (downstream). `part-of` between subjects is a
 /// structural relation and is followed by traversal instead.
-const THREAD_LINKS: [(&str, &str, &str); 20] = [
+const THREAD_LINKS: [(&str, &str, &str); 21] = [
+    (WRONG_VALUE_TYPE, "assignment", ASSIGNMENT_TYPE),
     (CONTROL_TYPE, "gauge", ASSET_OBJECT_TYPE_NAME),
     (SUBJECT_TYPE, "level", LEVEL_TYPE),
     (ASSIGNMENT_TYPE, "subject", SUBJECT_TYPE),
@@ -71,7 +72,7 @@ fn primary_parent_property(type_name: &str) -> Option<&'static str> {
     match type_name {
         ASSIGNMENT_TYPE => Some("subject"),
         DEPENDENCY_TYPE => Some("from"),
-        CONTROL_TYPE | FAILURE_MODE_TYPE => Some("assignment"),
+        CONTROL_TYPE | FAILURE_MODE_TYPE | WRONG_VALUE_TYPE => Some("assignment"),
         FAILURE_CAUSE_TYPE | EIGHT_D_TYPE => Some("failure_mode"),
         ACTION_TYPE => Some("cause"),
         ANALYSIS_ENTRY_TYPE => Some("eight_d"),
@@ -360,6 +361,10 @@ charts: Vec::new(),
         } else {
             self.content_layer(object_id, &title, active, &members, select, &mut titles)?
         };
+        let mut actions = self.centre_forms(object_id, &type_name, &centre)?;
+        for form in &mut actions {
+            self.with_tolerance_table(form)?;
+        }
         Ok(ObjectWorkspace {
             object_id: object_id.to_owned(),
             object_type: type_label(&type_name),
@@ -370,7 +375,7 @@ charts: Vec::new(),
             layers,
             active_layer: active,
             layer: layer_page,
-            actions: self.centre_forms(object_id, &type_name, &centre)?,
+            actions,
             timeline: timeline_events,
         })
     }
@@ -781,7 +786,7 @@ charts: Vec::new(),
     }
 
     /// A short human name for an object, remembered per workspace build.
-    fn title(
+    pub(super) fn title(
         &self,
         type_name: &str,
         row: &Row,
@@ -813,6 +818,7 @@ charts: Vec::new(),
                 )
             }
             CONTROL_TYPE => text("technique"),
+            WRONG_VALUE_TYPE => format!("value {} is wrong: {}", text("value"), text("reason")),
             FAILURE_MODE_TYPE => text("mode"),
             FAILURE_CAUSE_TYPE => text("cause"),
             ACTION_TYPE | EIGHT_D_TYPE => text("title"),
@@ -827,7 +833,10 @@ charts: Vec::new(),
             }
             TRAINING_TYPE => text("person"),
             ASSET_OBJECT_TYPE_NAME => text("identity_label"),
-            _ => text("name"),
+            _ => match crate::registers_model::register_of_type(type_name) {
+                Some(register) => text(register.primary),
+                None => text("name"),
+            },
         };
         titles.insert(row.id.clone(), title.clone());
         Ok(title)
@@ -879,6 +888,7 @@ fn summary(type_name: &str, row: &Row, mode_severity: Option<u8>) -> String {
             },
         ]),
         DEPENDENCY_TYPE => joined(vec![text("evidence_status"), text("effect_direction")]),
+        WRONG_VALUE_TYPE => format!("value no. {}: {}", text("reading"), text("reason")),
         CONTROL_TYPE => joined(vec![
             text("method"),
             format!("n={} {}", text("sample_size"), text("frequency")),
@@ -1022,7 +1032,7 @@ impl DemoApp {
         Ok(FieldKind::Choice(pairs))
     }
 
-    fn level_choices(&self) -> Result<FieldKind, String> {
+    pub(super) fn level_choices(&self) -> Result<FieldKind, String> {
         let mut pairs = rows(&self.query_quality(LEVEL_TYPE, None, None)?)
             .into_iter()
             .map(|row| {
@@ -1065,12 +1075,12 @@ impl DemoApp {
                 ),
                 form(
                     "Register equipment",
-                    "register-asset",
+                    "add-equipment",
                     vec![
-                        text_opt("Identity label", "identity-label", true),
+                        text_arg("Name"),
                         field(
-                            "Asset class",
-                            FieldArg::Option("asset-class"),
+                            "Class",
+                            FieldArg::Option("class"),
                             choices(&[
                                 "measuring_equipment",
                                 "machine",
@@ -1082,30 +1092,19 @@ impl DemoApp {
                             "measuring_equipment",
                             true,
                         ),
-                        text_opt("Organization", "organization", true),
                         text_opt("Location", "location", true),
-                        text_opt("Manufacturer", "manufacturer", true),
+                        text_opt("Maker", "maker", true),
                         text_opt("Model", "model", true),
-                        text_opt("Serial number", "serial-number", true),
-                        text_opt("Responsible", "responsible-reference", true),
-                        text_opt("Registered at (RFC 3339)", "registered-at", true),
-                        field(
-                            "Calibration required",
-                            FieldArg::Option("calibration-required"),
-                            choices(&["true", "false"]),
-                            "true",
+                        text_opt("Serial number", "serial", true),
+                        text_opt("Organization", "organization", false),
+                        text_opt("Responsible", "responsible", false),
+                        text_opt(
+                            "Registered at (2026-12-31T08:00:00Z)",
+                            "registered-at",
                             true,
                         ),
-                        text_opt(
-                            "Calibration interval (days)",
-                            "calibration-interval-days",
-                            false,
-                        ),
-                        text_opt(
-                            "Next calibration due (RFC 3339)",
-                            "next-calibration-due",
-                            false,
-                        ),
+                        text_opt("Calibrate every (days)", "calibration-every", false),
+                        text_opt("Next calibration (YYYY-MM-DD)", "calibration-due", false),
                     ],
                 ),
                 form(
@@ -1150,7 +1149,7 @@ impl DemoApp {
         type_name: &str,
         row: &Row,
     ) -> Result<Vec<ActionForm>, String> {
-        let forms = match type_name {
+        let mut forms = match type_name {
             LEVEL_TYPE => vec![form(
                 "Add a subject at this level",
                 "add-subject",
@@ -1508,6 +1507,17 @@ impl DemoApp {
                             true,
                         ),
                         text_arg("Text"),
+                        field(
+                            "Gemba check (a why only)",
+                            FieldArg::Option("gemba"),
+                            FieldKind::Choice(vec![
+                                (String::new(), "not checked".to_owned()),
+                                ("ok".to_owned(), "OK: not the cause".to_owned()),
+                                ("nok".to_owned(), "NOK: the cause is there".to_owned()),
+                            ]),
+                            "",
+                            false,
+                        ),
                     ],
                 ),
                 form(
@@ -1593,6 +1603,10 @@ impl DemoApp {
             ],
             _ => Vec::new(),
         };
+        if type_name == ASSIGNMENT_TYPE {
+            forms.extend(self.measure_form_of(id));
+            forms.extend(self.wrong_value_form_of(id));
+        }
         Ok(forms)
     }
 
@@ -1603,12 +1617,35 @@ impl DemoApp {
             let workspace = app.object_workspace(id, Some(HISTORY_LAYER), None)?;
             let type_name = app.object_type_of(id).unwrap_or_default();
             let row = app.fetch_object(&type_name, id)?;
-            let properties = row
+            let mut properties = row
                 .fields
                 .keys()
                 .filter(|name| !name.starts_with("meta."))
                 .filter_map(|name| Some((name.replace('_', " "), Cell::text(row.text(name)?))))
-                .collect();
+                .collect::<Vec<_>>();
+            // What was measured with a gauge, so that the values in question are at hand when
+            // the gauge is.
+            if row.text("asset_class").as_deref() == Some("measuring_equipment") {
+                let through = app
+                    .view_position
+                    .unwrap_or_else(|| app.history.last_position());
+                properties.extend(
+                    app.studies_of(id)
+                        .into_iter()
+                        .map(|(study, what)| (format!("study {study}"), Cell::text(what))),
+                );
+                let measured = app.measured_with(id, through);
+                if !measured.is_empty() {
+                    let view = app.load_quality_view()?;
+                    properties.extend(measured.into_iter().map(|(assignment, span)| {
+                        let of = view.assignment_label(&assignment).replace(['[', ']'], "");
+                        (
+                            format!("measured {assignment}"),
+                            Cell::text(format!("{of}: {span}")),
+                        )
+                    }));
+                }
+            }
             let relations = workspace
                 .context
                 .rows
@@ -1666,7 +1703,11 @@ impl DemoApp {
             let mut titles = BTreeMap::new();
             let mut table_rows = Vec::new();
             let mut seen = BTreeSet::new();
-            for (type_name, title_field) in SEARCH_FIELDS {
+            // The records of the registers are searched by their name too.
+            let registers = crate::registers_model::all_registers()
+                .map(|register| (register.type_name, register.primary))
+                .filter(|(type_name, _)| SEARCH_FIELDS.iter().all(|(known, _)| known != type_name));
+            for (type_name, title_field) in SEARCH_FIELDS.into_iter().chain(registers) {
                 let predicate =
                     Predicate::Or(vec![by_id(&text), equals(title_field, text_value(&text))]);
                 for row in rows(&app.query_typed(type_name, Some(predicate))?) {

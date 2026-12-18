@@ -7,28 +7,56 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::measurement_query_adapter::recorded_values;
 use crate::quality_model::{
     quality_type_ref, recorded_event_type_ref, ASSIGNMENT_TYPE, BASES, CHARACTERISTIC_TYPE,
     DEPENDENCY_KINDS, DEPENDENCY_TYPE, DOMAINS, EFFECT_DIRECTIONS, EVIDENCE_STATUSES, KINDS,
-    LEVEL_TYPE, PART_OF, ROLES, SIGNIFICANCES, SUBJECT_TYPE, VALUE_SPACES,
+    LEVEL_TYPE, LONGEST_SAMPLE, PART_OF, ROLES, SIGNIFICANCES, SUBJECT_TYPE, VALUE_SPACES,
+    WRONG_VALUE_TYPE,
 };
 use crate::query_adapter::{ObjectRuntimeQuerySource, ReifiedEdges, META_OBJECT_ID};
-use open_eqms_object_runtime::types::Relation;
+use open_eqms_object_runtime::types::{ObjectTypeRef, Relation};
 use open_eqms_query_engine::{TraversalDirection, TraversalPosition, TraversalSpec};
 
 mod activity;
+mod catalog;
+mod claim_notices;
 mod claims;
+mod container;
 mod control_plan;
+mod customers;
+mod department_docs;
+mod design;
 mod easy;
 mod easy_areas;
 mod eight_d;
 mod evidence;
 mod fmea;
+mod fmea_extra;
+mod form_control;
 mod instructions;
 mod kpi;
+mod lots;
+mod measurement_reports;
+mod measuring;
+mod medical_file;
+mod meetings;
 mod msa;
 mod operations;
+mod page_forms;
 mod pages;
+mod part_scope;
+mod pickers;
+mod ppap;
+mod ppap_package;
+mod project;
+mod project_documents;
+mod records;
+mod registers;
+mod reports;
+mod strategy;
+mod supplier_package;
+mod validation;
 mod workspace;
 
 const QUALITY_SOURCE: &str = "object-runtime.quality";
@@ -70,7 +98,7 @@ impl Row {
 }
 
 fn rows(result: &QueryResult) -> Vec<Row> {
-    result
+    let mut rows: Vec<Row> = result
         .items
         .iter()
         .map(|item| Row {
@@ -85,7 +113,12 @@ fn rows(result: &QueryResult) -> Vec<Row> {
             version: item.provenance.source_version,
             traversal: item.traversal.clone(),
         })
-        .collect()
+        .collect();
+    // Oldest first, which "the latest of them" relies on; a traversal has its own order.
+    if rows.iter().all(|row| row.traversal.is_none()) {
+        rows.sort_by(|a, b| crate::ids::in_order(&a.id, &b.id));
+    }
+    rows
 }
 
 fn text_value(value: &str) -> PropertyValue {
@@ -274,7 +307,7 @@ impl DemoApp {
         args: &[String],
     ) -> Result<String, String> {
         self.ensure_metadata_registered()?;
-        let options = options(args, &["role", "requirement"])?;
+        let options = options(args, &["role", "requirement", "table"])?;
         let role = choose(&options, "role", &ROLES, Some("required"))?
             .unwrap_or_else(|| "required".to_owned());
         let characteristic = self.fetch_quality(CHARACTERISTIC_TYPE, characteristic_id)?;
@@ -313,8 +346,18 @@ impl DemoApp {
                 PropertyValue::Number(pinned),
             ),
         ]);
+        let mut about_limits = String::new();
+        let table = options
+            .get("table")
+            .filter(|table| !table.trim().is_empty());
+        if table.is_some() && !options.contains_key("requirement") {
+            return Err("with --table give the size in --requirement".to_owned());
+        }
         if let Some(requirement) = options.get("requirement") {
-            properties.insert("requirement".to_owned(), text_value(requirement));
+            let (requirement, said) =
+                self.with_tolerance(requirement, table.map(String::as_str))?;
+            about_limits = said;
+            properties.insert("requirement".to_owned(), text_value(&requirement));
         }
         let characteristic_name = characteristic.text("name").unwrap_or_default();
         let subject_name = subject.text("name").unwrap_or_default();
@@ -325,7 +368,7 @@ impl DemoApp {
             format!("{characteristic_name} assigned to {subject_name} as {role}"),
         )?;
         Ok(format!(
-            "created {ASSIGNMENT_TYPE} {id}: {characteristic_name} @ {subject_name} ({role}, definition v{pinned})"
+            "created {ASSIGNMENT_TYPE} {id}: {characteristic_name} @ {subject_name} ({role}, definition v{pinned}){about_limits}"
         ))
     }
 
@@ -340,9 +383,54 @@ impl DemoApp {
         args: &[String],
     ) -> Result<String, String> {
         self.ensure_metadata_registered()?;
-        let options = options(args, &["basis", "reference", "assessor", "rationale"])?;
-        let basis = required_choice(&options, "basis", &BASES)?;
-        let reference = options.get("reference");
+        let options = options(
+            args,
+            &[
+                "basis",
+                "reference",
+                "assessor",
+                "rationale",
+                "gauge",
+                "date",
+                "sample",
+            ],
+        )?;
+        // Which part, batch or order was measured: what has to be found again if the gauge
+        // or the value turns out to be wrong.
+        let sample = match options.get("sample").map(|sample| sample.trim()) {
+            Some(sample) if sample.chars().count() > LONGEST_SAMPLE => {
+                return Err(format!(
+                    "--sample names a part or batch in at most {LONGEST_SAMPLE} characters"
+                ));
+            }
+            sample => sample
+                .filter(|sample| !sample.is_empty())
+                .map(str::to_owned),
+        };
+        // A value read from a gauge is a measured one, and the gauge is what it was
+        // measured with.
+        let gauge = match options.get("gauge") {
+            Some(id) => Some((id.clone(), self.check_gauge(id)?)),
+            None => None,
+        };
+        let basis = if gauge.is_some() && !options.contains_key("basis") {
+            "measured".to_owned()
+        } else {
+            required_choice(&options, "basis", &BASES)?
+        };
+        if gauge.is_some() && basis != "measured" {
+            return Err("only a measured value is read from a gauge".to_owned());
+        }
+        let date = match options.get("date") {
+            Some(date) if !fmea::is_calendar_date(date) => {
+                return Err(format!("{date} is not a day: write it as YYYY-MM-DD"));
+            }
+            date => date.cloned(),
+        };
+        let label = gauge
+            .as_ref()
+            .and_then(|(_, asset)| asset.text("identity_label"));
+        let reference = options.get("reference").or(label.as_ref());
         let reference_label = match basis.as_str() {
             "measured" => "method",
             "calculated" => "calculation or input assignments",
@@ -380,7 +468,9 @@ impl DemoApp {
         let characteristic_id = assignment.text("characteristic").unwrap_or_default();
         let characteristic = self.fetch_quality(CHARACTERISTIC_TYPE, &characteristic_id)?;
         match characteristic.text("value_space").as_deref() {
-            Some("quantitative") if basis != "assessed" && value.parse::<f64>().is_err() => {
+            Some("quantitative")
+                if basis != "assessed" && value.replace(',', ".").parse::<f64>().is_err() =>
+            {
                 return Err(format!(
                     "{} is quantitative; {value} is not a number",
                     characteristic.text("name").unwrap_or_default()
@@ -392,9 +482,63 @@ impl DemoApp {
             _ => {}
         }
 
+        // A decimal comma is a decimal point in a measured quantity.
+        let pointed;
+        let value = if characteristic.text("value_space").as_deref() == Some("quantitative")
+            && basis != "assessed"
+        {
+            pointed = value.replace(',', ".");
+            pointed.as_str()
+        } else {
+            value
+        };
+        let requirement = assignment.text("requirement").unwrap_or_default();
+        let judged = match crate::tolerance::within(value, &requirement) {
+            _ if basis == "assessed" => String::new(),
+            Some(true) => format!("; within {requirement}"),
+            Some(false) => format!("; OUTSIDE the requirement {requirement}"),
+            None => String::new(),
+        };
+
+        // What the record of the gauge said when the value was taken. A measurement with a
+        // gauge that was out of service or past its calibration is recorded as it was, with
+        // the caution said: a person decides what it is worth.
+        let mut cautions = String::new();
+        let gauge_state = gauge.as_ref().map(|(id, asset)| {
+            let status = asset.text("status").unwrap_or_default();
+            let due = asset
+                .text("next_calibration_due")
+                .map(|due| due.chars().take(10).collect::<String>());
+            // ("registered" only says that no calibration was recorded here yet; the date it
+            // was registered with is judged below.)
+            if status == "out_of_service" {
+                let _ = write!(cautions, "; CAUTION: gauge {id} is {status}");
+            }
+            match (&due, &date) {
+                (Some(due), Some(date)) if due < date => {
+                    let _ = write!(cautions, "; CAUTION: calibration of {id} was due {due}");
+                }
+                (None, _) => {
+                    let _ = write!(cautions, "; CAUTION: {id} has no calibration on record");
+                }
+                _ => {}
+            }
+            format!(
+                "{status}; calibration due {}",
+                due.as_deref().unwrap_or("not set")
+            )
+        });
+
         let previous = assignment.text("value");
         let mut changes = ObjectChanges::default();
         for (name, new) in [
+            (
+                "value_gauge",
+                gauge.as_ref().map(|(id, _)| reference_value(id)),
+            ),
+            ("value_gauge_state", gauge_state.map(|s| text_value(&s))),
+            ("value_date", date.as_deref().map(text_value)),
+            ("value_sample", sample.as_deref().map(text_value)),
             ("value", Some(text_value(value))),
             ("value_basis", Some(PropertyValue::EnumValue(basis.clone()))),
             ("value_reference", Some(text_value(reference))),
@@ -422,7 +566,110 @@ impl DemoApp {
             ""
         };
         Ok(format!(
-            "recorded value {value} on {assignment_id} ({basis}{subjective})"
+            "recorded value {value} on {assignment_id} ({basis}{subjective}){judged}{cautions}"
+        ))
+    }
+
+    /// Marks one recorded value as wrong. Nothing is rewritten: the value stays in the
+    /// history, a record says why it is wrong, and it is counted no more. When it was the
+    /// current value of the assignment, the latest value that does count takes its place.
+    pub(super) fn mark_value_wrong_inner(
+        &mut self,
+        assignment_id: &str,
+        reading: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        self.ensure_metadata_registered()?;
+        let options = options(args, &["reason"])?;
+        let Some(reason) = options
+            .get("reason")
+            .filter(|reason| !reason.trim().is_empty())
+        else {
+            return Err("say why the value is wrong: --reason=<text>".to_owned());
+        };
+        self.fetch_quality(ASSIGNMENT_TYPE, assignment_id)?;
+        let number = reading
+            .parse::<u64>()
+            .map_err(|_| format!("{reading} is not the number of a recorded value"))?;
+        let values = recorded_values(&self.history, self.history.last_position())
+            .into_iter()
+            .filter(|value| value.assignment == assignment_id)
+            .collect::<Vec<_>>();
+        let Some(marked) = values.iter().find(|value| value.reading == number) else {
+            return Err(format!(
+                "{assignment_id} has {} recorded value(s); there is no value no. {number}",
+                values.len()
+            ));
+        };
+        if marked.wrong.is_some() {
+            return Err(format!(
+                "value no. {number} of {assignment_id} is already marked wrong"
+            ));
+        }
+        let was_current = values
+            .iter()
+            .rfind(|value| value.wrong.is_none())
+            .is_some_and(|latest| latest.reading == number);
+        let now = values
+            .iter()
+            .rfind(|value| value.wrong.is_none() && value.reading != number);
+        let wrong_value = marked.value.clone();
+
+        self.create_quality_object(
+            WRONG_VALUE_TYPE,
+            BTreeMap::from([
+                (
+                    "assignment".to_owned(),
+                    PropertyValue::Reference(ObjectId::new(assignment_id)),
+                ),
+                ("reading".to_owned(), PropertyValue::Number(number as f64)),
+                ("value".to_owned(), text_value(&wrong_value)),
+                ("reason".to_owned(), text_value(reason)),
+            ]),
+            BTreeSet::new(),
+            format!("value no. {number} of {assignment_id} ({wrong_value}) is wrong: {reason}"),
+        )?;
+
+        let mut after = String::new();
+        if was_current {
+            // What the assignment holds is what it held when the latest good value was recorded.
+            let earlier = now.and_then(|value| {
+                self.history
+                    .object_at(&ObjectId::new(assignment_id), value.position)
+                    .map(|record| record.properties.clone())
+            });
+            let mut changes = ObjectChanges::default();
+            for name in [
+                "value",
+                "value_basis",
+                "value_reference",
+                "assessor",
+                "rationale",
+                "value_gauge",
+                "value_gauge_state",
+                "value_date",
+                "value_sample",
+            ] {
+                changes.property_changes.insert(
+                    name.to_owned(),
+                    match earlier.as_ref().and_then(|earlier| earlier.get(name)) {
+                        Some(value) => PropertyChange::Set(value.clone()),
+                        None => PropertyChange::Remove,
+                    },
+                );
+            }
+            let current = now.map_or("none", |value| value.value.as_str()).to_owned();
+            self.update_quality_object(
+                &ObjectId::new(assignment_id),
+                changes,
+                "quality.value.marked-wrong",
+                format!("value={wrong_value}"),
+                format!("value={current}"),
+            )?;
+            after = format!("; the current value is now {current}");
+        }
+        Ok(format!(
+            "marked value no. {number} ({wrong_value}) of {assignment_id} as wrong{after}"
         ))
     }
 
@@ -865,6 +1112,18 @@ impl DemoApp {
         traversal: Option<TraversalSpec>,
         predicate: Option<Predicate>,
     ) -> Result<QueryResult, String> {
+        self.with_quality_policy(|policy| {
+            self.execute_quality(provider, policy, traversal, predicate)
+        })?
+    }
+
+    fn execute_quality(
+        &self,
+        provider: &ObjectRuntimeQuerySource,
+        policy: &open_eqms_security::SecurityEngine,
+        traversal: Option<TraversalSpec>,
+        predicate: Option<Predicate>,
+    ) -> Result<QueryResult, String> {
         let source = QuerySourceRef::new(QUALITY_SOURCE);
         let presentation = if traversal.is_some() {
             PresentationType::LinkedObjectView
@@ -881,20 +1140,74 @@ impl DemoApp {
         if let Some(predicate) = predicate {
             query = query.with_predicate(predicate);
         }
-        self.with_quality_policy(|policy| {
-            QueryEngine::new()
-                .execute_one_shot(
-                    provider,
-                    policy,
-                    QueryExecutionRequest {
-                        query,
-                        caller_context: QueryCallerPermissionContext::new(DEMO_CALLER_CONTEXT),
-                        result_id: QueryResultId::new("demo-query-quality"),
-                        pagination: Pagination::unpaginated(),
-                    },
-                )
-                .map_err(|error| error.to_string())
-        })?
+        QueryEngine::new()
+            .execute_one_shot(
+                provider,
+                policy,
+                QueryExecutionRequest {
+                    query,
+                    caller_context: QueryCallerPermissionContext::new(DEMO_CALLER_CONTEXT),
+                    result_id: QueryResultId::new("demo-query-quality"),
+                    pagination: Pagination::unpaginated(),
+                },
+            )
+            .map_err(|error| error.to_string())
+    }
+
+    /// The records of one quality type that `keep` accepts, as the current view sees them,
+    /// read through the Query Engine. Only they are copied and given a rule, so asking for
+    /// one identity or one name costs about the same however many records there are.
+    fn query_only(
+        &self,
+        type_name: &str,
+        predicate: Option<Predicate>,
+        keep: impl Fn(&ObjectRecord) -> bool,
+    ) -> Result<QueryResult, String> {
+        let object_type = quality_type_ref(type_name);
+        let wanted = |record: &ObjectRecord| record.object_type == object_type && keep(record);
+        let mut records = Vec::new();
+        match self.view_position {
+            Some(position) => records.extend(
+                self.history
+                    .state_at(position)
+                    .into_iter()
+                    .filter(|record| wanted(record)),
+            ),
+            None => self
+                .quality_runtime
+                .visit_all_objects(|record| {
+                    if wanted(record) {
+                        records.push(record.clone());
+                    }
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())?,
+        }
+        self.query_these(object_type, records, predicate)
+    }
+
+    /// Runs the query of one type over records already picked out: each is authorized and
+    /// the predicate applies, as for any query.
+    fn query_these(
+        &self,
+        object_type: ObjectTypeRef,
+        records: Vec<ObjectRecord>,
+        predicate: Option<Predicate>,
+    ) -> Result<QueryResult, String> {
+        let policy = demo_query_security_engine_for_records(
+            QUALITY_SOURCE,
+            records.iter().filter_map(|record| {
+                let object = self.quality_objects.get(&record.id)?;
+                Some((object.type_name.clone(), record.id.as_str().to_owned()))
+            }),
+        )?;
+        let provider = ObjectRuntimeQuerySource::new(
+            QuerySourceRef::new(QUALITY_SOURCE),
+            object_type.clone(),
+            self.quality_runtime.clone(),
+        )
+        .over(records);
+        self.execute_quality(&provider, &policy, None, predicate)
     }
 
     fn query_quality(
@@ -903,13 +1216,88 @@ impl DemoApp {
         traversal: Option<TraversalSpec>,
         predicate: Option<Predicate>,
     ) -> Result<QueryResult, String> {
+        // Only the plain "all of this type" is kept while a page asks for that again.
+        let plain = traversal.is_none() && predicate.is_none();
+        if plain {
+            if let Some(known) = self
+                .reads
+                .borrow()
+                .as_ref()
+                .and_then(|reads| reads.get(type_name))
+            {
+                return Ok(known.clone());
+            }
+        }
         let provider = ObjectRuntimeQuerySource::new(
             QuerySourceRef::new(QUALITY_SOURCE),
             quality_type_ref(type_name),
             self.quality_runtime.clone(),
         );
         let provider = self.in_view(provider);
-        self.run_quality_query(&provider, traversal, predicate)
+        let result = self.run_quality_query(&provider, traversal, predicate)?;
+        if plain {
+            if let Some(reads) = self.reads.borrow_mut().as_mut() {
+                reads.insert(type_name.to_owned(), result.clone());
+            }
+        }
+        Ok(result)
+    }
+
+    /// The records of a type whose text field is `value`, upper and lower case taken as one:
+    /// what a check for a name that is taken asks.
+    fn named(&self, type_name: &str, property: &str, value: &str) -> Result<Vec<Row>, String> {
+        let same = |record: &ObjectRecord| {
+            matches!(
+                record.properties.get(property),
+                Some(PropertyValue::Text { value: known, .. }) if known.eq_ignore_ascii_case(value)
+            )
+        };
+        // As things are now, the store knows who has the name; a look into the past reads
+        // the history.
+        let result = match self.view_position {
+            None => {
+                let object_type = quality_type_ref(type_name);
+                let records =
+                    self.object_transaction_store
+                        .with_text(&object_type, property, value);
+                self.query_these(object_type, records, None)?
+            }
+            Some(_) => self.query_only(type_name, None, same)?,
+        };
+        let mut found = rows(&result);
+        found.sort_by(|a, b| crate::ids::in_order(&a.id, &b.id));
+        Ok(found)
+    }
+
+    /// The records of a type that have all these values. The same rows a query over the whole
+    /// type gives with these conditions, at the cost of the ones that match.
+    fn query_equal(
+        &self,
+        type_name: &str,
+        values: &[(&str, PropertyValue)],
+    ) -> Result<Vec<Row>, String> {
+        // Narrows no further than the conditions below, which still decide: a text is
+        // compared without its language here.
+        let near = |record: &ObjectRecord| {
+            values.iter().all(
+                |(field, wanted)| match (record.properties.get(*field), wanted) {
+                    (
+                        Some(PropertyValue::Text { value: held, .. }),
+                        PropertyValue::Text { value, .. },
+                    ) => held == value,
+                    (held, wanted) => held == Some(wanted),
+                },
+            )
+        };
+        let conditions = values
+            .iter()
+            .map(|(field, value)| equals(field, value.clone()))
+            .collect();
+        Ok(rows(&self.query_only(
+            type_name,
+            Some(Predicate::And(conditions)),
+            near,
+        )?))
     }
 
     /// Assignments connected by the dependency Objects the demo knows about.
@@ -946,7 +1334,8 @@ impl DemoApp {
     }
 
     fn fetch_quality(&self, type_name: &str, id: &str) -> Result<Row, String> {
-        rows(&self.query_quality(type_name, None, Some(by_id(id)))?)
+        let one = |record: &ObjectRecord| record.id.as_str() == id;
+        rows(&self.query_only(type_name, Some(by_id(id)), one)?)
             .into_iter()
             .next()
             .ok_or_else(|| format!("{id} is not a {type_name}"))

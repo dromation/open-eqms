@@ -447,6 +447,7 @@ impl DemoApp {
             args,
             &[
                 "requirement",
+                "table",
                 "significance",
                 "value-space",
                 "unit",
@@ -535,7 +536,7 @@ impl DemoApp {
         done.push(self.assign_characteristic_inner(
             &characteristic,
             &subject,
-            &pass_on(&options, &["requirement"]),
+            &pass_on(&options, &["requirement", "table"]),
         )?);
         Ok(done.join("\n"))
     }
@@ -587,18 +588,18 @@ impl DemoApp {
         let mut mode_args = pass_on(&options, &["effect", "severity"]);
         mode_args.push(format!("--effect-level={effect_level}"));
         let first = self.add_failure_mode_inner(assignment_id, &mode, &mode_args)?;
-        let mode_id = rows(&self.query_quality(
-            FAILURE_MODE_TYPE,
-            None,
-            Some(Predicate::And(vec![
-                equals("assignment", reference_value(assignment_id)),
-                equals("mode", text_value(&mode)),
-            ])),
-        )?)
-        .into_iter()
-        .next()
-        .map(|row| row.id)
-        .ok_or_else(|| format!("{mode} was not found after it was created"))?;
+        let mode_id = self
+            .query_equal(
+                FAILURE_MODE_TYPE,
+                &[
+                    ("assignment", reference_value(assignment_id)),
+                    ("mode", text_value(&mode)),
+                ],
+            )?
+            .into_iter()
+            .next()
+            .map(|row| row.id)
+            .ok_or_else(|| format!("{mode} was not found after it was created"))?;
         let mut cause_args = pass_on(&options, &["occurrence", "detection", "prevention"]);
         cause_args.push(format!("--type={cause_type}"));
         let second = self.add_failure_cause_inner(&mode_id, &cause, &cause_args)?;
@@ -1044,12 +1045,55 @@ impl DemoApp {
         button: &str,
         design: bool,
     ) -> Result<ActionForm, String> {
+        let form = self.easy_form_of(select, button, design)?;
+        // A key is picked from the records, not typed.
+        self.with_pickers(form)
+    }
+
+    fn easy_form_of(
+        &mut self,
+        select: Option<&str>,
+        button: &str,
+        design: bool,
+    ) -> Result<ActionForm, String> {
         self.ensure_metadata_registered()?;
+        // The risk, evidence and 8D buttons pick their records from lists.
+        if let Some(form) = self.page_forms(select, button)? {
+            return Ok(form);
+        }
         if let Some(form) = self.kpi_form(select, button)? {
             return Ok(form);
         }
         // The pages of Operations ask for their own forms.
         if let Some(form) = self.operations_form(select, button)? {
+            return Ok(form);
+        }
+        // The failure catalog asks for its own form.
+        if let Some(form) = self.catalog_form(select, button)? {
+            return Ok(form);
+        }
+        // The functions and the poka-yoke ask for their own forms.
+        if let Some(form) = self.fmea_extra_form(select, button)? {
+            return Ok(form);
+        }
+        // The registers (design elements, interfaces, ...) ask for their own forms.
+        if let Some(form) = self.registers_form(select, button)? {
+            return Ok(form);
+        }
+        // The drawings and the BOMs ask for their own forms.
+        if let Some(form) = self.design_form(select, button)? {
+            return Ok(form);
+        }
+        // The PPAP page asks for its own forms.
+        if let Some(form) = self.ppap_form(select, button)? {
+            return Ok(form);
+        }
+        // The project pages ask for their own forms.
+        if let Some(form) = self.project_form(select, button)? {
+            return Ok(form);
+        }
+        // The validation trajectory asks for its own forms.
+        if let Some(form) = self.validation_form(select, button)? {
             return Ok(form);
         }
         // The activity page asks for its own forms.

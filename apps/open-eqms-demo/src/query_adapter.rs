@@ -63,6 +63,14 @@ impl ObjectRuntimeQuerySource {
         self
     }
 
+    /// Reads only these records, which the caller has narrowed to what its query can select
+    /// anyway (one identity, one name), instead of copying every record of the type.
+    /// Authorization and the query's predicate apply to them as to any other.
+    pub fn over(mut self, records: Vec<ObjectRecord>) -> Self {
+        self.snapshot = Some(records);
+        self
+    }
+
     pub fn with_reified_edges(mut self, edges: ReifiedEdges) -> Self {
         self.edges = Some(edges);
         self

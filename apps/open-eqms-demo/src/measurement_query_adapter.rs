@@ -19,7 +19,7 @@ use open_eqms_query_engine::{
 use open_eqms_runtime_contracts::{ObjectId, PropertyValue, PropertyValueKind};
 
 use crate::history::History;
-use crate::quality_model::{ASSIGNMENT_TYPE, CHARACTERISTIC_TYPE};
+use crate::quality_model::{ASSIGNMENT_TYPE, CHARACTERISTIC_TYPE, WRONG_VALUE_TYPE};
 
 /// Source namespace of the measurement records.
 pub const MEASUREMENT_SOURCE: &str = "quality.measurements";
@@ -44,10 +44,48 @@ pub struct Measurement {
     pub basis: String,
     /// Set only for a non-subjective value of a quantitative characteristic.
     pub numeric: Option<f64>,
+    /// Which value of its assignment this is: 1 is the first one recorded.
+    pub reading: u64,
+    /// What the value was recorded with: the method, source or scale.
+    pub reference: String,
+    /// Why the value is wrong, when it was marked so.
+    pub wrong: Option<String>,
+    /// The instrument it was read from, when it was, and what that one's record said then.
+    pub gauge: Option<String>,
+    pub gauge_state: Option<String>,
+    /// The day of the measurement, when it was given.
+    pub date: Option<String>,
+    /// The part, batch or order it was measured on, when that was said.
+    pub sample: Option<String>,
 }
 
-/// Every value recorded at or before `through`, in history order.
+/// The values that count at `through`: every one recorded until then, without those marked
+/// wrong until then. In history order.
 pub fn measurements_from_history(history: &History, through: u64) -> Vec<Measurement> {
+    let mut values = recorded_values(history, through);
+    values.retain(|value| value.wrong.is_none());
+    values
+}
+
+/// Every value recorded at or before `through`, the wrong ones too, in history order.
+pub fn recorded_values(history: &History, through: u64) -> Vec<Measurement> {
+    let wrong = history
+        .entries()
+        .iter()
+        .take(through as usize)
+        .filter(|entry| entry.record.object_type.name == WRONG_VALUE_TYPE)
+        .filter_map(|entry| {
+            let properties = &entry.record.properties;
+            let PropertyValue::Number(reading) = properties.get("reading")? else {
+                return None;
+            };
+            Some((
+                (text(properties.get("assignment")?)?, *reading as u64),
+                text(properties.get("reason")?)?,
+            ))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let mut readings = BTreeMap::<String, u64>::new();
     history
         .entries()
         .iter()
@@ -74,9 +112,23 @@ pub fn measurements_from_history(history: &History, through: u64) -> Vec<Measure
                 .then(|| value.parse::<f64>().ok())
                 .flatten()
                 .filter(|number| number.is_finite());
+            let assignment = entry.record.id.as_str().to_owned();
+            let reading = readings.entry(assignment.clone()).or_default();
+            *reading += 1;
+            let reading = *reading;
             Some(Measurement {
                 id: format!("{}@{}", entry.record.id, entry.position),
-                assignment: entry.record.id.as_str().to_owned(),
+                reading,
+                reference: properties
+                    .get("value_reference")
+                    .and_then(text)
+                    .unwrap_or_default(),
+                wrong: wrong.get(&(assignment.clone(), reading)).cloned(),
+                gauge: properties.get("value_gauge").and_then(text),
+                gauge_state: properties.get("value_gauge_state").and_then(text),
+                date: properties.get("value_date").and_then(text),
+                sample: properties.get("value_sample").and_then(text),
+                assignment,
                 characteristic,
                 subject: properties.get("subject").and_then(text),
                 position: entry.position,

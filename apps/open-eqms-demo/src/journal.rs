@@ -19,6 +19,14 @@ const DEFAULT_JOURNAL_FILE: &str = "open-eqms-demo.journal";
 pub struct Journal {
     path: PathBuf,
     known_entries: Cell<usize>,
+    /// The size of the file those entries were in, so that an unchanged file is known
+    /// without reading it again before every command.
+    known_bytes: Cell<u64>,
+    /// The file does not end with a new line: the last writing was cut off (or somebody
+    /// edited it), so the next entry must not be glued to it.
+    open_line: Cell<bool>,
+    /// An import is writing many entries: they go to the disk together at its end.
+    gathering: Cell<bool>,
 }
 
 impl Journal {
@@ -34,33 +42,58 @@ impl Journal {
         Self {
             path,
             known_entries: Cell::new(0),
+            known_bytes: Cell::new(0),
+            open_line: Cell::new(false),
+            gathering: Cell::new(false),
         }
     }
 
     /// Reads every recorded command. A missing file is an empty journal.
     pub fn load(&self) -> Result<Vec<Vec<String>>, String> {
-        let commands = self.read_commands()?;
+        let (commands, bytes) = self.read_commands()?;
         self.known_entries.set(commands.len());
+        self.known_bytes.set(bytes);
         Ok(commands)
     }
 
     /// Fails when the file no longer holds exactly the entries this journal has seen.
     pub fn ensure_current(&self) -> Result<(), String> {
-        let on_disk = self.read_commands()?.len();
+        // Appending always makes the file longer, so the same size is the same journal.
+        let size = fs::metadata(&self.path).map_or(0, |found| found.len());
+        if size == self.known_bytes.get() {
+            return Ok(());
+        }
+        let (commands, bytes) = self.read_commands()?;
+        let on_disk = commands.len();
         let known = self.known_entries.get();
         if on_disk == known {
+            self.known_bytes.set(bytes);
             return Ok(());
         }
         Err(format!(
-            "journal {} was changed by another process ({on_disk} entries on disk, {known} known); restart to reload it",
+            "journal {} was changed by another process ({on_disk} entries on disk, {known} known); read it again (Refresh in the window) or restart",
             self.path.display()
         ))
     }
 
-    fn read_commands(&self) -> Result<Vec<Vec<String>>, String> {
+    /// Whether another process has added entries since this journal last read or wrote.
+    /// A file that lost entries (deleted, replaced by a shorter one) does not count: what
+    /// is held in memory is then the better copy.
+    pub fn grown(&self) -> bool {
+        let size = fs::metadata(&self.path).map_or(0, |found| found.len());
+        size > self.known_bytes.get()
+            && self
+                .read_commands()
+                .is_ok_and(|(commands, _)| commands.len() > self.known_entries.get())
+    }
+
+    /// The commands in the file, and the size of the file they were read from.
+    fn read_commands(&self) -> Result<(Vec<Vec<String>>, u64), String> {
         let text = match fs::read_to_string(&self.path) {
             Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok((Vec::new(), 0))
+            }
             Err(error) => {
                 return Err(format!(
                     "cannot read journal {}: {error}",
@@ -68,7 +101,8 @@ impl Journal {
                 ))
             }
         };
-        text.lines()
+        let commands = text
+            .lines()
             .enumerate()
             .filter(|(_, line)| !line.is_empty())
             .map(|(index, line)| {
@@ -80,7 +114,10 @@ impl Journal {
                     )
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, String>>()?;
+        self.open_line
+            .set(!text.is_empty() && !text.ends_with('\n'));
+        Ok((commands, text.len() as u64))
     }
 
     pub fn append(&self, args: &[String]) -> Result<(), String> {
@@ -90,10 +127,70 @@ impl Journal {
             .append(true)
             .open(&self.path)
             .map_err(|error| format!("cannot open journal {}: {error}", self.path.display()))?;
-        writeln!(file, "{}", encode_command(args))
+        let start = if self.open_line.get() { "\n" } else { "" };
+        let line = format!("{start}{}\n", encode_command(args));
+        // In one piece, and on the disk before the entry counts as recorded: a power cut
+        // must not take what the application has said it saved.
+        file.write_all(line.as_bytes())
+            .and_then(|()| {
+                if self.gathering.get() {
+                    Ok(())
+                } else {
+                    file.sync_data()
+                }
+            })
             .map_err(|error| format!("cannot write journal {}: {error}", self.path.display()))?;
         self.known_entries.set(self.known_entries.get() + 1);
+        self.known_bytes
+            .set(self.known_bytes.get() + line.len() as u64);
+        self.open_line.set(false);
         Ok(())
+    }
+
+    /// Runs something that records many entries and puts them on the disk once, when it is
+    /// done, instead of after each of them.
+    pub fn gathered<T>(&self, record: impl FnOnce() -> T) -> (T, Result<(), String>) {
+        let before = self.gathering.replace(true);
+        let result = record();
+        self.gathering.set(before);
+        let saved = if before || self.known_entries.get() == 0 {
+            Ok(())
+        } else {
+            OpenOptions::new()
+                .append(true)
+                .open(&self.path)
+                .and_then(|file| file.sync_data())
+                .map_err(|error| format!("cannot save journal {}: {error}", self.path.display()))
+        };
+        (result, saved)
+    }
+
+    /// Where the records are kept, as a person would look for it.
+    pub fn full_path(&self) -> PathBuf {
+        std::env::current_dir().map_or_else(|_| self.path.clone(), |here| here.join(&self.path))
+    }
+
+    /// Fails when nothing could be written: a folder that is not the user's, a file marked
+    /// read only. Asked before a command runs, so that nothing is done that cannot be kept.
+    pub fn check_writable(&self) -> Result<(), String> {
+        let existed = self.path.exists();
+        let opened = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.path);
+        match opened {
+            Ok(_) => {
+                if !existed {
+                    let _ = fs::remove_file(&self.path);
+                }
+                Ok(())
+            }
+            Err(error) => Err(format!(
+                "Nothing was done: your records cannot be saved to {} ({error}). Start the \
+                 program from a folder of your own, or set {JOURNAL_ENV} to a file in one.",
+                self.full_path().display()
+            )),
+        }
     }
 
     pub fn path(&self) -> &std::path::Path {

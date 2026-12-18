@@ -106,7 +106,7 @@ impl DemoApp {
     }
 
     /// A gauge must be registered measuring equipment, read through the Query Engine.
-    fn check_gauge(&self, gauge: &str) -> Result<Row, String> {
+    pub(super) fn check_gauge(&self, gauge: &str) -> Result<Row, String> {
         let asset = self
             .fetch_object(ASSET_OBJECT_TYPE_NAME, gauge)
             .map_err(|_| format!("{gauge} is not registered equipment"))?;

@@ -34,6 +34,10 @@ pub const STEP_TITLES: [&str; 9] = [
 
 pub const EIGHT_D_STATUSES: [&str; 3] = ["open", "in_progress", "closed"];
 
+/// The result of a Gemba check of a why: the place was looked at and the cause was found (nok, go one
+/// why deeper) or was not there (ok, this branch stops).
+pub const GEMBA_RESULTS: [&str; 2] = ["ok", "nok"];
+
 /// A 5-Why answer, or one of the Ishikawa 6M categories.
 pub const ANALYSIS_KINDS: [&str; 7] = [
     "why",
@@ -69,6 +73,7 @@ pub fn eight_d_object_type_definitions() -> Vec<ObjectTypeDefinition> {
                 choice("kind", &ANALYSIS_KINDS),
                 prop("order", PropertyValueKind::Number, true),
                 text("text", true),
+                optional_choice("gemba", &GEMBA_RESULTS),
             ],
         ),
     ]
@@ -104,10 +109,18 @@ fn text(name: &str, required: bool) -> PropertyDefinition {
 }
 
 fn choice(name: &str, values: &[&str]) -> PropertyDefinition {
+    enum_property(name, values, true)
+}
+
+fn optional_choice(name: &str, values: &[&str]) -> PropertyDefinition {
+    enum_property(name, values, false)
+}
+
+fn enum_property(name: &str, values: &[&str], required: bool) -> PropertyDefinition {
     PropertyDefinition::new(
         name,
         PropertyValueKind::EnumValue,
-        true,
+        required,
         StructuralConstraints {
             allowed_enum_values: values.iter().map(|value| (*value).to_owned()).collect(),
             ..StructuralConstraints::default()

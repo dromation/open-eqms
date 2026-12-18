@@ -4,10 +4,12 @@
 
 use super::super::*;
 use super::{field, rows};
-use crate::operations_model::{MAINTENANCE_TYPE, PRODUCTION_ORDER_TYPE};
+use crate::operations_model::{
+    DOWNTIME_TYPE, MAINTENANCE_TYPE, PRODUCTION_ORDER_TYPE, SCRAP_TYPE, SHIFT_TYPE,
+};
 use crate::view_model::{Cell, Finding, Kpi, Page, PageAction, Table, TableRow, Tone};
 
-fn kpi(label: &str, value: impl ToString, foot: &str, tone: Tone) -> Kpi {
+pub(super) fn kpi(label: &str, value: impl ToString, foot: &str, tone: Tone) -> Kpi {
     Kpi {
         label: label.to_owned(),
         value: value.to_string(),
@@ -16,7 +18,7 @@ fn kpi(label: &str, value: impl ToString, foot: &str, tone: Tone) -> Kpi {
     }
 }
 
-fn action(label: &str, command: &str) -> PageAction {
+pub(super) fn action(label: &str, command: &str) -> PageAction {
     PageAction {
         label: label.to_owned(),
         command: command.to_owned(),
@@ -35,7 +37,7 @@ fn status_cell(status: &str) -> Cell {
     )
 }
 
-fn table(title: &str, columns: &[&str], rows: Vec<TableRow>) -> Table {
+pub(super) fn table(title: &str, columns: &[&str], rows: Vec<TableRow>) -> Table {
     Table {
         title: title.to_owned(),
         columns: columns.iter().map(|&column| column.to_owned()).collect(),
@@ -44,7 +46,7 @@ fn table(title: &str, columns: &[&str], rows: Vec<TableRow>) -> Table {
 }
 
 /// A bar of `|` for a share of one, one per ten per cent, and the percentage.
-fn progress(done: f64, quantity: f64) -> String {
+pub(super) fn progress(done: f64, quantity: f64) -> String {
     let share = if quantity > 0.0 { done / quantity } else { 0.0 };
     format!(
         "{:<10} {:>3}%",
@@ -53,8 +55,25 @@ fn progress(done: f64, quantity: f64) -> String {
     )
 }
 
-fn count(value: f64) -> String {
-    format!("{value:.0}")
+pub(super) fn count(value: f64) -> String {
+    // An empty sum is -0.0, which would be written "-0".
+    format!("{:.0}", value + 0.0)
+}
+
+/// Scrap is worth looking at above 2 percent of what was made and a problem above 5.
+fn scrap_tone(scrap: f64, done: f64) -> Tone {
+    let share = if done + scrap > 0.0 {
+        scrap / (done + scrap)
+    } else {
+        0.0
+    };
+    if share > 0.05 {
+        Tone::Red
+    } else if share > 0.02 {
+        Tone::Orange
+    } else {
+        Tone::Green
+    }
 }
 
 /// A machine, what its orders and maintenance say about it.
@@ -107,11 +126,104 @@ pub(super) struct Everything {
     pub(super) machines: Vec<Machine>,
     pub(super) orders: Vec<Row>,
     pub(super) maintenance: Vec<Row>,
+    /// Reports of scrapped pieces and of machine downtime.
+    scrap: Vec<Row>,
+    downtime: Vec<Row>,
+    /// How the shifts went on the orders of the production plan.
+    shifts: Vec<Row>,
+}
+
+/// The words of a reason: `material_shortage` as "material shortage".
+pub(super) fn reason_words(reason: &str) -> String {
+    reason.replace('_', " ")
+}
+
+/// A percentage with its share of the whole, as text: "12%".
+pub(super) fn percent(part: f64, whole: f64) -> String {
+    if whole > 0.0 {
+        // `+ 0.0` turns a -0.0 (an empty sum) into 0, which would be written "-0%".
+        format!("{:.0}%", part / whole * 100.0 + 0.0)
+    } else {
+        "-".to_owned()
+    }
+}
+
+/// Sums a number over the rows, grouped by the text of another property, largest first.
+pub(super) fn totals_by(rows: &[Row], key: &str, number: &str) -> Vec<(String, f64, usize)> {
+    let mut groups = BTreeMap::<String, (f64, usize)>::new();
+    for row in rows {
+        let entry = groups.entry(row.text(key).unwrap_or_default()).or_default();
+        entry.0 += row.number(number).unwrap_or(0.0);
+        entry.1 += 1;
+    }
+    let mut groups = groups
+        .into_iter()
+        .map(|(name, (sum, events))| (name, sum, events))
+        .collect::<Vec<_>>();
+    groups.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    groups
 }
 
 impl Everything {
+    /// Pieces scrapped on one order.
+    fn scrap_of(&self, order_id: &str) -> f64 {
+        self.scrap
+            .iter()
+            .filter(|record| record.text("order").as_deref() == Some(order_id))
+            .map(|record| record.number("quantity").unwrap_or(0.0))
+            .sum()
+    }
+
+    /// Minutes a machine stood still, for a reason or for any.
+    fn downtime_of(&self, machine_id: &str, reason: Option<&str>) -> f64 {
+        self.downtime
+            .iter()
+            .filter(|record| record.text("machine").as_deref() == Some(machine_id))
+            .filter(|record| {
+                reason.is_none_or(|reason| record.text("reason").as_deref() == Some(reason))
+            })
+            .map(|record| record.number("minutes").unwrap_or(0.0))
+            .sum()
+    }
+
+    /// Breakdowns of machines that have no corrective maintenance recorded.
+    fn unrepaired(&self) -> Vec<String> {
+        self.machines
+            .iter()
+            .filter_map(|machine| {
+                let minutes = self.downtime_of(&machine.row.id, Some("breakdown"));
+                let repaired = machine
+                    .maintenance
+                    .iter()
+                    .any(|record| record.text("kind").as_deref() == Some("corrective"));
+                (minutes > 0.0 && !repaired).then(|| {
+                    format!(
+                        "{} {}: {} minutes of breakdown, no corrective maintenance recorded",
+                        machine.row.id,
+                        machine.label(),
+                        count(minutes)
+                    )
+                })
+            })
+            .collect()
+    }
+
     fn machine(&self, id: &str) -> Option<&Machine> {
         self.machines.iter().find(|machine| machine.row.id == id)
+    }
+
+    /// The machine a line of the operations page is about: the machine itself, or the one
+    /// the picked stop, order or maintenance is on.
+    fn machine_of(&self, id: &str) -> Option<&Machine> {
+        self.machine(id).or_else(|| {
+            let record = self
+                .downtime
+                .iter()
+                .chain(&self.orders)
+                .chain(&self.maintenance)
+                .find(|record| record.id == id)?;
+            self.machine(&record.text("machine")?)
+        })
     }
 
     fn machine_label(&self, id: &str) -> String {
@@ -200,10 +312,23 @@ impl DemoApp {
                 }
             })
             .collect();
+        let scrap = rows(&self.query_quality(SCRAP_TYPE, None, None)?);
+        let downtime = rows(&self.query_quality(DOWNTIME_TYPE, None, None)?);
+        let mut shifts = rows(&self.query_quality(SHIFT_TYPE, None, None)?);
+        shifts.sort_by_key(|shift| {
+            (
+                field(Some(shift), "date"),
+                field(Some(shift), "shift"),
+                shift.id.clone(),
+            )
+        });
         Ok(Everything {
+            shifts,
             machines,
             orders,
             maintenance,
+            scrap,
+            downtime,
         })
     }
 
@@ -227,6 +352,7 @@ impl DemoApp {
                                 .map_or_else(|| "-".to_owned(), |id| all.machine_label(&id)),
                         ),
                         Cell::text(format!("{} of {}", count(done), count(quantity))),
+                        Cell::text(count(all.scrap_of(&order.id))),
                         Cell::text(progress(done, quantity)),
                         status_cell(&field(Some(order), "status")),
                         Cell::text(field(Some(order), "due")),
@@ -260,6 +386,14 @@ impl DemoApp {
     pub(super) fn page_production(&mut self, select: Option<&str>) -> Result<Page, String> {
         self.ensure_metadata_registered()?;
         let all = self.read_operations()?;
+        // A picked shift report shows the order it is about.
+        let of_shift = select.and_then(|id| {
+            all.shifts
+                .iter()
+                .find(|shift| shift.id == id)
+                .map(|shift| field(Some(shift), "order"))
+        });
+        let select = of_shift.as_deref().or(select);
         if let Some(id) = select {
             if !all.orders.iter().any(|order| order.id == id) {
                 return Err(format!("{id} is not a production order"));
@@ -282,6 +416,11 @@ impl DemoApp {
                 quantity + order.number("quantity").unwrap_or(0.0),
             )
         });
+        let scrap = all
+            .scrap
+            .iter()
+            .map(|record| record.number("quantity").unwrap_or(0.0))
+            .sum::<f64>();
         let everything = all.orders.iter().collect::<Vec<_>>();
         let mut page = Page {
             id: "production".to_owned(),
@@ -293,7 +432,10 @@ impl DemoApp {
                 action("Maintenance", "page maintenance"),
                 action("New order", "add-production-order"),
                 action("Report production", "report-production"),
+                action("Report shift", "report-shift"),
+                action("Report scrap", "report-scrap"),
                 action("Order status", "set-order-status"),
+                action(crate::registers_model::CORRECT_LABEL, "set-record order"),
             ],
             kpis: vec![
                 kpi(
@@ -315,12 +457,23 @@ impl DemoApp {
                     "of what was ordered",
                     Tone::Blue,
                 ),
+                kpi(
+                    "Scrap",
+                    count(scrap),
+                    &if done + scrap > 0.0 {
+                        format!("{} of what was made", percent(scrap, done + scrap))
+                    } else {
+                        "nothing made yet".to_owned()
+                    },
+                    scrap_tone(scrap, done),
+                ),
             ],
             charts: Vec::new(),
             tables: vec![table(
                 "Production orders",
                 &[
-                    "ID", "Order", "Product", "Machine", "Done", "Progress", "Status", "Due",
+                    "ID", "Order", "Product", "Machine", "Done", "Scrap", "Progress", "Status",
+                    "Due",
                 ],
                 self.order_rows(&all, &everything),
             )],
@@ -332,6 +485,177 @@ impl DemoApp {
                 title: "no production order yet: use New order, or add-production-order".to_owned(),
                 items: Vec::new(),
             });
+        }
+        if all.orders.iter().any(|order| {
+            ["work_order", "mix", "planned_start"]
+                .iter()
+                .any(|name| order.text(name).is_some())
+        }) {
+            page.tables.push(table(
+                "Production plan",
+                &[
+                    "ID",
+                    "Work order",
+                    "Product",
+                    "Mix",
+                    "Line",
+                    "Planned start",
+                    "Planned end",
+                    "Last shift",
+                    "Status",
+                ],
+                all.orders
+                    .iter()
+                    .map(|order| {
+                        let last = all.shifts.iter().rfind(|shift| {
+                            shift.text("order").as_deref() == Some(order.id.as_str())
+                        });
+                        TableRow {
+                            id: order.id.clone(),
+                            cells: vec![
+                                Cell::Link(order.id.clone()),
+                                Cell::text(field(Some(order), "work_order")),
+                                Cell::text(field(Some(order), "product")),
+                                Cell::text(field(Some(order), "mix")),
+                                Cell::text(field(Some(order), "line")),
+                                Cell::text(field(Some(order), "planned_start")),
+                                Cell::text(field(Some(order), "planned_end")),
+                                Cell::text(last.map_or_else(
+                                    || "-".to_owned(),
+                                    |shift| {
+                                        format!(
+                                            "{} shift {}: {}",
+                                            field(Some(shift), "date"),
+                                            field(Some(shift), "shift"),
+                                            reason_words(&field(Some(shift), "outcome"))
+                                        )
+                                    },
+                                )),
+                                status_cell(&field(Some(order), "status")),
+                            ],
+                        }
+                    })
+                    .collect(),
+            ));
+        }
+        if !all.shifts.is_empty() {
+            page.tables.push(table(
+                "Shift reports",
+                &["ID", "Date", "Shift", "Order", "Outcome", "Pieces", "Note"],
+                all.shifts
+                    .iter()
+                    .map(|shift| TableRow {
+                        id: shift.id.clone(),
+                        cells: vec![
+                            Cell::Link(shift.id.clone()),
+                            Cell::text(field(Some(shift), "date")),
+                            Cell::text(field(Some(shift), "shift")),
+                            Cell::text(
+                                shift
+                                    .text("order")
+                                    .and_then(|id| {
+                                        all.orders.iter().find(|order| order.id == id).map(
+                                            |order| {
+                                                format!(
+                                                    "{} {}",
+                                                    field(Some(order), "work_order"),
+                                                    field(Some(order), "title")
+                                                )
+                                            },
+                                        )
+                                    })
+                                    .unwrap_or_default(),
+                            ),
+                            Cell::Pill(
+                                reason_words(&field(Some(shift), "outcome")),
+                                match field(Some(shift), "outcome").as_str() {
+                                    "realised" => Tone::Green,
+                                    "partial" | "continues" => Tone::Orange,
+                                    _ => Tone::Red,
+                                },
+                            ),
+                            Cell::text(
+                                shift
+                                    .number("quantity")
+                                    .map_or_else(|| "-".to_owned(), count),
+                            ),
+                            Cell::text(field(Some(shift), "note")),
+                        ],
+                    })
+                    .collect(),
+            ));
+        }
+        if !all.scrap.is_empty() {
+            let by_reason = totals_by(&all.scrap, "reason", "quantity");
+            page.tables.push(table(
+                "Scrap by reason",
+                &[
+                    "Reason",
+                    "Pieces",
+                    "Share",
+                    "Cumulative (Pareto)",
+                    "Reports",
+                ],
+                {
+                    // Largest first, so the cumulative share shows the few reasons that make most of the scrap.
+                    let mut running = 0.0;
+                    by_reason
+                        .iter()
+                        .map(|(reason, pieces, reports)| {
+                            running += pieces;
+                            TableRow {
+                                id: reason.clone(),
+                                cells: vec![
+                                    Cell::text(reason_words(reason)),
+                                    Cell::text(count(*pieces)),
+                                    Cell::text(progress(*pieces, scrap)),
+                                    Cell::text(progress(running, scrap)),
+                                    Cell::text(reports.to_string()),
+                                ],
+                            }
+                        })
+                        .collect()
+                },
+            ));
+            let heavy = all
+                .orders
+                .iter()
+                .filter_map(|order| {
+                    let (made, lost) =
+                        (order.number("done").unwrap_or(0.0), all.scrap_of(&order.id));
+                    (lost > 0.0 && lost / (made + lost) > 0.05).then(|| {
+                        format!(
+                            "{} {}: {} scrapped against {} done ({})",
+                            order.id,
+                            field(Some(order), "title"),
+                            count(lost),
+                            count(made),
+                            percent(lost, made + lost)
+                        )
+                    })
+                })
+                .collect::<Vec<_>>();
+            if !heavy.is_empty() {
+                page.findings.push(Finding {
+                    title: "orders with more than 5 percent scrap".to_owned(),
+                    items: heavy,
+                });
+            }
+            let process = all
+                .scrap
+                .iter()
+                .filter(|record| record.text("reason").as_deref() == Some("process"))
+                .map(|record| record.number("quantity").unwrap_or(0.0))
+                .sum::<f64>();
+            if process > 0.0 {
+                page.findings.push(Finding {
+                    title: "scrap caused by the process".to_owned(),
+                    items: vec![format!(
+                        "{} pieces: look for the cause in the PFMEA, or open an 8D",
+                        count(process)
+                    )],
+                });
+            }
         }
         let conflicts = all.conflicts();
         if !conflicts.is_empty() {
@@ -421,6 +745,12 @@ impl DemoApp {
                 items: conflicts,
             });
         }
+        if !all.maintenance.is_empty() {
+            page.actions.push(action(
+                crate::registers_model::CORRECT_LABEL,
+                "set-record maintenance",
+            ));
+        }
         Ok(page)
     }
 
@@ -429,7 +759,7 @@ impl DemoApp {
         let all = self.read_operations()?;
         let chosen = match select {
             None => None,
-            Some(id) => Some(all.machine(id).ok_or_else(|| {
+            Some(id) => Some(all.machine_of(id).ok_or_else(|| {
                 format!("{id} is not a machine or other equipment of the register")
             })?),
         };
@@ -482,6 +812,11 @@ impl DemoApp {
             .iter()
             .filter(|record| record.text("status").as_deref() == Some("planned"))
             .count();
+        let downtime_minutes = all
+            .downtime
+            .iter()
+            .map(|record| record.number("minutes").unwrap_or(0.0))
+            .sum::<f64>();
         let mut page = Page {
             id: "operations".to_owned(),
             title: "Operations".to_owned(),
@@ -490,8 +825,10 @@ impl DemoApp {
             actions: vec![
                 action("Production", "page production"),
                 action("Maintenance", "page maintenance"),
+                action("New machine", "add-equipment"),
                 action("New order", "add-production-order"),
                 action("New maintenance", "add-maintenance"),
+                action("Report downtime", "report-downtime"),
             ],
             kpis: vec![
                 kpi(
@@ -526,6 +863,16 @@ impl DemoApp {
                     "not started",
                     Tone::Blue,
                 ),
+                kpi(
+                    "Downtime",
+                    count(downtime_minutes),
+                    "minutes reported",
+                    if downtime_minutes > 0.0 {
+                        Tone::Orange
+                    } else {
+                        Tone::Green
+                    },
+                ),
             ],
             charts: Vec::new(),
             tables: vec![table(
@@ -550,12 +897,93 @@ impl DemoApp {
                 items: Vec::new(),
             });
         }
+        if !all.downtime.is_empty() {
+            page.tables.push(table(
+                "Downtime by reason",
+                &["Reason", "Minutes", "Share", "Reports"],
+                totals_by(&all.downtime, "reason", "minutes")
+                    .iter()
+                    .map(|(reason, minutes, reports)| TableRow {
+                        id: reason.clone(),
+                        cells: vec![
+                            Cell::text(reason_words(reason)),
+                            Cell::text(count(*minutes)),
+                            Cell::text(progress(*minutes, downtime_minutes)),
+                            Cell::text(reports.to_string()),
+                        ],
+                    })
+                    .collect(),
+            ));
+            page.tables.push(table(
+                "Downtime by machine",
+                &["Machine", "Minutes", "Reports", "Mostly"],
+                totals_by(&all.downtime, "machine", "minutes")
+                    .iter()
+                    .map(|(machine, minutes, reports)| {
+                        let own = all
+                            .downtime
+                            .iter()
+                            .filter(|record| {
+                                record.text("machine").as_deref() == Some(machine.as_str())
+                            })
+                            .cloned()
+                            .collect::<Vec<_>>();
+                        let mostly = totals_by(&own, "reason", "minutes")
+                            .first()
+                            .map_or_else(String::new, |(reason, _, _)| reason_words(reason));
+                        TableRow {
+                            id: machine.clone(),
+                            cells: vec![
+                                Cell::Link(machine.clone()),
+                                Cell::text(count(*minutes)),
+                                Cell::text(reports.to_string()),
+                                Cell::text(mostly),
+                            ],
+                        }
+                    })
+                    .collect(),
+            ));
+        }
+        let unrepaired = all.unrepaired();
+        if !unrepaired.is_empty() {
+            page.findings.push(Finding {
+                title: "breakdowns without a repair on record".to_owned(),
+                items: unrepaired,
+            });
+        }
         if let Some(machine) = chosen {
+            let stops = all
+                .downtime
+                .iter()
+                .filter(|record| record.text("machine").as_deref() == Some(machine.row.id.as_str()))
+                .map(|record| TableRow {
+                    id: record.id.clone(),
+                    cells: vec![
+                        Cell::Link(record.id.clone()),
+                        Cell::text(count(record.number("minutes").unwrap_or(0.0))),
+                        Cell::text(reason_words(&field(Some(record), "reason"))),
+                        Cell::text(record.text("order").unwrap_or_else(|| "-".to_owned())),
+                        Cell::text(field(Some(record), "note")),
+                    ],
+                })
+                .collect::<Vec<_>>();
+            if !stops.is_empty() {
+                page.actions.push(action(
+                    crate::registers_model::CORRECT_LABEL,
+                    "set-record downtime",
+                ));
+            }
+            page.tables.push(table(
+                &format!("Downtime of {}", machine.label()),
+                &["ID", "Minutes", "Reason", "Order", "Note"],
+                stops,
+            ));
             let orders = machine.open_orders.iter().collect::<Vec<_>>();
             page.tables.push(table(
                 &format!("Open orders on {}", machine.label()),
                 &[
-                    "ID", "Order", "Product", "Machine", "Done", "Progress", "Status", "Due",
+                    "ID", "Order", "Product", "Machine", "Done", "Scrap", "Progress", "Status",
+                    "Due",
                 ],
                 self.order_rows(&all, &orders),
             ));

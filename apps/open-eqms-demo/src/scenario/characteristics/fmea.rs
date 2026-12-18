@@ -46,14 +46,13 @@ impl DemoApp {
                 "{assignment_id} ended at {ended}; analyse an active assignment"
             ));
         }
-        let existing = rows(&self.query_quality(
+        let existing = self.query_equal(
             FAILURE_MODE_TYPE,
-            None,
-            Some(Predicate::And(vec![
-                equals("assignment", reference_value(assignment_id)),
-                equals("mode", text_value(mode)),
-            ])),
-        )?);
+            &[
+                ("assignment", reference_value(assignment_id)),
+                ("mode", text_value(mode)),
+            ],
+        )?;
         if let Some(duplicate) = existing.first() {
             return Err(format!(
                 "{assignment_id} already has failure mode \"{mode}\" ({})",
@@ -104,14 +103,13 @@ impl DemoApp {
         let occurrence = rating_option(&options, "occurrence")?;
         let detection = rating_option(&options, "detection")?;
         let failure_mode = self.fetch_quality(FAILURE_MODE_TYPE, failure_mode_id)?;
-        let existing = rows(&self.query_quality(
+        let existing = self.query_equal(
             FAILURE_CAUSE_TYPE,
-            None,
-            Some(Predicate::And(vec![
-                equals("failure_mode", reference_value(failure_mode_id)),
-                equals("cause", text_value(cause)),
-            ])),
-        )?);
+            &[
+                ("failure_mode", reference_value(failure_mode_id)),
+                ("cause", text_value(cause)),
+            ],
+        )?;
         if let Some(duplicate) = existing.first() {
             return Err(format!(
                 "{failure_mode_id} already has cause \"{cause}\" ({})",

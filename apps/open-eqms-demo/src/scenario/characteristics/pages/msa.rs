@@ -75,22 +75,34 @@ impl DemoApp {
                 chosen = Some((row, study, found));
             }
         }
-        if let Some(id) = select {
-            if chosen.is_none() {
-                return Err(format!("{id} is not a measurement system study"));
-            }
-        }
-
         let mut page = Page {
             id: "msa".to_owned(),
             title: "MSA: Gage R&R".to_owned(),
             description: "Measurement system analysis by the average and range method: how \
                           much of what is measured is the gauge and the people, not the part."
                 .to_owned(),
-            actions: vec![PageAction {
-                label: "New study".to_owned(),
-                command: "add-msa-study".to_owned(),
-            }],
+            actions: vec![
+                PageAction {
+                    label: "New study".to_owned(),
+                    command: "add-msa-study".to_owned(),
+                },
+                PageAction {
+                    label: "Measure study".to_owned(),
+                    command: "measure-study".to_owned(),
+                },
+                PageAction {
+                    label: "Type 1 study".to_owned(),
+                    command: "measure-type1".to_owned(),
+                },
+                PageAction {
+                    label: "Attribute study".to_owned(),
+                    command: "measure-attribute".to_owned(),
+                },
+                PageAction {
+                    label: "New gauge".to_owned(),
+                    command: "add-equipment --class=measuring_equipment".to_owned(),
+                },
+            ],
             kpis: Vec::new(),
             charts: Vec::new(),
             tables: vec![Table {
@@ -118,6 +130,19 @@ impl DemoApp {
                 items: Vec::new(),
             });
         }
+        let one_gauge =
+            self.show_type1(&mut page, select)? | self.show_attribute(&mut page, select)?;
+        if page.tables.iter().any(|table| !table.rows.is_empty()) {
+            page.actions.push(PageAction {
+                label: "PDF report".to_owned(),
+                command: "report record".to_owned(),
+            });
+        }
+        if let Some(id) = select {
+            if chosen.is_none() && !one_gauge {
+                return Err(format!("{id} is not a measurement system study"));
+            }
+        }
         let Some((row, study, found)) = chosen else {
             return Ok(page);
         };
@@ -130,8 +155,14 @@ impl DemoApp {
             tone,
         };
         let tolerance = row.number("tolerance");
+        // A smaller study than the usual one says so beside its result (PRS-000 44.3).
+        let reduced = study.reduced();
+        let said = match reduced {
+            Some(_) => format!("{}, small study", reading(share)),
+            None => reading(share).to_owned(),
+        };
         page.kpis = vec![
-            kpi("GRR", percent(share), reading(share), tone_of(share)),
+            kpi("GRR", percent(share), &said, tone_of(share)),
             kpi(
                 "Repeatability",
                 percent(found.percent(found.equipment)),
@@ -211,9 +242,10 @@ impl DemoApp {
             ));
         }
         if found.categories.is_some_and(|n| n < 5) {
+            let n = found.categories.unwrap_or(0);
             items.push(format!(
-                "{} categories: the system cannot tell the parts apart well enough (5 needed)",
-                found.categories.unwrap_or(0)
+                "{n} {}: the system cannot tell the parts apart well enough (5 needed)",
+                if n == 1 { "category" } else { "categories" }
             ));
         }
         for (index, range) in found.ranges.iter().enumerate() {
@@ -233,6 +265,12 @@ impl DemoApp {
                 items,
             });
         }
+        if let Some(reduced) = reduced {
+            page.findings.push(Finding {
+                title: "reduced confidence: a small study".to_owned(),
+                items: vec![reduced],
+            });
+        }
         Ok(page)
     }
 }
@@ -245,6 +283,9 @@ fn range_chart(found: &GageRr) -> Chart {
         tone,
     };
     Chart {
+        forecast: Vec::new(),
+        graph: None,
+        across: Vec::new(),
         title: "Range of the trials, appraiser by appraiser, part by part".to_owned(),
         points: found.ranges.clone(),
         lines: vec![

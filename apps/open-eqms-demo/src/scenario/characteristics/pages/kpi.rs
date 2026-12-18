@@ -37,7 +37,8 @@ fn share(part: usize, whole: usize, what: &str, records: Vec<String>) -> Measure
     }
 }
 
-fn count(records: Vec<String>, what: &str) -> Measured {
+fn count(records: Vec<String>, one: &str, many: &str) -> Measured {
+    let what = if records.len() == 1 { one } else { many };
     Measured {
         value: Some(records.len() as f64),
         basis: format!("{} {what}", records.len()),
@@ -91,6 +92,7 @@ impl DemoApp {
                     .filter(|line| line.priority() == "H")
                     .map(|line| line.cause.id.clone())
                     .collect(),
+                "line with Action Priority H",
                 "lines with Action Priority H",
             ),
             "actions-done" => {
@@ -123,7 +125,7 @@ impl DemoApp {
                         .max_by(|left, right| {
                             field(Some(left), "date")
                                 .cmp(&field(Some(right), "date"))
-                                .then_with(|| left.id.cmp(&right.id))
+                                .then_with(|| crate::ids::in_order(&left.id, &right.id))
                         })
                         .map(|validation| field(Some(validation), "result"))
                 };
@@ -165,6 +167,7 @@ impl DemoApp {
                         })
                         .map(|assignment| assignment.id.clone())
                         .collect(),
+                    "special characteristic without a control",
                     "special characteristics without a control",
                 )
             }
@@ -237,7 +240,11 @@ impl DemoApp {
                     })
                     .map(|(id, _)| id.clone())
                     .collect();
-                count(falling, "characteristics whose Ppk is falling")
+                count(
+                    falling,
+                    "characteristic whose Ppk is falling",
+                    "characteristics whose Ppk is falling",
+                )
             }
             "msa-acceptable" => {
                 let studies = rows(&self.query_quality(MSA_STUDY_TYPE, None, None)?);
@@ -284,6 +291,7 @@ impl DemoApp {
                     .map(|record| record.id.clone())
                     .collect(),
                 "corrective maintenance open",
+                "corrective maintenances open",
             ),
             "first-pass-yield" => {
                 let (events, stand_out) = self.activity_events()?;
@@ -306,7 +314,11 @@ impl DemoApp {
             }
             "scrap-stands-out" => {
                 let (_, stand_out) = self.activity_events()?;
-                count(stand_out, "activities whose scrap stands out")
+                count(
+                    stand_out,
+                    "activity whose scrap stands out",
+                    "activities whose scrap stands out",
+                )
             }
             "orders-blocked" => {
                 let all = self.read_operations()?;
@@ -326,7 +338,11 @@ impl DemoApp {
                     })
                     .map(|order| order.id.clone())
                     .collect();
-                count(blocked, "open orders on a stopped machine")
+                count(
+                    blocked,
+                    "open order on a stopped machine",
+                    "open orders on a stopped machine",
+                )
             }
             other => return Err(format!("no way to count {other}")),
         })

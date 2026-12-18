@@ -9,15 +9,25 @@ use open_eqms_object_runtime::types::{
     ObjectId, ObjectRecord, ObjectTypeDefinition, ObjectTypeRef, Version,
 };
 use open_eqms_process_engine::{ProcessEngineError, ProcessEngineResult, SharedTransitionStore};
-use open_eqms_runtime_contracts::UnitOfWork;
+use open_eqms_runtime_contracts::{PropertyValue, UnitOfWork};
 use open_eqms_transaction_engine::crypto::CryptographicProvider;
 use open_eqms_transaction_engine::errors::{TransactionEngineError, TransactionEngineResult};
 use open_eqms_transaction_engine::storage::{PreparedTransaction, TransactionStore};
 use open_eqms_transaction_engine::types::{
     AppendIndex, TransactionRecord, TransactionSequence, TransactionTimestamp,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
+
+/// A text, in small letters of ASCII, to the Objects that hold it.
+type TextIndex = BTreeMap<String, BTreeSet<ObjectId>>;
+
+fn text_of<'a>(record: &'a ObjectRecord, property: &str) -> Option<&'a str> {
+    match record.properties.get(property) {
+        Some(PropertyValue::Text { value, .. }) => Some(value),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Default)]
 pub struct DemoObjectAndTransactionStore {
@@ -27,6 +37,12 @@ pub struct DemoObjectAndTransactionStore {
 struct DemoObjectAndTransactionState {
     object_types: BTreeMap<ObjectTypeRef, ObjectTypeDefinition>,
     objects: BTreeMap<ObjectId, ObjectRecord>,
+    /// The Objects written since the history last asked, so that it need not look through
+    /// all of them after every command.
+    changed: BTreeSet<ObjectId>,
+    /// Who holds which text in a property, for the types and properties that have been
+    /// asked for; kept up to date with every write.
+    texts: BTreeMap<(ObjectTypeRef, String), TextIndex>,
     pending_units: BTreeMap<UnitOfWork, PendingUnit>,
     transactions: BTreeMap<open_eqms_transaction_engine::types::TransactionId, TransactionRecord>,
     transaction_order: BTreeMap<AppendIndex, open_eqms_transaction_engine::types::TransactionId>,
@@ -42,6 +58,8 @@ impl Default for DemoObjectAndTransactionState {
         Self {
             object_types: BTreeMap::new(),
             objects: BTreeMap::new(),
+            changed: BTreeSet::new(),
+            texts: BTreeMap::new(),
             pending_units: BTreeMap::new(),
             transactions: BTreeMap::new(),
             transaction_order: BTreeMap::new(),
@@ -114,6 +132,53 @@ impl DemoObjectAndTransactionStore {
             .fail_next_transaction_commit = true;
     }
 
+    /// The Objects of one type whose property is this text, capitals of ASCII aside. The
+    /// first question about a property makes its index; the next ones cost little however
+    /// many Objects there are.
+    pub fn with_text(
+        &self,
+        object_type: &ObjectTypeRef,
+        property: &str,
+        value: &str,
+    ) -> Vec<ObjectRecord> {
+        let mut inner = self.inner.lock().expect("demo store lock poisoned");
+        let inner = &mut *inner;
+        let objects = &inner.objects;
+        let index = inner
+            .texts
+            .entry((object_type.clone(), property.to_owned()))
+            .or_insert_with(|| {
+                let mut index = TextIndex::new();
+                for record in objects.values() {
+                    if record.object_type == *object_type {
+                        if let Some(text) = text_of(record, property) {
+                            index
+                                .entry(text.to_ascii_lowercase())
+                                .or_default()
+                                .insert(record.id.clone());
+                        }
+                    }
+                }
+                index
+            });
+        index
+            .get(&value.to_ascii_lowercase())
+            .into_iter()
+            .flatten()
+            .filter_map(|id| objects.get(id).cloned())
+            .collect()
+    }
+
+    /// The Objects written since this was last asked, as they are now, in identity order.
+    pub fn take_changed(&self) -> Vec<ObjectRecord> {
+        let mut inner = self.inner.lock().expect("demo store lock poisoned");
+        let changed = std::mem::take(&mut inner.changed);
+        changed
+            .iter()
+            .filter_map(|id| inner.objects.get(id).cloned())
+            .collect()
+    }
+
     pub fn object_count(&self) -> usize {
         self.inner
             .lock()
@@ -162,6 +227,29 @@ struct StateMark {
 }
 
 impl DemoObjectAndTransactionState {
+    /// Every write of an Object goes through here.
+    fn put(&mut self, record: ObjectRecord) {
+        for ((object_type, property), index) in &mut self.texts {
+            if record.object_type != *object_type {
+                continue;
+            }
+            let before = self.objects.get(&record.id);
+            if let Some(old) = before.and_then(|before| text_of(before, property)) {
+                if let Some(holders) = index.get_mut(&old.to_ascii_lowercase()) {
+                    holders.remove(&record.id);
+                }
+            }
+            if let Some(new) = text_of(&record, property) {
+                index
+                    .entry(new.to_ascii_lowercase())
+                    .or_default()
+                    .insert(record.id.clone());
+            }
+        }
+        self.changed.insert(record.id.clone());
+        self.objects.insert(record.id.clone(), record);
+    }
+
     fn mark(&self, unit_of_work: Option<&UnitOfWork>) -> StateMark {
         StateMark {
             next_append_index: self.next_append_index,
@@ -223,7 +311,7 @@ impl DemoObjectAndTransactionState {
             self.finalize_and_insert(prepared, cryptographic_provider)?;
         }
         for (record, _) in pending.object_replacements {
-            self.objects.insert(record.id.clone(), record);
+            self.put(record);
         }
 
         Ok(())
@@ -372,7 +460,7 @@ impl ObjectStorageProvider for DemoObjectAndTransactionStore {
                 object_id: record.id,
             });
         }
-        inner.objects.insert(record.id.clone(), record);
+        inner.put(record);
         Ok(())
     }
 
@@ -690,7 +778,7 @@ fn replace_committed_object(
         });
     }
 
-    inner.objects.insert(record.id.clone(), record);
+    inner.put(record);
     Ok(())
 }
 
@@ -722,5 +810,61 @@ fn transaction_storage_failure(message: impl Into<String>) -> TransactionEngineE
 fn event_storage_failure(message: impl Into<String>) -> EventEngineError {
     EventEngineError::StorageProviderFailure {
         message: message.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use open_eqms_object_runtime::types::{LifecycleState, OwnershipInfo, PermissionScopeRef};
+
+    fn record(id: &str, name: &str) -> ObjectRecord {
+        ObjectRecord {
+            id: ObjectId::new(id),
+            object_type: ObjectTypeRef::new("thing", 1),
+            properties: BTreeMap::from([(
+                "name".to_owned(),
+                PropertyValue::Text {
+                    value: name.to_owned(),
+                    language: None,
+                },
+            )]),
+            relations: BTreeSet::new(),
+            lifecycle_state: LifecycleState::new("active"),
+            ownership: OwnershipInfo::new(ObjectId::new("someone"), BTreeSet::new()),
+            permission_scope: PermissionScopeRef::new("here"),
+            version: Version::initial(),
+            retention_rule: None,
+            external_references: BTreeSet::new(),
+            comments_ref: None,
+            attachments_ref: None,
+        }
+    }
+
+    #[test]
+    fn who_holds_a_name_follows_every_write() {
+        let mut store = DemoObjectAndTransactionStore::default();
+        let thing = ObjectTypeRef::new("thing", 1);
+        let holders = |store: &DemoObjectAndTransactionStore, name: &str| {
+            store
+                .with_text(&thing, "name", name)
+                .iter()
+                .map(|r| r.id.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        store.insert_object(record("a-1", "Press")).unwrap();
+        assert_eq!(holders(&store, "press"), ["a-1"]);
+        // Written after the index was made, and replaced with another name.
+        store.insert_object(record("a-2", "PRESS")).unwrap();
+        assert_eq!(holders(&store, "Press"), ["a-1", "a-2"]);
+        store
+            .replace_object(record("a-1", "Lathe"), Version::initial())
+            .unwrap();
+        assert_eq!(holders(&store, "press"), ["a-2"]);
+        assert_eq!(holders(&store, "lathe"), ["a-1"]);
+        assert!(holders(&store, "mill").is_empty());
+        let changed = store.take_changed();
+        assert_eq!(changed.len(), 2);
+        assert!(store.take_changed().is_empty());
     }
 }

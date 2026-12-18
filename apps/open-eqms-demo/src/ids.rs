@@ -7,6 +7,23 @@ use open_eqms_transaction_engine::types::TransactionId;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+/// The order in which identities were handed out. The number at the end is padded to four
+/// digits only, so as text `q-10000` would come before `q-9999`.
+pub fn in_order(left: &str, right: &str) -> std::cmp::Ordering {
+    fn key(id: &str) -> (&str, usize, &str) {
+        match id.rsplit_once('-') {
+            Some((prefix, number))
+                if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) =>
+            {
+                let number = number.trim_start_matches('0');
+                (prefix, number.len(), number)
+            }
+            _ => (id, 0, ""),
+        }
+    }
+    key(left).cmp(&key(right)).then_with(|| left.cmp(right))
+}
+
 #[derive(Clone, Debug)]
 pub struct DeterministicObjectIds {
     prefix: String,

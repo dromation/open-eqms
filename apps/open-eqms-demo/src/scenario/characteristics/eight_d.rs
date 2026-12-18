@@ -11,7 +11,8 @@
 use super::easy::CORRECTION;
 use super::*;
 use crate::eight_d_model::{
-    step_property, ANALYSIS_ENTRY_TYPE, ANALYSIS_KINDS, EIGHT_D_TYPE, STEPS, STEP_TITLES,
+    step_property, ANALYSIS_ENTRY_TYPE, ANALYSIS_KINDS, EIGHT_D_TYPE, GEMBA_RESULTS, STEPS,
+    STEP_TITLES,
 };
 use crate::fmea_model::{FAILURE_CAUSE_TYPE, FAILURE_MODE_TYPE};
 
@@ -105,6 +106,7 @@ impl DemoApp {
         eight_d_id: &str,
         kind: &str,
         text: &str,
+        args: &[String],
     ) -> Result<String, String> {
         self.ensure_metadata_registered()?;
         if !ANALYSIS_KINDS.contains(&kind) {
@@ -112,6 +114,10 @@ impl DemoApp {
                 "analysis kind {kind} is not allowed; allowed: {}",
                 ANALYSIS_KINDS.join(", ")
             ));
+        }
+        let gemba = choose(&options(args, &["gemba"])?, "gemba", &GEMBA_RESULTS, None)?;
+        if gemba.is_some() && kind != "why" {
+            return Err("a Gemba check belongs to a why, not to a 6M entry".to_owned());
         }
         self.open_report(eight_d_id)?;
         let order = rows(&self.query_quality(
@@ -124,19 +130,26 @@ impl DemoApp {
         )?)
         .len()
             + 1;
+        let mut values = BTreeMap::from([
+            ("eight_d".to_owned(), reference_value(eight_d_id)),
+            ("kind".to_owned(), PropertyValue::EnumValue(kind.to_owned())),
+            ("order".to_owned(), PropertyValue::Number(order as f64)),
+            ("text".to_owned(), text_value(text)),
+        ]);
+        if let Some(result) = &gemba {
+            values.insert("gemba".to_owned(), PropertyValue::EnumValue(result.clone()));
+        }
         let id = self.create_quality_object(
             ANALYSIS_ENTRY_TYPE,
-            BTreeMap::from([
-                ("eight_d".to_owned(), reference_value(eight_d_id)),
-                ("kind".to_owned(), PropertyValue::EnumValue(kind.to_owned())),
-                ("order".to_owned(), PropertyValue::Number(order as f64)),
-                ("text".to_owned(), text_value(text)),
-            ]),
+            values,
             BTreeSet::new(),
             format!("{kind} {order} for {eight_d_id}"),
         )?;
+        let checked = gemba
+            .map(|result| format!(", Gemba check {}", result.to_uppercase()))
+            .unwrap_or_default();
         Ok(format!(
-            "created {ANALYSIS_ENTRY_TYPE} {id}: {kind} {order} for {eight_d_id}"
+            "created {ANALYSIS_ENTRY_TYPE} {id}: {kind} {order} for {eight_d_id}{checked}"
         ))
     }
 

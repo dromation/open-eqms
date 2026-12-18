@@ -15,9 +15,14 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const LEVEL_TYPE: &str = "quality.structure_level";
 pub const SUBJECT_TYPE: &str = "quality.subject";
 pub const CHARACTERISTIC_TYPE: &str = "quality.characteristic";
+/// The longest name of a part or batch a measured value takes.
+pub const LONGEST_SAMPLE: usize = 80;
 pub const ASSIGNMENT_TYPE: &str = "quality.assignment";
 pub const DEPENDENCY_TYPE: &str = "quality.dependency";
 pub const CONTROL_TYPE: &str = "quality.control";
+/// A recorded value that was found to be wrong. The value stays in the history; this record
+/// says which one it was and why, and nothing computed counts it any more.
+pub const WRONG_VALUE_TYPE: &str = "quality.wrong_value";
 pub const RECORDED_EVENT_TYPE: &str = "quality.recorded";
 
 /// Relation type linking a Subject to the Subject it is part of.
@@ -89,7 +94,7 @@ pub fn quality_type_ref(name: &str) -> ObjectTypeRef {
     ObjectTypeRef::new(name, 1)
 }
 
-pub fn quality_type_names() -> [&'static str; 6] {
+pub fn quality_type_names() -> [&'static str; 7] {
     [
         LEVEL_TYPE,
         SUBJECT_TYPE,
@@ -97,6 +102,7 @@ pub fn quality_type_names() -> [&'static str; 6] {
         ASSIGNMENT_TYPE,
         DEPENDENCY_TYPE,
         CONTROL_TYPE,
+        WRONG_VALUE_TYPE,
     ]
 }
 
@@ -167,8 +173,26 @@ pub fn quality_object_type_definitions() -> Vec<ObjectTypeDefinition> {
                 prop("value_reference", PropertyValueKind::Text, false),
                 prop("assessor", PropertyValueKind::Text, false),
                 prop("rationale", PropertyValueKind::Text, false),
+                // The instrument the value was read from, what its record said at that time,
+                // and the day of the measurement.
+                prop("value_gauge", PropertyValueKind::Reference, false),
+                prop("value_gauge_state", PropertyValueKind::Text, false),
+                prop("value_date", PropertyValueKind::Text, false),
+                // Which part, batch or order the value was measured on.
+                prop("value_sample", PropertyValueKind::Text, false),
                 prop("ended_at", PropertyValueKind::DateTime, false),
                 prop("ended_reason", PropertyValueKind::Text, false),
+            ],
+            BTreeMap::new(),
+        ),
+        definition(
+            WRONG_VALUE_TYPE,
+            vec![
+                prop("assignment", PropertyValueKind::Reference, true),
+                // Which value of the assignment: 1 is the first one recorded.
+                prop("reading", PropertyValueKind::Number, true),
+                prop("value", PropertyValueKind::Text, true),
+                prop("reason", PropertyValueKind::Text, true),
             ],
             BTreeMap::new(),
         ),

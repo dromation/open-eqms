@@ -85,20 +85,76 @@ pub struct DemoApp {
     process_engine: DemoProcessEngine,
     quality_runtime: DemoObjectRuntime,
     quality_objects: BTreeMap<ObjectId, characteristics::QualityObject>,
+    /// Objects brought in from a shared container: the identity they had there, and here.
+    imported_ids: BTreeMap<String, ObjectId>,
     /// Security policy over `quality_objects`, rebuilt only when that set grows.
     quality_policy_cache: std::cell::RefCell<Option<(usize, open_eqms_security::SecurityEngine)>>,
     history: History,
     last_transaction: Option<String>,
     last_recorded_transaction: Option<String>,
     view_position: Option<u64>,
+    /// While a page that reads everything is being built (home), what was read of each
+    /// type, so that the pages it counts do not read it again.
+    reads: std::cell::RefCell<Option<BTreeMap<String, open_eqms_query_engine::QueryResult>>>,
     clock: DeterministicClock,
     metadata_registered: bool,
     registration_transactions_by_asset: BTreeMap<ObjectId, TransactionId>,
     appended_events: BTreeSet<(String, String)>,
     appended_transactions: BTreeSet<String>,
+    /// Whether an AI may send commands over the local address; off until the person ticks it.
+    ai_lead: bool,
+    /// The folder the project documents were last made in (`make-documents`).
+    documents_folder: Option<String>,
+    /// While the documents of one part are made: the records that belong to it.
+    document_scope: Option<std::collections::BTreeSet<String>>,
+}
+
+/// Every Object Type the quality content registers.
+pub(crate) fn all_quality_definitions() -> Vec<open_eqms_object_runtime::types::ObjectTypeDefinition>
+{
+    quality_object_type_definitions()
+        .into_iter()
+        .chain(crate::fmea_model::fmea_object_type_definitions())
+        .chain(crate::eight_d_model::eight_d_object_type_definitions())
+        .chain(crate::evidence_model::evidence_object_type_definitions())
+        .chain(crate::msa_model::msa_object_type_definitions())
+        .chain(crate::operations_model::operations_object_type_definitions())
+        .chain(crate::strategy_model::strategy_object_type_definitions())
+        .chain(crate::docs_model::docs_object_type_definitions())
+        .chain(crate::records_model::records_object_type_definitions())
+        .chain(crate::catalog_model::catalog_object_type_definitions())
+        .chain(crate::validation_model::validation_object_type_definitions())
+        .chain(crate::project_model::project_object_type_definitions())
+        .chain(crate::ppap_model::ppap_object_type_definitions())
+        .chain(crate::design_model::design_object_type_definitions())
+        .chain(crate::claims_model::claims_object_type_definitions())
+        .chain(crate::activity_model::activity_object_type_definitions())
+        .chain(crate::kpi_model::kpi_object_type_definitions())
+        .chain(crate::instruction_model::instruction_object_type_definitions())
+        .chain(crate::registers_model::register_object_type_definitions())
+        .collect()
 }
 
 impl DemoApp {
+    /// Whether an AI may read the brief and send commands over the local address.
+    pub fn ai_lead(&self) -> bool {
+        self.ai_lead
+    }
+
+    pub fn set_ai_lead(&mut self, on: bool) {
+        self.ai_lead = on;
+    }
+
+    /// For tests of what happens late in the life of a plant: numbers the quality records
+    /// from `next` on. Only before the first record.
+    #[cfg(test)]
+    pub(crate) fn number_records_from(&mut self, next: u64) {
+        self.quality_runtime = ObjectRuntime::new(
+            self.object_transaction_store.clone(),
+            DeterministicObjectIds::with_start("q", next),
+        );
+    }
+
     pub fn new() -> Self {
         let object_transaction_store = DemoObjectAndTransactionStore::default();
         let event_store = DemoEventStore::default();
@@ -146,11 +202,16 @@ impl DemoApp {
             process_engine,
             quality_runtime,
             quality_objects: BTreeMap::new(),
+            imported_ids: BTreeMap::new(),
             quality_policy_cache: std::cell::RefCell::new(None),
             history: History::new(),
+            ai_lead: false,
+            documents_folder: None,
+            document_scope: None,
             last_transaction: None,
             last_recorded_transaction: None,
             view_position: None,
+            reads: std::cell::RefCell::new(None),
             clock: DeterministicClock::demo(),
             metadata_registered: false,
             registration_transactions_by_asset: BTreeMap::new(),
@@ -835,18 +896,7 @@ impl DemoApp {
             .register_process_definition(asset_review_process_definition())
             .map_err(|error| error.to_string())?;
         // The PFMEA is a separate content module; its types are registered with the rest.
-        for definition in quality_object_type_definitions()
-            .into_iter()
-            .chain(crate::fmea_model::fmea_object_type_definitions())
-            .chain(crate::eight_d_model::eight_d_object_type_definitions())
-            .chain(crate::evidence_model::evidence_object_type_definitions())
-            .chain(crate::msa_model::msa_object_type_definitions())
-            .chain(crate::operations_model::operations_object_type_definitions())
-            .chain(crate::claims_model::claims_object_type_definitions())
-            .chain(crate::activity_model::activity_object_type_definitions())
-            .chain(crate::kpi_model::kpi_object_type_definitions())
-            .chain(crate::instruction_model::instruction_object_type_definitions())
-        {
+        for definition in all_quality_definitions() {
             self.quality_runtime
                 .register_object_type(definition)
                 .map_err(|error| error.to_string())?;

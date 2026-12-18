@@ -76,6 +76,17 @@ impl DemoApp {
         outcome
     }
 
+    pub fn mark_value_wrong(
+        &mut self,
+        assignment_id: &str,
+        reading: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.mark_value_wrong_inner(assignment_id, reading, args);
+        self.record_history("mark-value-wrong");
+        outcome
+    }
+
     pub fn add_dependency(
         &mut self,
         cause_id: &str,
@@ -235,6 +246,365 @@ impl DemoApp {
         outcome
     }
 
+    pub fn log_meeting_item(&mut self, topic: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.log_meeting_item_inner(topic, args);
+        self.record_history("log-meeting-item");
+        outcome
+    }
+
+    pub fn close_meeting_item(&mut self, item_id: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.close_meeting_item_inner(item_id, args);
+        self.record_history("close-meeting-item");
+        outcome
+    }
+
+    pub fn add_customer(&mut self, name: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_customer_inner(name, args);
+        self.record_history("add-customer");
+        outcome
+    }
+
+    pub fn convert_prospect(&mut self, id: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.convert_prospect_inner(id, args);
+        self.record_history("convert-prospect");
+        outcome
+    }
+
+    pub fn add_sales_order(&mut self, number: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_sales_order_inner(number, args);
+        self.record_history("add-sales-order");
+        outcome
+    }
+
+    pub fn set_sales_order_status(
+        &mut self,
+        id: &str,
+        status: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.set_sales_order_status_inner(id, status, args);
+        self.record_history("set-sales-order-status");
+        outcome
+    }
+
+    pub fn add_analysis_item(&mut self, title: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_analysis_item_inner(title, args);
+        self.record_history("add-analysis-item");
+        outcome
+    }
+
+    pub fn receive_lot(&mut self, material: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.receive_lot_inner(material, args);
+        self.record_history("receive-lot");
+        outcome
+    }
+
+    pub fn issue_lot(
+        &mut self,
+        lot_id: &str,
+        quantity: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.issue_lot_inner(lot_id, quantity, args);
+        self.record_history("issue-lot");
+        outcome
+    }
+
+    pub fn add_department_document(
+        &mut self,
+        title: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_department_document_inner(title, args);
+        self.record_history("add-department-document");
+        outcome
+    }
+
+    pub fn load_department_documents(&mut self) -> Result<String, String> {
+        let outcome = self.load_department_documents_inner();
+        self.record_history("load-department-documents");
+        outcome
+    }
+
+    pub fn add_receiving_inspection(
+        &mut self,
+        material: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_receiving_inspection_inner(material, args);
+        self.record_history("add-receiving-inspection");
+        outcome
+    }
+
+    pub fn add_sample_check(
+        &mut self,
+        characteristic: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_sample_check_inner(characteristic, args);
+        self.record_history("add-sample-check");
+        outcome
+    }
+
+    pub fn add_calibration(&mut self, equipment: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_calibration_inner(equipment, args);
+        self.record_history("add-calibration");
+        outcome
+    }
+
+    pub fn add_delivery(&mut self, note_number: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_delivery_inner(note_number, args);
+        self.record_history("add-delivery");
+        outcome
+    }
+
+    pub fn add_management_review(
+        &mut self,
+        title: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_management_review_inner(title, args);
+        self.record_history("add-management-review");
+        outcome
+    }
+
+    pub fn report_shift(&mut self, order_id: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.report_shift_inner(order_id, args);
+        self.record_history("report-shift");
+        outcome
+    }
+
+    pub fn report_scrap(
+        &mut self,
+        order_id: &str,
+        quantity: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.report_scrap_inner(order_id, quantity, args);
+        self.record_history("report-scrap");
+        outcome
+    }
+
+    pub fn report_downtime(
+        &mut self,
+        machine_id: &str,
+        minutes: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.report_downtime_inner(machine_id, minutes, args);
+        self.record_history("report-downtime");
+        outcome
+    }
+
+    pub fn set_catalog_failure(
+        &mut self,
+        pattern_id: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.set_catalog_failure_inner(pattern_id, args);
+        self.record_history("set-catalog-failure");
+        outcome
+    }
+
+    pub fn use_catalog_failure(
+        &mut self,
+        pattern_id: &str,
+        assignment_id: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.use_catalog_failure_inner(pattern_id, assignment_id, args);
+        self.record_history("use-catalog-failure");
+        outcome
+    }
+
+    pub fn add_catalog_failure(
+        &mut self,
+        area: &str,
+        mode: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_catalog_failure_inner(area, mode, args);
+        self.record_history("add-catalog-failure");
+        outcome
+    }
+
+    pub fn add_validation_test(&mut self, name: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_validation_test_inner(name, args);
+        self.record_history("add-validation-test");
+        outcome
+    }
+
+    pub fn set_validation_stage(
+        &mut self,
+        test_id: &str,
+        stage: &str,
+        state: &str,
+    ) -> Result<String, String> {
+        let outcome = self.set_validation_stage_inner(test_id, stage, state);
+        self.record_history("set-validation-stage");
+        outcome
+    }
+
+    pub fn add_project_document(
+        &mut self,
+        kind: &str,
+        title: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_project_document_inner(kind, title, args);
+        self.record_history("add-project-document");
+        outcome
+    }
+
+    pub fn add_requirement(
+        &mut self,
+        requirement: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_requirement_inner(requirement, args);
+        self.record_history("add-requirement");
+        outcome
+    }
+
+    pub fn cover_requirement(
+        &mut self,
+        requirement_id: &str,
+        assignment_id: &str,
+    ) -> Result<String, String> {
+        let outcome = self.cover_requirement_inner(requirement_id, assignment_id);
+        self.record_history("cover-requirement");
+        outcome
+    }
+
+    pub fn add_ppap_part(&mut self, number: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_ppap_part_inner(number, args);
+        self.record_history("add-ppap-part");
+        outcome
+    }
+
+    pub fn add_ppap_submission(
+        &mut self,
+        part_id: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_ppap_submission_inner(part_id, args);
+        self.record_history("add-ppap-submission");
+        outcome
+    }
+
+    pub fn set_ppap_element(
+        &mut self,
+        element_id: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.set_ppap_element_inner(element_id, args);
+        self.record_history("set-ppap-element");
+        outcome
+    }
+
+    pub fn set_ppap_result(&mut self, submission_id: &str, result: &str) -> Result<String, String> {
+        let outcome = self.set_ppap_result_inner(submission_id, result);
+        self.record_history("set-ppap-result");
+        outcome
+    }
+
+    pub fn add_drawing(&mut self, number: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_drawing_inner(number, args);
+        self.record_history("add-drawing");
+        outcome
+    }
+
+    pub fn set_drawing_status(&mut self, drawing_id: &str, status: &str) -> Result<String, String> {
+        let outcome = self.set_drawing_status_inner(drawing_id, status);
+        self.record_history("set-drawing-status");
+        outcome
+    }
+
+    pub fn add_bom_item(&mut self, product: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_bom_item_inner(product, args);
+        self.record_history("add-bom-item");
+        outcome
+    }
+
+    pub fn add_process_bom_item(
+        &mut self,
+        product: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_process_bom_item_inner(product, args);
+        self.record_history("add-process-bom-item");
+        outcome
+    }
+
+    pub fn derive_process_bom(&mut self, product: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.derive_process_bom_inner(product, args);
+        self.record_history("derive-process-bom");
+        outcome
+    }
+
+    pub fn add_function(&mut self, name: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_function_inner(name, args);
+        self.record_history("add-function");
+        outcome
+    }
+
+    pub fn set_function_status(&mut self, id: &str, status: &str) -> Result<String, String> {
+        let outcome = self.set_function_status_inner(id, status);
+        self.record_history("set-function-status");
+        outcome
+    }
+
+    pub fn add_record(
+        &mut self,
+        slug: &str,
+        name: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_record_inner(slug, name, args);
+        self.record_history("add-record");
+        outcome
+    }
+
+    pub fn set_record(&mut self, id: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.set_record_inner(id, args);
+        self.record_history("set-record");
+        outcome
+    }
+
+    pub fn set_record_status(&mut self, id: &str, status: &str) -> Result<String, String> {
+        let outcome = self.set_record_status_inner(id, status);
+        self.record_history("set-record-status");
+        outcome
+    }
+
+    pub fn add_poka_yoke(
+        &mut self,
+        mode_id: &str,
+        name: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.add_poka_yoke_inner(mode_id, name, args);
+        self.record_history("add-poka-yoke");
+        outcome
+    }
+
+    pub fn set_poka_yoke_status(&mut self, id: &str, status: &str) -> Result<String, String> {
+        let outcome = self.set_poka_yoke_status_inner(id, status);
+        self.record_history("set-poka-yoke-status");
+        outcome
+    }
+
+    pub fn record_waste(
+        &mut self,
+        scrap_id: &str,
+        kg: &str,
+        args: &[String],
+    ) -> Result<String, String> {
+        let outcome = self.record_waste_inner(scrap_id, kg, args);
+        self.record_history("record-waste");
+        outcome
+    }
+
     pub fn set_order_status(&mut self, order_id: &str, status: &str) -> Result<String, String> {
         let outcome = self.set_order_status_inner(order_id, status);
         self.record_history("set-order-status");
@@ -305,6 +675,18 @@ impl DemoApp {
         outcome
     }
 
+    pub fn issue_notice(&mut self, claim_id: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.issue_notice_inner(claim_id, args);
+        self.record_history("issue-notice");
+        outcome
+    }
+
+    pub fn record_decision(&mut self, claim_id: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.record_decision_inner(claim_id, args);
+        self.record_history("record-decision");
+        outcome
+    }
+
     pub fn close_claim(&mut self, claim_id: &str, lessons: &str) -> Result<String, String> {
         let outcome = self.close_claim_inner(claim_id, lessons);
         self.record_history("close-claim");
@@ -319,6 +701,18 @@ impl DemoApp {
     ) -> Result<String, String> {
         let outcome = self.set_kpi_target_inner(kpi, target, args);
         self.record_history("set-kpi-target");
+        outcome
+    }
+
+    pub fn add_type1_study(&mut self, title: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_type1_study_inner(title, args);
+        self.record_history("add-type1-study");
+        outcome
+    }
+
+    pub fn add_attribute_study(&mut self, title: &str, args: &[String]) -> Result<String, String> {
+        let outcome = self.add_attribute_study_inner(title, args);
+        self.record_history("add-attribute-study");
         outcome
     }
 
@@ -366,8 +760,9 @@ impl DemoApp {
         eight_d_id: &str,
         kind: &str,
         text: &str,
+        args: &[String],
     ) -> Result<String, String> {
-        let outcome = self.add_eight_d_analysis_inner(eight_d_id, kind, text);
+        let outcome = self.add_eight_d_analysis_inner(eight_d_id, kind, text, args);
         self.record_history("add-8d-analysis");
         outcome
     }
@@ -441,15 +836,11 @@ impl DemoApp {
     }
 
     /// Records a snapshot of every Object whose version is newer than its last snapshot.
-    /// The Objects are read through Object Runtime's public bulk-read operation.
+    /// The store says which were written; looking through all of them after every command
+    /// made opening a container slower with the square of what is in it.
     fn record_history(&mut self, cause: &str) {
-        let mut changed = Vec::new();
-        let _ = self.object_runtime.visit_all_objects(|record| {
-            if self.history.latest_version(&record.id) != Some(record.version) {
-                changed.push(record.clone());
-            }
-            Ok(())
-        });
+        let mut changed = self.object_transaction_store.take_changed();
+        changed.retain(|record| self.history.latest_version(&record.id) != Some(record.version));
         for record in changed {
             // The newest Transaction belongs to the first snapshot it caused only.
             let transaction = self
@@ -596,13 +987,18 @@ impl DemoApp {
             "rationale",
             "ended_at",
         ];
+        let values = crate::measurement_query_adapter::recorded_values(&self.history, last);
         let mut previous: Option<&ObjectRecord> = None;
         let mut lines = 0;
         for entry in &entries {
             let record = &entry.record;
-            let changed = tracked.iter().any(|name| {
-                previous.map(|p| p.properties.get(*name)) != Some(record.properties.get(*name))
+            let recorded = values.iter().find(|value| {
+                value.assignment == assignment_id && value.position == entry.position
             });
+            let changed = recorded.is_some()
+                || tracked.iter().any(|name| {
+                    previous.map(|p| p.properties.get(*name)) != Some(record.properties.get(*name))
+                });
             if changed
                 && tracked
                     .iter()
@@ -635,6 +1031,12 @@ impl DemoApp {
                 }
                 if let Some(ended) = text(record, "ended_at") {
                     let _ = write!(output, "  ENDED {ended}");
+                }
+                if let Some(value) = recorded {
+                    let _ = write!(output, "  [no. {}]", value.reading);
+                    if let Some(reason) = &value.wrong {
+                        let _ = write!(output, "  WRONG: {reason}");
+                    }
                 }
                 output.push('\n');
             }

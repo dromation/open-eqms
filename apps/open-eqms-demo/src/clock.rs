@@ -39,10 +39,9 @@ impl DeterministicClock {
             return timestamp;
         }
 
-        let minute = self.fallback_offset_seconds / 60;
-        let second = self.fallback_offset_seconds % 60;
+        let offset = self.fallback_offset_seconds;
         self.fallback_offset_seconds += 1;
-        format!("2026-07-15T10:{minute:02}:{second:02}Z")
+        after_start(offset)
     }
 
     pub fn next_event_timestamp(&mut self) -> EventTimestamp {
@@ -54,8 +53,65 @@ impl DeterministicClock {
     }
 }
 
+/// The time `seconds` after the demo clock starts (2026-07-15 10:00:00 UTC): seconds carry
+/// into minutes, hours, days, months and years, so the clock never runs out.
+fn after_start(seconds: u64) -> String {
+    let total = 10 * 3600 + seconds;
+    let (mut year, mut month, mut day) = (2026_u64, 7_u64, 15 + total / 86_400);
+    loop {
+        let days = match month {
+            4 | 6 | 9 | 11 => 30,
+            2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+            2 => 28,
+            _ => 31,
+        };
+        if day <= days {
+            break;
+        }
+        day -= days;
+        month += 1;
+        if month > 12 {
+            month = 1;
+            year += 1;
+        }
+    }
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        total % 86_400 / 3600,
+        total % 3600 / 60,
+        total % 60
+    )
+}
+
 impl Default for DeterministicClock {
     fn default() -> Self {
         Self::demo()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_clock_carries_into_hours_days_and_years() {
+        assert_eq!(after_start(0), "2026-07-15T10:00:00Z");
+        assert_eq!(after_start(3599), "2026-07-15T10:59:59Z");
+        assert_eq!(after_start(3600), "2026-07-15T11:00:00Z");
+        // What used to be written as the 100th minute of one hour.
+        assert_eq!(after_start(6000), "2026-07-15T11:40:00Z");
+        assert_eq!(after_start(14 * 3600), "2026-07-16T00:00:00Z");
+        assert_eq!(after_start(14 * 3600 + 16 * 86_400), "2026-08-01T00:00:00Z");
+        assert_eq!(
+            after_start(14 * 3600 + 169 * 86_400),
+            "2027-01-01T00:00:00Z"
+        );
+        let mut clock = DeterministicClock::new(&[]);
+        let mut earlier = String::new();
+        for _ in 0..200_000 {
+            let now = clock.next_timestamp();
+            assert!(now.len() == 20 && now > earlier, "{earlier} then {now}");
+            earlier = now;
+        }
     }
 }

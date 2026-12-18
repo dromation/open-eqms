@@ -7,7 +7,10 @@
 use super::*;
 use crate::operations_model::{MAINTENANCE_TYPE, PRODUCTION_ORDER_TYPE};
 use crate::quality_model::{CHARACTERISTIC_TYPE, CONTROL_TYPE};
-use crate::view_model::{ActionForm, Cell, DetailPanel, EasyButton, Worksheet, EASY_AREAS};
+use crate::scenario::characteristics::workspace::field;
+use crate::view_model::{
+    ActionForm, Cell, DetailPanel, EasyButton, FieldArg, FieldKind, Worksheet, EASY_AREAS,
+};
 
 fn cell_text(cell: &Cell) -> &str {
     match cell {
@@ -17,11 +20,23 @@ fn cell_text(cell: &Cell) -> &str {
 
 /// The task buttons a page offers that make or change something, by label. A button that only
 /// opens another page is not a task of the easy view.
-const TASKS: [&str; 15] = [
+const TASKS: [&str; 30] = [
+    "New machine",
+    "New gauge",
+    "Measure",
     "Record value",
+    "Wrong value",
     "New study",
+    "Measure study",
+    "Type 1 study",
+    "Attribute study",
+    "PDF report",
+    "Batch report",
     "New order",
     "Report production",
+    "Report scrap",
+    "Report shift",
+    "Report downtime",
     "Order status",
     "New maintenance",
     "Maintenance status",
@@ -31,8 +46,11 @@ const TASKS: [&str; 15] = [
     "Claim cause",
     "Add member",
     "Close claim",
+    "Issue notice",
+    "Record decision",
     "New activity",
     "Trace to claim",
+    crate::registers_model::CORRECT_LABEL,
 ];
 
 impl DemoApp {
@@ -69,6 +87,31 @@ impl DemoApp {
             .ok_or_else(|| "no form records a value here".to_owned())
     }
 
+    /// The same for the first value of all, when no list has a line to pick: which
+    /// characteristic on which part or process is part of the question.
+    fn first_value_form(&self) -> Result<ActionForm, String> {
+        let view = self.load_quality_view()?;
+        let places = view
+            .assignments
+            .iter()
+            .filter(|assignment| assignment.text("ended_at").is_none())
+            .map(|assignment| (assignment.id.clone(), view.assignment_label(&assignment.id)))
+            .collect::<Vec<_>>();
+        let Some((first, _)) = places.first() else {
+            return Err("There is no characteristic on a part or process yet".to_owned());
+        };
+        let mut form = self.record_value_form(first)?;
+        let what = field(
+            "Of what",
+            FieldArg::Positional,
+            FieldKind::Choice(places),
+            "",
+            true,
+        );
+        form.args[0] = what;
+        Ok(form)
+    }
+
     /// The worksheet of an easy view area; `select` is the line wanted, which falls back to
     /// the first line when the list has no such line.
     pub fn easy_area_sheet(
@@ -99,11 +142,21 @@ impl DemoApp {
             .map(str::to_owned)
             .or_else(|| ids.first().cloned());
         // The page again for the line chosen, which can show more about it.
+        // (The home page has no line of its own to show more about.)
         let page = match &selected {
-            Some(id) => self.page(area, Some(id))?,
-            None => first,
+            Some(id) if area != "home" => self.page(area, Some(id))?,
+            _ => first,
         };
-        let table = page.tables.first().cloned().ok_or("the page has no list")?;
+        let mut table = page.tables.first().cloned().ok_or("the page has no list")?;
+        // The command that opens the page is for the full view; here only the words are shown.
+        if let Some(command) = table.columns.iter().position(|name| name == "Look at") {
+            table.columns.remove(command);
+            for row in &mut table.rows {
+                if command < row.cells.len() {
+                    row.cells.remove(command);
+                }
+            }
+        }
         let detail = selected.as_ref().map(|id| {
             let mut fields = Vec::new();
             if let Some(row) = table.rows.iter().find(|row| &row.id == id) {
@@ -139,7 +192,13 @@ impl DemoApp {
             if let Some(label) = TASKS.iter().find(|task| **task == action.label) {
                 buttons.push(EasyButton {
                     label,
-                    form: if *label == "Record value" {
+                    form: if *label == "Measure" {
+                        // The line asked for, also one with no values yet.
+                        select
+                            .and_then(|id| self.measure_form_of(id))
+                            .or_else(|| selected.as_deref().and_then(|id| self.measure_form_of(id)))
+                            .or_else(|| self.first_measure_form().ok())
+                    } else if *label == "Record value" {
                         selected
                             .as_deref()
                             .and_then(|id| self.record_value_form(id).ok())
@@ -150,8 +209,44 @@ impl DemoApp {
                 });
             }
         }
+        // Correcting comes after the tasks, and only where the lines are records that can be
+        // corrected (a machine is not one).
+        if let Some(at) = buttons
+            .iter()
+            .position(|button| button.label == crate::registers_model::CORRECT_LABEL)
+        {
+            let correct = buttons.remove(at);
+            if matches!(area, "claims" | "production") {
+                buttons.push(correct);
+            }
+        }
+        let mut hint = page.description;
+        if area == "spc" && !buttons.iter().any(|button| button.label == "Record value") {
+            let form = self.first_value_form().ok();
+            if form.is_none() {
+                hint = "Nothing to measure yet. In Risks, press New item: the part or process, \
+                        and what must be right on it. Then its values are recorded here."
+                    .to_owned();
+            }
+            if let Ok(measure) = self.first_measure_form() {
+                // The line asked for, when it is one that can be measured.
+                let measure = select
+                    .and_then(|id| self.measure_form_of(id))
+                    .unwrap_or(measure);
+                buttons.push(EasyButton {
+                    label: "Measure",
+                    form: Some(measure),
+                    suggested: false,
+                });
+            }
+            buttons.push(EasyButton {
+                label: "Record value",
+                form,
+                suggested: false,
+            });
+        }
         Ok(Worksheet {
-            hint: page.description,
+            hint,
             table,
             selected,
             detail,

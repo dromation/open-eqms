@@ -6,11 +6,12 @@
 use super::super::*;
 use super::{by_id, field, rows};
 use crate::measurement_query_adapter::{
-    measurements_from_history, MeasurementQuerySource, MEASUREMENT_RECORD_TYPE, MEASUREMENT_SOURCE,
+    measurements_from_history, recorded_values, MeasurementQuerySource, MEASUREMENT_RECORD_TYPE,
+    MEASUREMENT_SOURCE,
 };
 use crate::spc_model::{
-    capability, control_chart, figure, parse_requirement, ppk_trend, reading, signals, ChartKind,
-    ControlChart, PpkTrend, Signal, CAPABLE_PPK, PPK_WINDOW,
+    capability, control_chart, figure, parse_requirement, ppk_trend, preliminary, reading, signals,
+    ChartKind, ControlChart, PpkTrend, Signal, CAPABLE_PPK, PPK_WINDOW,
 };
 use crate::view_model::{
     Cell, Chart, ChartLine, Finding, Kpi, Page, PageAction, Table, TableRow, Tone,
@@ -251,7 +252,16 @@ impl DemoApp {
                 items: Vec::new(),
             });
         }
+        // Without a gauge nothing can be measured: registering one is offered until there is.
+        let no_gauge = self
+            .measuring_equipment()
+            .is_ok_and(|found| found.is_empty());
+        let new_gauge = no_gauge.then(|| PageAction {
+            label: "New gauge".to_owned(),
+            command: "add-equipment --class=measuring_equipment".to_owned(),
+        });
         let Some(item) = chosen else {
+            page.actions.extend(new_gauge);
             return Ok(page);
         };
 
@@ -264,10 +274,30 @@ impl DemoApp {
                 command: format!("page {} --select={id}", other.page_id()),
             })
             .collect();
+        page.actions.extend(new_gauge);
+        page.actions.push(PageAction {
+            label: "Measure".to_owned(),
+            command: format!("measure {id}"),
+        });
         page.actions.push(PageAction {
             label: "Record value".to_owned(),
             command: format!("record-value {id}"),
         });
+        page.actions.push(PageAction {
+            label: "Wrong value".to_owned(),
+            command: format!("mark-value-wrong {id}"),
+        });
+        page.actions.push(PageAction {
+            label: "PDF report".to_owned(),
+            command: "report record".to_owned(),
+        });
+        if !self.measured_samples().is_empty() {
+            page.actions.push(PageAction {
+                label: "Batch report".to_owned(),
+                command: "report batch".to_owned(),
+            });
+        }
+        page.tables.push(self.values_table(id));
         let limits = parse_requirement(&item.requirement);
         let Some(chart) = control_chart(&item.values, view.kind())
             .or_else(|| control_chart(&item.values, ChartKind::Individuals))
@@ -282,6 +312,9 @@ impl DemoApp {
             return Ok(page);
         };
         let found = capability(&item.values, chart.sigma_within, limits);
+        // An index from few values is shown, and said to be preliminary (PRS-000 44.3).
+        let early = preliminary(&chart)
+            .filter(|_| found.is_some_and(|found| found.cpk.or(found.ppk).is_some()));
         let kpi = |label: &str, value: String, foot: &str, tone: Tone| Kpi {
             label: label.to_owned(),
             value,
@@ -292,9 +325,11 @@ impl DemoApp {
             kpi(
                 "Cpk",
                 shown(found.and_then(|found| found.cpk)),
-                found
-                    .and_then(|found| found.cpk)
-                    .map_or("needs a limit and spread", reading),
+                &match found.and_then(|found| found.cpk) {
+                    Some(cpk) if early.is_some() => format!("{}, preliminary", reading(cpk)),
+                    Some(cpk) => reading(cpk).to_owned(),
+                    None => "needs a limit and spread".to_owned(),
+                },
                 tone_of(found.and_then(|found| found.cpk)),
             ),
             kpi(
@@ -378,7 +413,84 @@ impl DemoApp {
                 ],
             });
         }
+        if let Some(early) = early {
+            page.findings.push(Finding {
+                title: "the capability is preliminary".to_owned(),
+                items: vec![format!("{early}: the indices can still move a lot")],
+            });
+        }
         Ok(page)
+    }
+}
+
+/// How many of the latest values the page lists; the wrong ones are listed however old.
+const VALUES_SHOWN: usize = 30;
+
+impl DemoApp {
+    /// The values recorded on one assignment, the latest first, with the point each one is on
+    /// the chart of individual values, so that a signal can be traced back to what was typed.
+    fn values_table(&self, assignment: &str) -> Table {
+        let through = self
+            .view_position
+            .unwrap_or_else(|| self.history.last_position());
+        let mut point = 0;
+        let mut rows = Vec::new();
+        for value in recorded_values(&self.history, through)
+            .into_iter()
+            .filter(|value| value.assignment == assignment)
+        {
+            let charted = value.numeric.is_some() && value.wrong.is_none();
+            if charted {
+                point += 1;
+            }
+            rows.push((
+                value.wrong.is_some(),
+                TableRow {
+                    id: assignment.to_owned(),
+                    cells: vec![
+                        Cell::text(value.reading.to_string()),
+                        Cell::text(value.value),
+                        Cell::text(if charted {
+                            point.to_string()
+                        } else {
+                            "-".to_owned()
+                        }),
+                        Cell::text(value.basis),
+                        Cell::text(value.reference),
+                        Cell::text(value.gauge.unwrap_or_default()),
+                        Cell::text(value.date.unwrap_or_default()),
+                        Cell::text(value.sample.unwrap_or_default()),
+                        match value.wrong {
+                            Some(reason) => Cell::Pill(format!("wrong: {reason}"), Tone::Red),
+                            None => Cell::Pill("counted".to_owned(), Tone::Green),
+                        },
+                    ],
+                },
+            ));
+        }
+        rows.reverse();
+        Table {
+            title: "Recorded values".to_owned(),
+            columns: [
+                "No.",
+                "Value",
+                "Point",
+                "Basis",
+                "Reference",
+                "Gauge",
+                "Date",
+                "Part / batch",
+                "Counted",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            rows: rows
+                .into_iter()
+                .enumerate()
+                .filter(|(at, (wrong, _))| *at < VALUES_SHOWN || *wrong)
+                .map(|(_, (_, row))| row)
+                .collect(),
+        }
     }
 }
 
@@ -422,6 +534,9 @@ fn charts_of(chart: &ControlChart) -> (Chart, Chart, Vec<Signal>) {
     }
     (
         Chart {
+            forecast: Vec::new(),
+            graph: None,
+            across: Vec::new(),
             title: main_title,
             points: chart.points.clone(),
             lines: vec![
@@ -434,6 +549,9 @@ fn charts_of(chart: &ControlChart) -> (Chart, Chart, Vec<Signal>) {
             labels: Vec::new(),
         },
         Chart {
+            forecast: Vec::new(),
+            graph: None,
+            across: Vec::new(),
             title: spread_title,
             points: chart.spread.clone(),
             lines: spread_lines,

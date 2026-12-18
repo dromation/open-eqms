@@ -557,6 +557,31 @@ charts: Vec::new(),
                 }
             })
             .collect();
+        // A row of the second table: the causes of one type.
+        let of_type = select.filter(|id| CAUSE_TYPES.contains(id));
+        let type_table = of_type.map(|cause_type| {
+            let mut found = Vec::new();
+            for line in &lines {
+                let cause = &line.cause;
+                if field(Some(cause), "cause_type") != cause_type {
+                    continue;
+                }
+                found.push(TableRow {
+                    id: cause.id.clone(),
+                    cells: vec![
+                        Cell::Link(cause.id.clone()),
+                        Cell::text(field(Some(cause), "cause")),
+                        priority_cell(line.priority()),
+                        Cell::pill(field(Some(cause), "status")),
+                    ],
+                });
+            }
+            Table {
+                title: format!("Causes of type {cause_type}"),
+                columns: ["ID", "Cause", "AP", "Status"].map(str::to_owned).to_vec(),
+                rows: found,
+            }
+        });
         let type_rows = CAUSE_TYPES
             .iter()
             .map(|cause_type| {
@@ -591,6 +616,9 @@ charts: Vec::new(),
             .collect();
 
         let selected = match select {
+            Some(cause_type) if of_type.is_some() => lines
+                .iter()
+                .find(|line| field(Some(&line.cause), "cause_type") == cause_type),
             Some(id) => Some(
                 lines
                     .iter()
@@ -693,7 +721,7 @@ charts: Vec::new(),
                     Tone::Orange,
                 ),
             ],
-            tables: vec![
+            tables: [
                 Table {
                     title: "Causes".to_owned(),
                     columns: [
@@ -719,7 +747,10 @@ charts: Vec::new(),
                         .to_vec(),
                     rows: type_rows,
                 },
-            ],
+            ]
+            .into_iter()
+            .chain(type_table)
+            .collect(),
             detail,
             findings: if without_prevention.is_empty() {
                 Vec::new()

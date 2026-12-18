@@ -44,6 +44,14 @@ fn is_done_action(action: &Row) -> bool {
 impl DemoApp {
     pub fn page_command_center(&mut self) -> Result<Page, String> {
         self.ensure_metadata_registered()?;
+        // Building a page changes nothing, so what is read once holds for all of them.
+        let outer = self.reads.replace(Some(Default::default()));
+        let page = self.build_command_center();
+        self.reads.replace(outer);
+        page
+    }
+
+    fn build_command_center(&mut self) -> Result<Page, String> {
         let reports = rows(&self.query_quality(EIGHT_D_TYPE, None, None)?);
         let actions = rows(&self.query_quality(ACTION_TYPE, None, None)?);
         let controls = rows(&self.query_quality(CONTROL_TYPE, None, None)?);
@@ -73,7 +81,7 @@ impl DemoApp {
                 .max_by(|left, right| {
                     field(Some(left), "date")
                         .cmp(&field(Some(right), "date"))
-                        .then_with(|| left.id.cmp(&right.id))
+                        .then_with(|| crate::ids::in_order(&left.id, &right.id))
                 })
                 .map(|validation| field(Some(validation), "result"))
         };
@@ -135,7 +143,7 @@ impl DemoApp {
                 .max_by(|left, right| {
                     field(Some(left), "date")
                         .cmp(&field(Some(right), "date"))
-                        .then_with(|| left.id.cmp(&right.id))
+                        .then_with(|| crate::ids::in_order(&left.id, &right.id))
                 });
             if let Some(row) = latest.filter(|row| field(Some(row), "result") == "fail") {
                 attention.push(Attention {
@@ -145,6 +153,25 @@ impl DemoApp {
                     what: field(Some(control), "technique"),
                     why: format!("latest evidence {} failed", row.id),
                     look: format!("page evidence --select={}", row.id),
+                });
+            }
+        }
+        for assignment in &assignments {
+            let value = field(Some(assignment), "value");
+            let requirement = field(Some(assignment), "requirement");
+            let outside = field(Some(assignment), "value_basis") != "assessed"
+                && crate::tolerance::within(&value, &requirement) == Some(false);
+            if outside {
+                attention.push(Attention {
+                    high: true,
+                    area: "Quality",
+                    id: assignment.id.clone(),
+                    what: places.of(&assignment.id),
+                    why: format!("value {value} is outside the requirement {requirement}"),
+                    look: format!(
+                        "page processflow --select={}",
+                        field(Some(assignment), "subject")
+                    ),
                 });
             }
         }
@@ -310,7 +337,14 @@ impl DemoApp {
 charts: Vec::new(),
             id: "home".to_owned(),
             title: "Command center".to_owned(),
-            description: "What needs attention now, most severe first; every number comes from named records.".to_owned(),
+            description: if self.quality_objects.is_empty()
+                && self.registration_transactions_by_asset.is_empty()
+            {
+                "Nothing is recorded yet. To begin: Machines, New machine; then Production, New order. For risks: Risks, New item."
+            } else {
+                "What needs attention now, most severe first; every number comes from named records."
+            }
+            .to_owned(),
             actions: vec![
                 PageAction {
                     label: "Menu".to_owned(),

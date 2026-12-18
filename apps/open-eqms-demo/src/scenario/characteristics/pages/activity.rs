@@ -144,6 +144,9 @@ impl DemoApp {
         } else {
             vec![
                 Chart {
+                    forecast: Vec::new(),
+                    graph: None,
+                    across: Vec::new(),
                     title: "Made and scrapped at each activity".to_owned(),
                     points: Vec::new(),
                     lines: Vec::new(),
@@ -163,6 +166,9 @@ impl DemoApp {
                     labels: labels.clone(),
                 },
                 Chart {
+                    forecast: Vec::new(),
+                    graph: None,
+                    across: Vec::new(),
                     title: "Share of scrap at each activity (%)".to_owned(),
                     points: events
                         .iter()
@@ -208,6 +214,7 @@ impl DemoApp {
                 action("Claims", "page claims"),
                 action("New activity", "add-activity"),
                 action("Trace to claim", "trace-claim"),
+                action(crate::registers_model::CORRECT_LABEL, "set-record activity"),
             ],
             kpis: vec![
                 kpi("Activities", events.len(), "recorded", Tone::Blue),

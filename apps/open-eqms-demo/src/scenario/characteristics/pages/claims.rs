@@ -2,13 +2,17 @@
 //! ten steps, its team and the table of causes. The state of a claim and what is still to be
 //! done are worked out from its steps when the page is shown; nothing of it is stored.
 
+use super::super::claim_notices::{decision_text, notice_text};
 use super::super::claims::ClaimView;
 use super::super::*;
 use super::field;
 use crate::claims_model::{
-    needs_deep_analysis, next_step, progress, DEEP_ANALYSIS_ABOVE, END_STEP, STEPS,
+    needs_deep_analysis, next_step, pattern_name, progress, CLAIM_PATTERNS, DEEP_ANALYSIS_ABOVE,
+    END_STEP, STEPS,
 };
-use crate::view_model::{Cell, DetailPanel, Finding, Kpi, Page, PageAction, Table, TableRow, Tone};
+use crate::view_model::{
+    Cell, Chart, DetailPanel, Finding, Kpi, Page, PageAction, Table, TableRow, Tone,
+};
 
 fn kpi(label: &str, value: impl ToString, foot: &str, tone: Tone) -> Kpi {
     Kpi {
@@ -75,7 +79,7 @@ impl ClaimView {
     }
 
     /// (finished, all) steps.
-    fn progress(&self) -> (usize, usize) {
+    pub(in crate::scenario::characteristics) fn progress(&self) -> (usize, usize) {
         progress(&Self::status_refs(&self.statuses()))
     }
 
@@ -89,6 +93,48 @@ impl ClaimView {
     }
 }
 
+/// The Failure Accumulation Chart: how many claims have come in by the end of each month, from
+/// the first to the last. A line that keeps climbing says the failures go on; a flat one that
+/// they stopped.
+pub(super) fn accumulation(claims: &[ClaimView]) -> Option<Chart> {
+    let mut months = claims
+        .iter()
+        .filter_map(|view| {
+            let received = view.claim.text("received")?;
+            let (year, month, _) = crate::calendar::parts(&received)?;
+            Some((year, month))
+        })
+        .collect::<Vec<_>>();
+    months.sort_unstable();
+    let (first, last) = (*months.first()?, *months.last()?);
+    let (mut points, mut labels) = (Vec::new(), Vec::new());
+    let mut at = first;
+    let mut in_month = Vec::new();
+    while at <= last {
+        in_month.push(months.iter().filter(|month| **month == at).count());
+        points.push(months.iter().filter(|month| **month <= at).count() as f64);
+        labels.push(format!("{:04}-{:02}", at.0, at.1));
+        at = crate::calendar::shift_month(at.0, at.1, 1);
+    }
+    // Three months ahead at the recent rate, once there are enough months to speak of one.
+    let forecast = crate::forecast::accumulating(&in_month, 3).unwrap_or_default();
+    for _ in &forecast {
+        labels.push(format!("{:04}-{:02}", at.0, at.1));
+        at = crate::calendar::shift_month(at.0, at.1, 1);
+    }
+    Some(Chart {
+        forecast,
+        graph: None,
+        across: Vec::new(),
+        title: "Failure accumulation: claims received, month by month".to_owned(),
+        points,
+        lines: Vec::new(),
+        flagged: Vec::new(),
+        bars: Vec::new(),
+        labels,
+    })
+}
+
 impl DemoApp {
     pub(super) fn page_claims(&mut self, select: Option<&str>) -> Result<Page, String> {
         self.ensure_metadata_registered()?;
@@ -99,7 +145,23 @@ impl DemoApp {
         };
         let chosen = chosen.and_then(|id| claims.iter().find(|view| view.claim.id == id));
         let with = |state: &str| claims.iter().filter(|view| view.state() == state).count();
-        let claim_rows = claims
+        // Sorted by the pattern of the defect, in the order of the quality team's table, then
+        // by the day received: the claims of one pattern stand together.
+        let pattern_rank = |view: &ClaimView| {
+            CLAIM_PATTERNS
+                .iter()
+                .position(|(id, _, _)| *id == view.pattern())
+                .unwrap_or(usize::MAX)
+        };
+        let mut sorted = claims.iter().collect::<Vec<_>>();
+        sorted.sort_by_key(|view| {
+            (
+                pattern_rank(view),
+                view.claim.text("received").unwrap_or_default(),
+                view.claim.id.clone(),
+            )
+        });
+        let claim_rows = sorted
             .iter()
             .map(|view| {
                 let (done, all) = view.progress();
@@ -107,6 +169,7 @@ impl DemoApp {
                     id: view.claim.id.clone(),
                     cells: vec![
                         Cell::Link(view.claim.id.clone()),
+                        Cell::text(pattern_name(&view.pattern())),
                         Cell::text(field(Some(&view.claim), "title")),
                         Cell::text(field(Some(&view.claim), "customer")),
                         Cell::text(field(Some(&view.claim), "received")),
@@ -129,7 +192,10 @@ impl DemoApp {
                 action("Step status", "set-claim-step"),
                 action("Claim cause", "add-claim-cause"),
                 action("Add member", "add-claim-member"),
+                action("Issue notice", "issue-notice"),
+                action("Record decision", "record-decision"),
                 action("Close claim", "close-claim"),
+                action(crate::registers_model::CORRECT_LABEL, "set-record claim"),
             ],
             kpis: vec![
                 kpi("Claims", claims.len(), "received", Tone::Blue),
@@ -151,17 +217,20 @@ impl DemoApp {
                     Tone::Green,
                 ),
             ],
-            charts: Vec::new(),
+            charts: accumulation(&claims).into_iter().collect(),
             tables: vec![table(
                 "Claims",
                 &[
-                    "ID", "Claim", "Customer", "Received", "Progress", "Now", "State",
+                    "ID", "Pattern", "Claim", "Customer", "Received", "Progress", "Now", "State",
                 ],
                 claim_rows,
             )],
             detail: None,
             findings: Vec::new(),
         };
+        if chosen.is_none() {
+            self.claim_patterns_table(&mut page, &claims);
+        }
         if claims.is_empty() {
             page.findings.push(Finding {
                 title: "no claim yet: use New claim, or add-claim".to_owned(),
@@ -172,6 +241,60 @@ impl DemoApp {
             self.fill_claim(&mut page, view);
         }
         Ok(page)
+    }
+
+    /// How the claims divide over the patterns of the defect: how many, how many still open,
+    /// what they are worth. A pattern that comes back three times or more is a finding: the
+    /// FMEA and the control plan should have caught it.
+    fn claim_patterns_table(&self, page: &mut Page, claims: &[ClaimView]) {
+        let mut rows = Vec::new();
+        let mut repeating = Vec::new();
+        for (id, name, _) in CLAIM_PATTERNS {
+            let of = claims
+                .iter()
+                .filter(|view| view.pattern() == id)
+                .collect::<Vec<_>>();
+            if of.is_empty() {
+                continue;
+            }
+            let open = of.iter().filter(|view| view.state() != "closed").count();
+            let value = of
+                .iter()
+                .filter_map(|view| view.claim.number("value"))
+                .sum::<f64>();
+            let share = of.len() * 100 / claims.len().max(1);
+            if of.len() >= 3 {
+                repeating.push(format!("{name}: {} claims, {open} open", of.len()));
+            }
+            rows.push(TableRow {
+                id: id.to_owned(),
+                cells: vec![
+                    Cell::text(name),
+                    Cell::text(of.len().to_string()),
+                    Cell::text(open.to_string()),
+                    Cell::text(format!("{value:.0}")),
+                    Cell::text(format!(
+                        "{:<10} {share} %",
+                        "|".repeat((share / 10).clamp(1, 10))
+                    )),
+                ],
+            });
+        }
+        if rows.is_empty() {
+            return;
+        }
+        page.tables.push(table(
+            "Claims by pattern",
+            &["Pattern", "Claims", "Open", "Value", "Share"],
+            rows,
+        ));
+        if !repeating.is_empty() {
+            page.findings.push(Finding {
+                title: "a pattern that comes back: check the FMEA and the control plan for it"
+                    .to_owned(),
+                items: repeating,
+            });
+        }
     }
 
     /// The tables, the detail and the findings about the claim picked.
@@ -233,7 +356,7 @@ impl DemoApp {
                         .partial_cmp(&a.number("severity"))
                         .unwrap_or(std::cmp::Ordering::Equal)
                 })
-                .then_with(|| a.id.cmp(&b.id))
+                .then_with(|| crate::ids::in_order(&a.id, &b.id))
         });
         page.tables.push(table(
             &format!("Causes of {id}"),
@@ -270,6 +393,42 @@ impl DemoApp {
                 })
                 .collect(),
         ));
+
+        // The notices of poor quality and the decisions of the claims team, in their words.
+        if !view.notices.is_empty() {
+            page.tables.push(table(
+                &format!("Notices of {id}"),
+                &["ID", "Notice"],
+                view.notices
+                    .iter()
+                    .map(|notice| TableRow {
+                        id: notice.id.clone(),
+                        cells: vec![
+                            Cell::Link(notice.id.clone()),
+                            Cell::text(notice_text(notice, claim)),
+                        ],
+                    })
+                    .collect(),
+            ));
+        }
+        if !view.decisions.is_empty() {
+            let order = view.order_of(self);
+            page.tables.push(table(
+                &format!("Decisions of {id}"),
+                &["ID", "Date", "Decision"],
+                view.decisions
+                    .iter()
+                    .map(|decision| TableRow {
+                        id: decision.id.clone(),
+                        cells: vec![
+                            Cell::Link(decision.id.clone()),
+                            Cell::text(field(Some(decision), "date")),
+                            Cell::text(decision_text(decision, claim, order.as_ref())),
+                        ],
+                    })
+                    .collect(),
+            ));
+        }
 
         let value = claim.number("value");
         let mut fields = Vec::new();
