@@ -171,6 +171,7 @@ pub fn build(form: &ActionForm, error: Option<&str>) -> (Window, Rc<RefCell<Opti
         .iter()
         .any(|field| matches!(field.kind, FieldKind::Pick { .. }));
     let width = if with_icons { 1060 } else { 640 };
+    fltk::group::Group::set_current(None::<&fltk::group::Group>);
     let mut dialog = Window::default()
         .with_size(width, height)
         .with_label(&form.label);
@@ -194,6 +195,17 @@ pub fn build(form: &ActionForm, error: Option<&str>) -> (Window, Rc<RefCell<Opti
             FieldKind::Text => {
                 let mut input = Input::default();
                 input.set_value(&field.default);
+                if field.is_date() {
+                    // Typed, or picked from a month.
+                    let mut open = Button::default().with_label("Calendar");
+                    row.fixed(&open, 90);
+                    let mut target = input.clone();
+                    open.set_callback(move |_| {
+                        if let Some(date) = crate::calendar_dialog::pick(&target.value()) {
+                            target.set_value(&date);
+                        }
+                    });
+                }
                 getters.push(Box::new(move || input.value()));
             }
             FieldKind::Choice(choices) => {
@@ -224,7 +236,7 @@ pub fn build(form: &ActionForm, error: Option<&str>) -> (Window, Rc<RefCell<Opti
     Frame::default();
     let mut cancel = Button::default().with_label("Cancel");
     buttons.fixed(&cancel, 100);
-    let mut save = ReturnButton::default().with_label("Save");
+    let mut save = ReturnButton::default().with_label(form.confirm_label());
     buttons.fixed(&save, 100);
     buttons.end();
     column.fixed(&buttons, 30);
