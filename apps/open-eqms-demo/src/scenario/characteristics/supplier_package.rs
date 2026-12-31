@@ -130,6 +130,7 @@ impl DemoApp {
         let folder_path = Path::new(&folder);
         std::fs::create_dir_all(folder_path)
             .map_err(|error| format!("cannot make the folder {folder}: {error}"))?;
+        self.write_made_for(folder_path)?;
 
         let mut handed = vec![vec![
             "Document".to_owned(),

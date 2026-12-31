@@ -206,6 +206,30 @@ pub fn build(form: &ActionForm, error: Option<&str>) -> (Window, Rc<RefCell<Opti
                         }
                     });
                 }
+                if field.is_file() || field.is_folder() {
+                    // Typed, or chosen on the computer.
+                    let folder = field.is_folder();
+                    let mut open = Button::default().with_label("Choose...");
+                    row.fixed(&open, 90);
+                    let mut target = input.clone();
+                    open.set_callback(move |_| {
+                        let mut chooser = fltk::dialog::NativeFileChooser::new(if folder {
+                            fltk::dialog::NativeFileChooserType::BrowseDir
+                        } else {
+                            fltk::dialog::NativeFileChooserType::BrowseFile
+                        });
+                        chooser.set_title(if folder {
+                            "Choose the folder"
+                        } else {
+                            "Choose the file"
+                        });
+                        chooser.show();
+                        let chosen = chooser.filename();
+                        if !chosen.as_os_str().is_empty() {
+                            target.set_value(&chosen.display().to_string());
+                        }
+                    });
+                }
                 getters.push(Box::new(move || input.value()));
             }
             FieldKind::Choice(choices) => {

@@ -17,6 +17,8 @@ pub const SUBJECT_TYPE: &str = "quality.subject";
 pub const CHARACTERISTIC_TYPE: &str = "quality.characteristic";
 /// The longest name of a part or batch a measured value takes.
 pub const LONGEST_SAMPLE: usize = 80;
+/// The largest number of units a count can be taken in.
+pub const LARGEST_SAMPLE_SIZE: u32 = 10_000_000;
 pub const ASSIGNMENT_TYPE: &str = "quality.assignment";
 pub const DEPENDENCY_TYPE: &str = "quality.dependency";
 pub const CONTROL_TYPE: &str = "quality.control";
@@ -180,6 +182,8 @@ pub fn quality_object_type_definitions() -> Vec<ObjectTypeDefinition> {
                 prop("value_date", PropertyValueKind::Text, false),
                 // Which part, batch or order the value was measured on.
                 prop("value_sample", PropertyValueKind::Text, false),
+                // How many units a counted value (defective units or defects) was counted in.
+                prop("value_of", PropertyValueKind::Number, false),
                 prop("ended_at", PropertyValueKind::DateTime, false),
                 prop("ended_reason", PropertyValueKind::Text, false),
             ],

@@ -754,7 +754,7 @@ where
     Ok(decision.effect())
 }
 
-fn predicate_matches(
+pub(crate) fn predicate_matches(
     record: &QueryRecord,
     predicate: Option<&Predicate>,
 ) -> QueryEngineResult<bool> {
@@ -766,6 +766,11 @@ fn predicate_matches(
         Predicate::AlwaysTrue => Ok(true),
         Predicate::Equals { field, value } => Ok(record.fields.get(field) == Some(value)),
         Predicate::Exists { field } => Ok(record.fields.contains_key(field)),
+        Predicate::Contains { field, text } => Ok(matches!(
+            record.fields.get(field),
+            Some(PropertyValue::Text { value, .. })
+                if value.to_lowercase().contains(&text.to_lowercase())
+        )),
         Predicate::Range {
             field,
             lower,

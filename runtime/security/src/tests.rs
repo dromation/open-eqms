@@ -571,3 +571,84 @@ fn production_sources_do_not_implement_out_of_scope_security_capabilities() {
         }
     }
 }
+
+struct Marked(ClassificationLevel);
+
+impl ClassificationLookup for Marked {
+    fn level_of(&self, _: &AuthorizationTarget) -> ClassificationLevel {
+        self.0
+    }
+}
+
+#[test]
+fn clearances_are_sets_and_what_is_not_classified_counts_as_internal() {
+    use ClassificationLevel as Level;
+    let allowed = |name: &str| {
+        let clearance = Clearance::named(name).unwrap();
+        Level::ALL
+            .into_iter()
+            .filter(|level| clearance.allows(*level))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(allowed("owner"), Level::ALL);
+    assert_eq!(
+        allowed("inside"),
+        [
+            Level::NotClassified,
+            Level::Public,
+            Level::External,
+            Level::NdaProtected,
+            Level::Internal,
+            Level::Confidential
+        ]
+    );
+    assert_eq!(
+        allowed("partner"),
+        [Level::Public, Level::External, Level::NdaProtected]
+    );
+    assert_eq!(allowed("outside"), [Level::Public, Level::External]);
+    assert!(Clearance::named("everyone").is_none());
+    for level in Level::ALL {
+        assert_eq!(Level::from_token(level.token()), Some(level));
+    }
+}
+
+#[test]
+fn export_has_to_fit_the_clearance_and_read_does_not() {
+    let mut rules = policy(AuthorizationEffect::Deny);
+    for action in ["read", EXPORT_ACTION] {
+        let rule = ExactAuthorizationRule::new(
+            request("operator", action, "asset-1", None),
+            AuthorizationEffect::Allow,
+        )
+        .unwrap();
+        rules.add_exact_rule(rule).unwrap();
+    }
+    let engine = SecurityEngine::new(rules);
+    let outside = Clearance::named("outside").unwrap();
+    let secret = Marked(ClassificationLevel::TradeSecret);
+    let security = ClassifiedSecurity::new(&engine, &secret, &outside);
+    let decide = |action: &str, identifier: &str| {
+        security
+            .decide(&request("operator", action, identifier, None))
+            .unwrap()
+    };
+    assert_eq!(
+        decide("read", "asset-1").effect(),
+        AuthorizationEffect::Allow
+    );
+    let refused = decide(EXPORT_ACTION, "asset-1");
+    assert_eq!(refused.effect(), AuthorizationEffect::HiddenDeny);
+    assert_eq!(refused.trace().reason_code(), "classification");
+    // A permission that was never given stays refused whatever the level.
+    assert_eq!(
+        decide(EXPORT_ACTION, "asset-2").effect(),
+        AuthorizationEffect::Deny
+    );
+    let public = Marked(ClassificationLevel::Public);
+    let security = ClassifiedSecurity::new(&engine, &public, &outside);
+    let allowed = security
+        .decide(&request("operator", EXPORT_ACTION, "asset-1", None))
+        .unwrap();
+    assert_eq!(allowed.effect(), AuthorizationEffect::Allow);
+}

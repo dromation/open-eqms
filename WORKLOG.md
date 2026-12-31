@@ -112,13 +112,13 @@ cargo fmt -p <crate>
 - The start-up banner goes to standard error, so standard output stays clean for
   `export-characteristics` (`... export-characteristics > diagram.dot`).
 
-## Current state (2026-12-18)
+## Current state (2026-12-31)
 
-### Checks (run 2026-12-18, Rust 1.97, Windows)
+### Checks (run 2026-12-31, Rust 1.97, Windows)
 
-- `cargo test --workspace` passes: demo 368 (+8 ignored), desktop 43 (+5 ignored),
-  event-engine 26, object-runtime 30, process-engine 16, query-engine 66,
-  runtime-contracts 15, security 18, transaction-engine 22.
+- `cargo test --workspace` passes: demo 428 (+8 ignored), storage-sqlite 11 (+1 ignored), desktop 44 (+5 ignored),
+  event-engine 26, object-runtime 30, process-engine 16, query-engine 67,
+  runtime-contracts 15, security 20, transaction-engine 22.
 - `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --all-features
   -- -D warnings` are clean.
 - Run on request: `cargo test -p open-eqms-desktop window_fits -- --ignored` (nothing overlaps
@@ -127,17 +127,28 @@ cargo fmt -p <crate>
 
 ### Git
 
-- `main` holds the PRS-000 commits (v1.2 to v1.11), 10 ahead of `origin/main` (`3532f9f`,
-  2026-12-07); `feature/demo-quality-model-and-desktop` equals `origin/main`.
-- **All work since `3532f9f` except PRS-000 is uncommitted** in the working tree (58 changed
-  and 113 new entries in `git status`). Commit and push are the owner's call. Owner,
-  2026-12-18: leave commits alone until the software works; they are done then. Do not ask.
-  2026-12-18 (later): owner asked for the commit and push (instruction file `Codex_Instruction_Commit_and_Push_Working_Tree.md`). Done as dromation: five commits f4c5dc0..2556e43 on `main`, pushed and checked with `git ls-remote`; `training_project/` is in `.gitignore` and not committed; no tag. Intermediate commits are not built one by one; only the tip is verified.
+- `origin/main` is at `914cfb8` (pushed 2026-12-18 on the owner's request: five commits
+  f4c5dc0..2556e43 and the WORKLOG commit, as dromation, checked with `git ls-remote`; no tag;
+  `training_project/` is in `.gitignore` and is never committed).
+- Local `main` is 7 commits ahead of `origin/main` (e22663b..8e879f4, 2026-12-19): PRS-000
+  v1.12 to v1.16 (Sections 50 to 53, Appendix C FALCON). They change the vision only and are
+  **not pushed**.
+- **The code since `914cfb8` is uncommitted** (18 changed and 4 new files: project folder,
+  software programs and docking, the experiment method, the removed HTML version entry).
+- Commit and push are the owner's call. The 2026-12-18 commit and push was that one request;
+  wait for another before committing or pushing again. Do not ask.
+
+### To be done later (owner, 2026-12-22)
+
+- **Connections to measuring systems, gauges and other devices** (PRS-000 44.1 and 44.5:
+  MTConnect / OPC UA, machine vision, CMM with DMIS / I++, 3D scanners, raw sensors, Digimatic
+  beyond the keyboard wedge). They are ways of connecting equipment in general, not parts of one
+  product such as ACNC. They come at the end, not now. Do not ask which one to start with.
 
 ### What the application has
 
 - Pre-alpha demo: a shell (CLI), a native FLTK window and a script-free local HTML view that
-  offers the same commands. One journal of commands, replayed on open. 209 pages, every entry
+  offers the same commands. One journal of commands, replayed on open. 245 pages, every entry
   of the menu built. The window has a terminal view, a full view and a simple view
   (friendliness levels 0 to 5).
 - Quality: PFMEA and DFMEA, Control Plan, 8D, claims, PPAP, audits and the other registers,
@@ -160,8 +171,60 @@ cargo fmt -p <crate>
   says what it was made from, the position of the records and a check; `verify-report <file>`
   finds it again from the journal. Page `analyses` (10 methods of engineering, research and
   market work on the table of any page, saved runs, the records behind each result).
-- Project documents: 16 general documents, 13 PPAP element documents and 12 medical device
-  documents (42 official forms with the control block); records can be linked to a part
+- Project folder (added 2026-12-18): chosen once on Home (page `projectfolder`); documents,
+  PPAP and medical device files are saved in it.
+- Software programs (added 2026-12-19): page `software`, 16 known programs or any other one the
+  owner picks, each started in the subfolder of its kind; on Windows the windows are placed
+  side by side (docking, `docking.rs`). The placing of the Open-EQMS window itself has not been
+  seen live, and no real CAD Save dialog has been tried. An AI can start a chosen program but
+  cannot add or change one.
+- SPC charts: I-MR, Xbar-R, Xbar-S, c, p, np and u (added 2026-12-22); counts take their sample
+  size with `record-value --of=N`.
+- SQLite storage (ADR-0006 approved 2026-12-22): `runtime/storage-sqlite` implements all four
+  storage traits and passes every contract suite. `export-database <file.db>` writes a verified
+  copy of the whole state. The database as the only store is a later decision (ADR-0015 point 3).
+- Documents for outside (added 2026-12-23): `make-outgoing` (`scenario/characteristics/outgoing.rs`):
+  request for quotation and questionnaire on *Suppliers*, quotation on *RFQ, feasibility &
+  quotations*, each a form with fields. Never the supplier rating or product cost; a part only
+  with linked records. Nothing is sent.
+- Stage gates and product lifecycle (added 2026-12-23): pages `stagegates` and `productlife`
+  (`pages/lifecycle.rs`); a gate review keeps the break-even of its day (`break_even.rs`).
+- Measurement uncertainty and acceptance sampling (added 2026-12-28): pages `uncertainty` and
+  `acceptancesampling` (`pages/metrology.rs`, formulas in `metrology_model.rs`).
+- Who may be sent what (ADR-0016, approved and built 2026-12-28): register and page
+  `classification`; everything that is made to be sent takes `--for=owner|inside|partner|outside`
+  (window and browser ask); a connected AI gets what `inside` gets (`sending.rs`,
+  `run_line_for_ai`). ADR-0017 is still Proposed.
+- Timeline across areas (added 2026-12-28): page `objecttimeline`, a product, line, work order or
+  machine lane by lane; the same ties as *Before the claim*.
+- Validation of an analytical method and of cleaning (added 2026-12-28, PRS-000 40.3 and 40.4):
+  pages `methodvalidation`, `methodresults`, `cleaningvalidation`, `cleaningsamples`
+  (`lab_validation_model.rs`).
+- Classification of documents (added 2026-12-26): field on the `document` register, a line of the
+  control block; `make-outgoing` refuses a form classified to stay inside.
+- Break-even (added 2026-12-22): on *Product & process costing*.
+- Recorded time and kept facts (ADR-0015, approved 2026-12-22): the journal records when each
+  command was done (`@time` entries); `<name>.db` beside it keeps Business Events and
+  Transactions (`kept.rs`, `runtime/storage-sqlite/src/keep.rs`), compared on open; the kept
+  record stands. Entries made before this keep the demo clock. State and the past-state view
+  still come from the journal.
+- Due and overdue (added 2026-12-23): page `duedates` (`pages/due.rs`); "today" is the
+  machine's UTC day, or the one asked for. This settles the old open point on what "today" is.
+- Resilience (added 2026-12-22): page `resilience`: skills, know-how, materials and products that
+  stand alone, and observable signs in the practice.
+- Problem solving (added 2026-12-22): page `problemsolving`: twelve methods with their steps,
+  possible causes, evidence that only a person accepts (`accept-evidence`), related records.
+- Time line of a claim (added 2026-12-22): page `claimtimeline`: what happened in the 90 days
+  before it, in lanes, tied by work order, line, product and machine.
+- Know-how (added 2026-12-22): pages `knowhow` and `knowhowreuse`: the lifecycle of PRS-000 16,
+  who can apply it, what depends on one person, reuse, whether the defect came back; counts only.
+- Lessons learned (added 2026-12-22): page `lessons` puts each claim together with its causes
+  and a `lesson` record (escape point, containment, horizontal deployment, documents,
+  effectiveness, applicability, status, person or AI suggestion) and lists defects seen before.
+- The experiment method of `analyses` gives p and a 95 % interval for main effects and for the
+  interactions of pairs of factors (added 2026-12-19); no residual-based ANOVA.
+- Project documents: 17 general documents (the last one a business case in five cases, PRS-000 49.5), 13 PPAP element documents and 12 medical device
+  documents (46 official forms with the control block, three of them for documents that leave the company); records can be linked to a part
   (`link-part`) so a PPAP or supplier package holds only that part's records; a PPAP
   submission is approved only with its documents; a released form is revised, not corrected.
 - Browser view is in the dark palette of the mockup; the Guidelines hold an Engineering
@@ -295,24 +358,9 @@ cargo fmt -p <crate>
     SPEC first. `presentation.rs` in the demo is the nearest existing piece (text views built
     from Query Engine results).
 
-14. **Durable storage (SPEC-009, ADR-0006), drafted 2026-11-26.** Gate 0 draft of a SQLite
-    storage provider (`architecture/spec/SPEC-009-sqlite-storage-provider.md`) and the ADR for
-    its crate and binding (`architecture/adr/ADR-0006-sqlite-storage-provider-crate-and-binding.md`,
-    Proposed). Neither authorizes code. The SPEC lists six owner decisions; the first is the
-    dependency (`rusqlite` with `bundled`: about ten new third-party crates and a C compiler at
-    build time, against today's single third-party crate).
+14. ~~Durable storage (SPEC-009, ADR-0006)~~ resolved 2026-12-22: ADR-0006 approved, the provider is written (`runtime/storage-sqlite`).
 
-15. **Demo Transaction Store hashes the wrong content (found 2026-11-26).** SPEC-003 requires
-    exactly one canonical byte representation for the Level 2+ hash, excluding the Level 3
-    signature bytes. The demo store hashes `format!("{:?}")` of the whole record instead
-    (`demo_canonical_transaction_bytes` in `apps/open-eqms-demo/src/storage.rs`), so its
-    hashes do not match the specification; every other field does. The root cause is that
-    `finalize_prepared_transaction` and `canonical_transaction_content` are `pub(crate)` in
-    the Transaction Engine, so no provider outside the crate can follow SPEC-003 except by
-    copying the encoding. Proposed fix: make `finalize_prepared_transaction` public (an
-    additive Transaction Engine API change; SPEC-009 needs the same), then let the demo use
-    it. Needs the owner's yes. The check exists and is `#[ignore]`d in the demo
-    (`demo_transaction_store_hashes_canonical_transaction_content`).
+15. ~~Demo Transaction Store hashes the wrong content~~ resolved 2026-12-22: `finalize_prepared_transaction` is public (owner: "nadaljuj" after the question) and the demo store uses it.
 
 16. ~~GUI renderer library~~ resolved 2026-11-29: ADR-0007 (egui) approved, then superseded
     after its licence check by ADR-0008 (FLTK native, optional local HTML view). Original note: egui/eframe for the v1 Native
@@ -2754,3 +2802,239 @@ open under the task bar.
 - Did: `method_templates.rs`: the regularized incomplete beta function (Lanczos log-gamma, Lentz continued fraction) gives the p of an F (compare groups, the whole line) and of a t (correlation, each coefficient); the note of the comparison no longer says that no p is given. New methods: `regression` (several numeric columns, normal equations by Gauss-Jordan; coefficients with std error, t, p; R squared, adjusted R squared; refuses predictors that depend on one another and too few records), `priority` (QFD: importance column times relation columns, score and share of each characteristic), `stack` (nominal and tolerance columns with an optional direction column; worst case and RSS range). 10 methods in all.
 - Verified: unit tests (the 5 % points of the F and t tables give p 0.05, coefficients found, dependent columns refused, QFD and stack figures); demo tests 368 green.
 - Open: no interactions in the experiment method (main effects only), no p for the effects, no non-linear fit; the p of a comparison assumes about equal spread in the groups (said in the note); no Welch correction.
+
+### 2026-12-18 - Claude - CAD programs: a shortcut that starts the CAD program beside the documentation (owner: a button that takes in whichever CAD the person has; the person must choose where it is, so that the AI in the program can start it too)
+- Did: `cad_programs.rs`: the usual install places of 12 CAD programs (FreeCAD, SOLIDWORKS, Inventor, AutoCAD, Fusion, Solid Edge, NX, Creo, CATIA, DraftSight, BricsCAD, LibreCAD; newest version first; Windows, Linux, macOS `.app` through `open -a`), `launch` (refuses a missing program or file in words, starts the program, does not wait). Register `cad` (name, path, default file) and page `cad` (menu "CAD programs", `AVAILABLE_PAGES` 210): a button *Open <program>* for each program that is there, *Use the programs found* (`cad-use-found`, records the found ones that no record names), table of what was found, a finding for a record whose program is not at its path. Commands `cad-open <record-or-name> [<file>]` and `cad-use-found` in `session.rs` (not journaled themselves; `cad-use-found` records through `add-record cad`). The form dialog of the window offers *Choose...* (native file chooser) for a field whose label says "full path" (`FormField::is_file`); the browser, script-free, takes the path typed.
+- AI: `session::ai_refusal` (used by the `ai/run` route): an AI connected to the program may `cad-open` a program the person chose, but cannot `add-record cad`, change a CAD record, `cad-use-found`, `import-object` or `import-container`; otherwise it could register any program and start it.
+- Verified: 4 unit tests of `cad_programs` (find, newest version, linux names, command, refusals) and a test of the page, the commands, the buttons and the AI refusal; demo 373 green, clippy `-D warnings`, fmt, `window_fits`. USER_GUIDE and Guidelines steps written.
+- Open: the window's file chooser and the browser page are not looked at in a picture; no "open the drawing of this part" link from a part or a document record yet (a default file per CAD record, or a file given to `cad-open`, today); Windows file association (opening a drawing with whatever program owns the extension) is not used; the AI cannot choose a program, by design.
+
+### 2026-12-18 - Claude - The "EQMS browser (HTML version)" entry removed from the Browser menu (owner: the standalone EQMS HTML is pointless, it is only an add-on; the live view is the one)
+- Did: the menu entry, `Msg::OpenHtmlVersion`, `HTML_VERSION_VARIABLE` (`OPEN_EQMS_HTML`) and the last item of the tool list of the Settings page (and the route that accepted its index) are gone. *Browser* now holds *This view, live data* (the local script-free page that does what the window does) and the owner's existing tools (Open-FMEA, Open-PPAP and so on, each opens its own HTML file). `open_eqms.html` remains the design picture the GUI follows; nothing opens it any more.
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace` (demo 373, desktop 43) green.
+- Open: the standalone HTML file with the container inside (decision of 2026-12-09) still needs an ADR because of the script-free CSP; until then there is only the live view.
+
+### 2026-12-18 - Claude - Project folder chosen once; CAD files saved below it (owner: the project folder is chosen at the start on Home and everything is saved there; the CAD button opens FreeCAD that saves there)
+- Did: register `project-folder` (page `projectfolder`, menu "Project folder" with "CAD programs", `AVAILABLE_PAGES` 211, button on Home): the newest record is the folder in use. `documents_folder()` now returns it before the folder last used and before `project-documents`, so `make-documents`, `make-ppap`, `make-supplier-package` and `make-medical-file` save there without `--folder`. `cad_folder()` is `<project>/CAD`; `cad-open` starts the program with that as its working folder (made when missing), a file name alone is looked for there, the page `cad` lists the files of the folder and has a button for the three newest. The form dialog offers *Choose...* with a folder chooser for a field whose label says "full path of the folder" (`FormField::is_folder`); the browser takes the path typed.
+- Verified: new test of the folder, the documents, the CAD folder and the buttons; demo 374 green, clippy `-D warnings`, fmt. The desktop exe was open (locked), so only clippy and tests ran for it, not a rebuilt exe.
+- Open: that a given CAD program's Save dialog starts in its working folder is not verified with a real FreeCAD (it depends on the program; a file opened from the CAD folder saves back there); the reports named with `--file=` and the exports still go where named; backup folder `open-eqms-repo_backup_2026-12-18` made before this step (without `target/`).
+
+### 2026-12-19 - Claude - Software programs and docking (owner: "docking software": programs are started as software, not only CAD, and the windows are placed side by side)
+- Did: the CAD list is now a list of software programs. `cad_programs.rs` became `programs.rs`: each program has a kind (CAD, Spreadsheet, Calculation, Electronics, Other) that decides its subfolder in the project folder (CAD, Spreadsheets, Calculations, Electronics, Programs); 16 known programs (the 12 CAD ones plus LibreOffice Calc, Microsoft Excel, GNU Octave, KiCad). Register `software` (kind, path, default file, dock yes/no; the slug `program` already belongs to the project programs) and page `software` replace `cad`; commands `software-open` and `software-use-found` replace `cad-open` and `cad-use-found` (the CAD step was never committed, so no journal holds the old names). `project_documents::program_folder(kind)` replaces `cad_folder()`. The page lists the files of each kind in its subfolder with a button for the newest three. `ai_refusal` keeps the same rule for the new names.
+- Docking: new `docking.rs` (Windows only, raw `user32`/`dwmapi` calls like `secret.rs`, no new dependency, `unsafe` blocks with SAFETY notes). `launch` takes the windows that are open before the program starts, then a background thread waits for the largest new visible top-level window (not hidden by the system, not a tool window, not ours), settles two seconds, restores it if maximized and places it on the right 55 % of the work area; the largest window of this process is placed on the left 45 %. A record with `dock` = no leaves the windows alone; on other systems nothing is placed (a window manager of Linux or macOS does not let a program place another program's window) and the page says so. The browser mode only places the program (the browser window is not ours).
+- Verified: fmt, clippy `-D warnings`, `cargo test --workspace` (demo 376 + 9 ignored, desktop 43) green; the ignored test `docking` started Notepad on the desktop, placed it on the right of the screen and closed it. Unit tests of the kinds, the subfolders, the file extensions per kind and the split of the screen; the page test covers a Spreadsheet program and its subfolder.
+- Open: placing the window of Open-EQMS itself on the left was not seen in a rebuilt window (the desktop exe was running and locked; rebuild after closing it); the share 45/55 is fixed (no setting yet); no placement on Linux/macOS; embedding a foreign window into this one (reparenting) is not done and not planned (unstable with CAD programs); the Save dialog of a given program starting in the working folder is still not verified with a real FreeCAD.
+
+### 2026-12-19 - Claude - Experiment method: p of each effect and the interactions of the factors (owner: "programiraj naprej"; the full factorial was the open item of the analyses report)
+- Did: `method_templates::effects` now gives a p for every main effect (Welch's t, `p_of_t`) as a seventh column, and a second table "Interactions on <result>" for every pair of factors (first eight factors, the largest 15): factors read as -1 and +1, interaction = mean result where the two are alike less the mean where they are unlike, with its p and a KPI "Largest interaction". Notes say that the p is cautious when other factors move too and that a sound reading needs a full factorial with the same number of records in each cell.
+- Verified: the test of the method has a 2 x 2 design with repeats whose interaction is 4; `cargo test -p open-eqms-demo --lib method_templates` 9 green; the full checks follow in this entry's last line.
+- Open: no residual-based test (an ANOVA with the interaction terms in the model) and no three-factor interactions; no fractional design generator; no confidence intervals of the effects.
+
+### 2026-12-19 - Claude - Experiment method: 95 % interval of each effect and interaction
+- Did: `method_templates`: the last column "95 % interval" of both tables of the method `effects` (gap of the means plus or minus the t of Welch's degrees of freedom times its error; `t_critical` by halving on `p_of_t`).
+- Verified: `t_critical` 4.303 at 2 and 2.042 at 30 degrees of freedom; method tests 9 green; the checks of the whole workspace follow.
+- Open: as in the entry before (no residual-based ANOVA, no three-factor interactions, no fractional designs).
+
+### 2026-12-22 - Claude - WORKLOG reviewed and Current state corrected (owner: "preglej worklog", "popravi")
+- Did: rewrote the Git part of "Current state" (it said the pushed work was uncommitted) and added the project folder, the software programs with docking and the experiment method to "What the application has". No code changed, nothing committed or pushed.
+- Recorded here because no entry had them: the seven local commits e22663b..8e879f4 of 2026-12-19 are PRS-000 v1.12 to v1.16 (vision only, not pushed). The two entries of 2026-12-19 on the experiment method said the full checks would follow: they ran after the last change and were clean (`fmt`, `clippy -D warnings`, `cargo test --workspace`: demo 376 + 9 ignored, desktop 43, engines green).
+- Also of 2026-12-19: while the software programs step was made, a patch script of this session emptied `apps/open-eqms-demo/src/session.rs`; it was restored from the copy `open-eqms-repo_backup_2026-12-18` and the changes were made again; the tests above ran on the result.
+
+### 2026-12-22 - Claude - Lessons learned from the claims (owner: "naprej programiraj"; PRS-000 Appendix B.4, "a lesson is written from the 8D and is not a separate document")
+- Did: page `lessons` (Quality, after the after-action reviews): "Claims and their lessons", "Seen before (defects that came more than once)", the whole lesson of the picked claim (problem, line, causes, actions, 8D step evidence, closing words, the record's parts, who wrote it), findings for closed claims without a lesson, incomplete lessons and records that name no claim. Register `lesson` (claim, source person / ai-suggestion, escape, containment, horizontal, documents, effectiveness, applicability; statuses draft, actions_in_progress, verified, closed, obsolete; an obsolete one does not count). AI: `ai_lesson_refusal` in `session.rs`: an AI may only add a lesson marked `--source=ai-suggestion`; it may not change or set the status of a lesson.
+- No new object type beyond a register and no runtime change. The appendix is North-Star input and says templates need requirements, architecture and ADR/SPEC before code; this is a register and a derived page of the demo, as the other templates so far. The owner may want an ADR or to stop here.
+- Verified: new test (claim, lesson, seen-before, detail, AI refusals, obsolete); demo 377, desktop 43 green, clippy `-D warnings`, fmt, `window_fits`, workspace built. Not looked at in a picture.
+- Open: the Appendix B fields without a source are typed text (no link to the PFMEA or control plan records they name); no dates of closure or verification of a claim are stored; "Seen before" matches the defect pattern only (not product or cause); no search by words across lessons.
+
+### 2026-12-22 - Claude - Xbar-S and c charts (PRS-000 44.3); ADR-0013 for the lessons (owner: "naprej delaj po northstaru")
+- Did: `spc_model`: `ChartKind::XbarS(2..25)` (limits from c4, computed by recurrence) and `ChartKind::Count` (c chart, only whole values of 0 or more; mean count below 5 is said to be rough); SPC page buttons "Subgroups of 8 / 10 (Xbar-S)" and "Counts of defects (c chart)", no capability or Ppk trend from counts, "the limits are preliminary" under 25 samples. Guidelines step and USER_GUIDE section. Wrote `architecture/adr/ADR-0013-lessons-learned-from-claims.md` (Proposed) for the lessons of the entry above.
+- Already there before and left as is: the preliminary Cpk and the reduced-confidence Gage R&R, type 1 and attribute studies of 44.3.
+- Verified: c4 and A3, B3, B4 against the table values (n = 5, 10), c chart limits and refusals, page test of the c chart and of the fall back; demo 379, desktop 43 and engines green, clippy `-D warnings`, fmt.
+- Open: p, np and u charts need the size of each sample on each value (a new property of a recorded value, with `record-value --of=N`); subgroups are consecutive values, not the parts or batches they came from; Xbar-S offered for 8 and 10 only.
+
+### 2026-12-22 - Claude - p, np and u charts; the sample size of a counted value (owner: "ok, še naprej programiraj")
+- Did: `record-value --of=N` (whole, 1 to 10,000,000; only for a whole value of a quantitative characteristic) kept as `value_of` on the assignment (optional, so old journals replay; marking a value wrong restores it too); the measurement query source has `of`. `spc_model::attribute_chart` (p, np, u) with limits of each point when sample sizes differ; `signals_each`; SPC buttons for the three charts; the "Record a value" form asks "Out of". Views say what is left out, when np cannot be drawn, and when limits are rough (mean count below 5) or preliminary (under 25 samples).
+- Verified: limits against the binomial and Poisson formulas, a page test (np, p, u, values without size, differing sizes, refusals); demo 381, desktop 43, engines green, clippy `-D warnings`, fmt. Not looked at in a picture.
+- Open: the measuring sheet (`measure`) and the file imports do not take a sample size; the limits drawn for differing sizes are those of the average size (no stepped line); no standardised chart.
+
+### 2026-12-22 - Claude - Device connections put off to the end (owner: they are only methods of connecting measuring systems and gauges, not directly for ACNC; "te bodo dali na koncu")
+- Did: "To be done later" in Current state and a note in ADR-0012. No code changed. PRS-000 (44.5 still calls this the next priority and lists an order) was not edited; the owner's word of this day stands over it until the vision is revised.
+
+### 2026-12-22 - Claude - Know-how and its reuse (PRS-000 Sections 16 to 18; owner: "ok, nadaljuj" after the proposal of the knowledge object)
+- Did: registers `know-how` (problem, cause, action, evidence, applicability, source lesson or claim, skill, responsible, confirmed, review, business effect, written by; statuses observation to reusable, under review, superseded) and `know-how-reuse` (know-how, date, outcome). Page `knowhow`: counts (know-how, proven, two or more people, on one person, nobody, thinly written, used again and worked, came back), "What we know", "What would leave with one person", the detail, findings, and the rule of every figure. Who can apply it comes from the skill ratings (level 3 or 4); "came back" from later claims of the same defect pattern. AI: add only as a suggestion, no reuse, no changes. ADR-0013 extended (still Proposed).
+- Verified: page test (one person, then two; proven after the status; came back after a later claim; reuse; AI refusals); demo 382, desktop 43 green, clippy `-D warnings`, fmt, `window_fits`, workspace built. Not looked at in a picture.
+- Open: Section 19 (value of knowledge) not started; no overdue reviews (the pages use no clock); recurrence follows the defect pattern only; knowledge coverage across processes or products is not computed.
+
+### 2026-12-22 - Claude - Search by words (knowledge can be found by what it says; owner: "ok, nadaljuj")
+- Did: `Predicate::Contains { field, text }` in the Query Engine (SPEC-004 Section 7 names containment), with validation, canonical bytes and a test; ADR-0014 (Proposed: a change of a Runtime engine, awaiting the owner's review). `workspace_search` now finds by identity or by words: every word typed, in any text property of the object, any case; a "Found in" column names the properties. Desktop and browser Search use it (same function). Hint texts, USER_GUIDE, tests.
+- Verified: `cargo test --workspace` green (demo 382, desktop 43, engines), clippy `-D warnings`, fmt, workspace built. Not looked at in a picture; not timed on a large journal.
+- Open: no ranking, stems or accent folding; no index (every record of each type is read); text inside attached files is not searched.
+
+### 2026-12-22 - Claude - Time line of a claim (PRS-000 Section 27, Appendix B.3; owner: "kar naprej programiraj")
+- Did: page `claimtimeline` ("Before the claim"): lanes quality, failures, production, material, maintenance, tooling, process changes, measurements; events read from claims, notices, decisions, meeting items, production orders, shifts, scrap, lots and issues, maintenance, downtime, eight registers with a date, and measurements whose sample is the work order (through the Query Engine; `sample` and `date` are now fields of the measurement source). Every event says why it is there. Pick a claim, a lane, an event; a bar chart by week splits signs of trouble from other events. Button on Customer Claims; guidance; USER_GUIDE. Nothing is stored.
+- Verified: two page tests (registers, age limit, lanes, detail, bad lane; order, shift, scrap, stop, maintenance, lot, issue, measurement); demo 384, desktop 43, engines, clippy `-D warnings`, fmt, `window_fits`, workspace built. Not looked at in a picture.
+- Open: the 90 days are fixed; scrap has no date of its own and is listed as undated; no environment, training or personnel lane (nothing ties them to a line or product); matching is by exact names; no CAD or FMEA focus on selecting an event.
+
+### 2026-12-22 - Claude - The new pages looked at in pictures of the window
+- Did: drew Before the claim, Know-how, the p chart, Lessons learned and Software into image files with made-up records (a temporary change of `snapshot.rs`, taken back). Fixed what showed: cut text under the know-how cards and on the np button (now "Defectives (np chart)", "Share defective (p chart)"); on charts of counts Cp and Ppk said limits and spread that are not used and the mean was of all values, now "not read from counts" and the centre line of the chart; Know-how got a button "New reuse of know-how".
+- Verified: pictures again after the change; `cargo test --workspace`, clippy `-D warnings`, `window_fits`, workspace built.
+- Open: on Before the claim the lanes table shows only three lanes without scrolling; a card or button that is too narrow for its text is not caught by `window_fits`.
+
+### 2026-12-22 - Claude - Problem solving (PRS-000 Sections 20 and 21, Appendix B.5; owner: "ok, nadaljuj")
+- Did: registers `problem`, `problem-entry`, `problem-hypothesis`, `problem-evidence`; page `problemsolving` with 12 methods and their steps, possible causes with evidence for and against, related records (same words through `Predicate::Contains`: earlier problems, lessons, know-how, claims, FMEA modes and causes, 8D, analyses; and what happened in the 90 days before, from the claim time line, now `events_tied_to`), reviews of FMEA / control plan / instructions, findings (confirmed without support, closed without a cause or with reviews open). Command `accept-evidence` (journaled). AI: steps and causes only as suggestions (shown marked, they do not fill a step), no evidence, no status changes. Pages moved into a menu group "Investigation".
+- Verified: a page test of the whole course and the AI refusals; a picture of the window; demo 385, desktop 43, engines, clippy `-D warnings`, fmt, `window_fits`, workspace built.
+- Open: the step is typed by name (the form cannot be prefilled); the existing 8D pages are not merged with this; words are matched without stems; the method steps are built in and cannot yet be changed by a plant.
+
+### 2026-12-22 - Claude - Closed loop with the FMEA (PRS-000 Section 21; owner: "nadaljuj")
+- Did: problem fields `failure_mode`, `failure_cause`, `effective`, `checked_on`; command `link-fmea` (journaled, not for AI); table "What the FMEA already knows" (modes linked or found by words, causes, S/O/D/RPN, prevention, detection control) with "Link to the FMEA"; table "Closed loop" (ten stages with what shows each, the corrective actions read from the FMEA actions of the cause); "came back": problems, claims and nonconformities after the check (else after the problem) with the same words or failure mode; findings for that and for a confirmed cause not tied to the FMEA.
+- Verified: a page test of the whole loop; a picture of the window; demo 386, desktop 43, engines, clippy `-D warnings`, fmt, `window_fits`, workspace built.
+- Open: the loop does not write into the FMEA (a missing mode or cause is added there by hand); recurrence is by words and the named mode, not by product or line; the review stages are what a person marks, the program does not check that the documents changed.
+
+### 2026-12-22 - Claude - Resilience and organizational evidence (PRS-000 Sections 23 and 24; owner: "nadaljuj")
+- Did: page `resilience` (menu People, Competence & coverage): skills (level 3 or 4), know-how by the skill it names, materials by the suppliers of their purchase orders (blocked ones left out), products by the machines of their production orders; observed: roles without deputy or responsibilities, repeated first-in-first-out deviations, repeated nonconformities, open training needs and handovers. Counts only; no person rated, no score; the counting rules are on the page.
+- Verified: a page test; a picture of the window; demo 387, desktop 43, engines, clippy `-D warnings`, fmt, `window_fits`, workspace built.
+- Open: no backup equipment or process substitution is recorded as such; a purchase order without a supplier or a production order without a machine shows as "nothing"; delayed escalation and ignored deviations over time are not read (the pages use no clock).
+
+### 2026-12-22 - Claude - SQLite storage, first part (ADR-0006, SPEC-009; owner: "potrjujem ADR-0006")
+- Did: crate `runtime/storage-sqlite` (`#![forbid(unsafe_code)]`): schema with layout version and application id, append-only triggers on Events, WAL with `synchronous=FULL`; the Object Runtime trait with Unit of Work and the Event Engine trait. ADR-0006 marked Accepted, SPEC-009 status and three differences recorded, `THIRD_PARTY_NOTICES.md` (ten new crates and SQLite), README build requirement. Nothing was downloaded: the crates were already in the local cargo cache.
+- Verified: the Object (13 cases) and Event (10 cases) contract suites, plus reopening, triggers, a foreign or newer database left unchanged, awkward numbers, one Unit of Work at a time.
+- Waiting for the owner: may `finalize_prepared_transaction` of the Transaction Engine become public (open decision 15)? Without it the provider cannot hash as SPEC-003 says. The owner asked what public and private mean; answered, not yet decided.
+- Open after that: Transaction Store, shared transition boundary and its suite, table-dump determinism test, footprint and speed figures, and how an application switches from the journal to the database.
+
+### 2026-12-22 - Claude - SQLite storage, second part (owner: "nadaljuj" after the question on the public function)
+- Read "nadaljuj" as yes to making `finalize_prepared_transaction` public and fixing the demo hash (said so before doing it; a small change to undo).
+- Did: Transaction Store and shared transition boundary in `runtime/storage-sqlite`; `SqliteStore::load` for a snapshot; the demo store finalizes through the engine (its Level 2+ hashes change, and are now SPEC-003); command `export-database <file.db>`; the demo, and so the desktop, now build SQLite. SPEC-009 notes and figures, USER_GUIDE, notices.
+- Verified: all contract suites (Object, Event, Transaction, canonical hash, shared transition), reopening, append-only triggers, same calls same rows, no engine depends on the crate; `export-database` on a copy of the Roofhopper training journal (1,057 objects, 0.8 s, equal on reading back, journal unchanged).
+- Open: running the application on the database instead of the journal (needs: generators seeded from what is stored, history and the in-memory indexes rebuilt on opening, what stays in the journal); speed there; Linux and macOS builds not tried.
+
+### 2026-12-22 - Claude - ADR-0015 drafted; break-even (PRS-000 Section 49.2; owner: "nadaljuj")
+- Found before switching the application to the database: times come from the demo clock, and facts are recomputed on each open. Measured: 10,000 records replayed, exported and compared in 1.2 s, so speed is no reason to switch. Wrote ADR-0015 (Proposed); no code for it.
+- Did: cost models take fixed costs and tooling, pieces planned, basis and date; table *Break-even* on the page (margin, pieces needed, result at the planned number, state), with what is not entered named.
+- Verified: a page test, a picture of the window; fmt, clippy, workspace tests, `window_fits`, build.
+- Open: break-even is not tied to a stage gate or a business case (49.5); no should-cost from price lists; lifecycle cost (IEC 60300-3-3) and lifecycle states (49.3) not done.
+
+### 2026-12-23 - Claude - ADR-0015: recorded time and kept facts (owner approved: "ok nadaljuj")
+- Did: the clock takes a recorded time; `session::run_recorded` stamps changing commands with the machine's UTC time and the journal writes it as `@time` before the command; `kept.rs` writes new Events and Transactions into `<journal>.db` after each command (once per gathered import), compares on open (CLI, window, opening a container), puts kept records in place of differing computed ones, and sets aside a database of another journal; *Save container as* copies the database (`VACUUM INTO`). `*.db` added to `.gitignore`.
+- Verified: new test (times kept over replay, database made again, edited journal, foreign journal); three tests adjusted to the `@time` entries; fmt, clippy, workspace tests, `window_fits`, build; real runs on a copy of the Roofhopper journal (1,157 events made on first open in about 1 s, no differences on later opens, also after commands with page views between them).
+- Not done: Object states are not kept in the database (only Events and Transactions, as the ADR says); no page shows the differences after opening (they are said once, at open); the time is the machine's, not a trusted time source; Linux and macOS not tried.
+
+### 2026-12-23 - Claude - page "Due and overdue" (PRS-000 Section 19; owner: "programiraj naprej")
+- Why: with real recorded time (ADR-0015) "today" has a meaning; several earlier entries left overdue work open for that.
+- Did: page `duedates` under Home: overdue, due within 30 days (with days and responsible), a count of later ones; findings for overdue records with nobody named and unreadable dates; rules per register for when a `due` date is met; a PDF of the page writes its day into the trace so `verify-report` can make it again. Also fixed an older test clash: two tests shared one temporary folder name and one failed now and then.
+- Verified: two tests (lists, finishing, later record of the same name, asked day, report made again; every rule names real statuses), a picture of the window, a run on a copy of the Roofhopper journal (147 dated open records, all more than 30 days ahead); fmt, clippy, workspace tests, `window_fits`, build.
+- Not in the list: actions of claim causes (they carry no status), lots past their expiry, OEE. Nothing is sent or popped up: the page has to be opened.
+
+### 2026-12-23 - Claude - Business case document (PRS-000 49.5; owner: "programiraj naprej")
+- Did: template `business_case` (FRM-PD-17, appended so the other codes keep): strategic, economic, commercial, financial and management case, read from the pages of the records; the break-even table comes with it; the purpose line says the figures are estimates. A project that ran `register-forms` before gets the one new form on the next run.
+- Verified: new test (five cases in order, break-even figure and missing costs from the records, PDF made); form count 43; fmt, clippy, workspace tests, `window_fits`, build; made from a copy of the Roofhopper journal (49 records).
+- Not done: options are not scored against each other in money (the economic case shows concept reviews only); no link from a stage gate to the break-even of its day; no lifecycle cost (IEC 60300-3-3) or lifecycle state (49.3); RFQ and questionnaire templates of 49.5 not made.
+
+### 2026-12-23 - Claude - Request for quotation, supplier questionnaire and quotation (PRS-000 49.5; owner: "naprej programiraj")
+- Did: command `make-outgoing` with three documents (FRM-EX-01 to 03), each as text and PDF with the control block, traced for `verify-report`; buttons with forms on *Suppliers* and *RFQ, feasibility & quotations*; the part scope now has a form by part id (`scope_of_part`). The questions of the questionnaire are written for this program.
+- Kept inside: supplier rating, PPM and lead time on record; cost models; records not linked to the part asked for. A request for a part with nothing linked is refused.
+- Verified: one new test (refusals, what is and is not in each file, the form in window and browser); a real run with `verify-report` identical byte for byte; pictures of both pages; fmt, clippy, workspace tests, `window_fits`, build. The PDFs were not looked at (no tool here draws them).
+- Not done: prospects and customers get no questionnaire; no RFI; the should-cost worksheet of 49.5 is left to the costing page and its PDF; a quotation holds one product (the record has one).
+
+### 2026-12-23 - Claude - Stage gates and product lifecycle (PRS-000 49.2 and 49.3; owner: "nadaljuj")
+- Did: registers `gate-review` and `product-life` with pages `stagegates` and `productlife`. A gate review with a cost model keeps that day's break-even line in `at_gate`, filled by the program only (no form, no option, the model cannot be swapped); the page compares it with today's. Product lifecycle: six states as statuses, open orders / service cases / claims by product name, sum of four entered life costs, products without a record. Break-even arithmetic moved to `scenario/characteristics/break_even.rs`. `product-life` due date ends with `withdrawn`.
+- Verified: one new test; `cargo test --workspace` (demo 396, desktop 43, engines), clippy `-D warnings`, fmt, `window_fits`, workspace built. The two new pages were not looked at in a picture (usage limit).
+- Not done: a gate decision does not change the stage of `product-development`; product names are matched as written; no IEC 60300-3-3 method. FALCON (Section 51) was left: 51.8 asks for a review of SUDOKN and DiSC first.
+
+### 2026-12-26 - Claude - Classification of documents (PRS-000 53.4, first part; owner: "nadaljuj")
+- Did: field `classification` on the `document` register (default not classified), a "Classification" line in every control block, and `make-outgoing` refuses a form classified internal, confidential, trade secret, restricted IP or personal data. Fixed on the way: the control block read the records from the table of the *Documents* page, which shows only the first five fields, so a QMS process typed on a record never reached the block; it now reads the records through the Query Engine. The two pages of the entry above were looked at in pictures: states are written without underscores and *Since then* stands before the long figures.
+- Verified: tests extended (classification refuses and allows, the typed process is in the block); `cargo test --workspace` (demo 396, desktop 43, engines), clippy `-D warnings`, fmt, `window_fits`, workspace built.
+- Not done: 53.4 asks for a classification on any object, checked at access and export; that is a property and a Security check across the Runtime and needs an ADR. Records put into an outgoing document carry no classification of their own.
+- Seen, not changed: documents made from records take from each register page only the columns of its table (at most five fields and the status).
+
+### 2026-12-26 - Claude - Made documents hold the whole record (found while doing the entry above; owner: "nadaljuj")
+- Did: project, PPAP and medical device documents took from a register page only the columns of its table (five fields and the status), so findings, conditions, basis and other longer text never reached them. Now each such table is followed by *the rest of each record* (ID, field, entry), and `.csv` documents get the fields as further columns (`with_the_rest`, `project_documents.rs`). This settles the "seen, not changed" line above.
+- Kept as before: `make-outgoing` takes only the table columns, so nothing new leaves the company by it. A PPAP package for a customer is made from these documents and so holds the added text of its own records.
+- Verified: new test; demo 397, desktop 43, engines, clippy `-D warnings`, fmt, `window_fits`, build; documents made from a copy of the Roofhopper journal (13 files hold the added part, the original journal unchanged). The PDFs were not looked at.
+
+### 2026-12-28 - Claude - Measurement uncertainty and acceptance sampling (PRS-000 44.4; owner: "nadaljuj s programiranjem")
+- Did: registers `uncertainty-component` and `sampling-plan` with pages `uncertainty` and `acceptancesampling`. `metrology_model.rs`: standard uncertainty by how a value is given, combination by squares (independent), U at k = 2, tolerance left (ISO 14253-1 default rule); single sampling acceptance (hypergeometric with a lot, binomial without), AOQL, smallest plan for 95 % / 10 %. A plan that cannot be carried out is refused on add and on correction.
+- Verified: unit tests against hand-worked values, page test; `cargo test --workspace` (demo 401, desktop 43, engines), clippy `-D warnings`, fmt, `window_fits`, workspace built; both pages looked at in pictures.
+- Not done: no correlated components, effective degrees of freedom or k other than 2; a budget is not tied to a gauge record or to its Gage R&R study (repeatability is typed); no double or sequential sampling, no tables or switching rules of ISO 2859 / Z1.4; a plan is not tied to receiving inspection.
+
+### 2026-12-28 - Claude - A budget takes its spread from the study of the gauge (PRS-000 44.3 and 44.4; owner: "ok, nadaljuj")
+- Did: field `study` on `uncertainty-component` and the choice `reproducibility`; with a study the value is not typed but read each time from the Gage R&R (equipment or appraiser variation) or type 1 study (standard deviation), and the budget table names the study. Refused: a value and a study together, a study for another kind of component, reproducibility from a type 1 study, an unknown id. `set-record` rules that look at several fields now see the unchanged texts and choices too.
+- Verified: new test; `cargo test --workspace` (demo 402, desktop 43, engines), clippy `-D warnings`, fmt, `window_fits`, workspace built. Not looked at in a picture.
+- Not done: the study is given by its id (no pick list in the form); bias of a type 1 study is not put in the budget; the average-and-range Gage R&R is used, not ANOVA.
+
+### 2026-12-28 - Claude - Whole records in reports, receiving by a plan, SPC by batch (PRS-000 44.3 and 44.4; owner: "programiraj naprej, vse tisto brez mojih odobritev")
+- Did: (1) the PDF report of a page and the one HTML export put *the rest of each record* under a register table, by the same code as made documents. (2) Receiving inspection takes `--plan` and `--defective`: the plan gives the sample (whole delivery when smaller) and the result; a delivery over the accept number cannot be recorded as accepted. (3) SPC view *Subgroups by batch* (`spc-batch`): consecutive values with the same batch or part are a subgroup, Xbar-R to 10, Xbar-S to 25; other batches are named as left out.
+- Verified: new tests for the plan and the batch chart, export assertion; `cargo test --workspace` (demo 404, desktop 43, engines), clippy `-D warnings`, fmt, `window_fits`, workspace built. Not looked at in a picture.
+- Not done: no switching between normal, tightened and reduced inspection; a rejected delivery does not open a claim by itself; batches that come back after another batch count as a new subgroup.
+
+### 2026-12-28 - Claude - The study of a component is picked from a list (owner: "programiraj naprej, vse tisto brez mojih odobritev")
+- Did: the add and correct forms of an uncertainty component offer the Gage R&R and type 1 studies by id and title, with "(none)"; emptying it in a correction takes it away. Same mechanism as the other pick lists (`pickers.rs`).
+- Verified: test of both forms; full checks of the entry's batch.
+
+### 2026-12-28 - Claude - Pictures of the batch chart, receiving by plan and the uncertainty budget
+- Looked at in window pictures: `spc-batch` (points named B1 to B4), *Test results & deviations* (plan and defective columns, accepted and rejected), *Measurement uncertainty* (components from a study). Nothing to correct. The pick list of studies was not photographed (tested only). Not committed.
+
+### 2026-12-28 - Claude - Kano, Pugh, make or buy, line balancing, reliability, markets and gaps (PRS-000 42.7 and 43.1-43.4; owner: "nadaljuj po northstar in product vision")
+- Did: pure arithmetic in `method_sheets_model.rs`; registers `kano-answer`, `pugh-score`, `make-buy`, `line-task`, `market` with their pages (`pages/method_sheets.rs`); `compliance-requirement` takes `market` and `product`, the markets page lists what is open for each market; the maintenance page has a reliability table from the breakdowns (mean minutes stopped, mean calendar days between). Pages 230. No architecture change, no dependency. No rule about any market is built in.
+- Fixed on the way: rows of the new tables that named a machine or a requirement turned their page into an error when picked (the existing test of every row found it).
+- Verified: unit tests of the arithmetic, one test through all the pages, `cargo test --workspace` (demo 410, desktop 43, engines), clippy `-D warnings`, fmt, `window_fits`, build, window pictures.
+- Not done: no VOC, DVP&R, value engineering, Kanban/CONWIP, RCM or asset criticality; no standard material profiles (42.5); days between breakdowns are calendar days; the gap list reads only what was entered as a requirement.
+
+### 2026-12-28 - Claude - VOC, value analysis, DVP&R, standard profiles and cutting, Kanban, criticality, RCM (PRS-000 42.5 and 43.1-43.4; owner: "da")
+- Did: registers `customer-need`, `value-function`, `dvp-item` (in Due and overdue), `standard-profile`, `profile-use`, `kanban-loop`, `criticality`, `rcm-item` with their pages (`pages/design_sheets.rs`, `pages/flow_sheets.rs`) and arithmetic (`method_sheets_model.rs`: value index, cards, class, task, first-fit decreasing cutting). Pages 238. No dependency, no architecture change, no profile data built in. The class rule and the RCM decision order are the program's own simplifications and say so on the page.
+- Verified: unit tests, one test through the pages, `cargo test --workspace` (demo 412, desktop 43, engines), clippy `-D warnings`, fmt, `window_fits`, build, window pictures.
+- Not done: a design BOM line cannot yet name a standard profile (parts are entered on the cutting page); no VOC-to-QFD transfer (QFD stays on Analyses); RCM items name the equipment as text.
+
+### 2026-12-28 - Claude - Value of knowledge, work instruction guides, ADR-0016 and ADR-0017 drafts (PRS-000 19, 50, 52.3, 53; owner: "da")
+- Did: (19) know-how takes replacement hours and intellectual property, a reuse takes a saving and its evidence, the *Know-how* page shows what speaks for each one's value and says it is no accounting valuation. (50) `guides_model.rs` with eight guides of steps, evidence and completion conditions, register `guide-step` (one record an attempt), page `guides` with progress per program; a step number outside its guide is refused. Pages 239. (52, 53) ADR-0016 (classification) and ADR-0017 (maturity and friction) written as Proposed; nothing of them implemented.
+- Fixed on the way: a demo test failed once because a test database left by an earlier run with the same process number was found; the test helper now clears the leftovers of its own number.
+- Verified: new tests, `cargo test --workspace` (demo 414, desktop 43, engines), clippy `-D warnings`, fmt, `window_fits`, build, window pictures.
+- Not done: the guides are built in and a plant cannot change their steps; the medical and marketing guides are not reviewed by anyone who works by them; the owner's answers to the questions in ADR-0016 and ADR-0017.
+
+### 2026-12-28 - Claude - ADR-0016 accepted and implemented: who may be sent what (owner: "da")
+- Did: register `classification` (record id, level, reason; latest holds, added never corrected, not by an AI; page Information classification, pages 240). Security got `classification.rs` (nine levels, clearances owner/inside/partner/outside, `ClassifiedSecurity` for the `export` action). `sending.rs`: while something is made for a recipient, the withheld records and their history are taken out of what the program reads, so pages, queries and figures cannot bring one in. Every report, document set, package, container and HTML export now needs `--for=`; window and browser ask. PDFs say in their foot who they are for and how many records are left out; container, HTML and folders say it too; files for a narrower recipient go to `for_<name>`. A classification travels with its record into another program. `History` keeps positions when entries are withheld.
+- Behaviour change: scripts that make files must add `--for=`.
+- Verified: new tests (Security 20, demo 415), desktop 43, the other engines, clippy `-D warnings`, fmt, `window_fits`, build, window picture of the new page.
+- Not done: `export-database` and the journal download are unfiltered copies; screens, command output and what a connected AI reads are not filtered; classification is not inherited by records that belong to a classified one; assets cannot be classified; own named clearances; retiring the `classification` field of documents and data assets. The recipient dialog of the window and the browser's choice page were tested but not looked at.
+
+### 2026-12-28 - Claude - a connected AI is not shown what is classified to stay with few (owner: "nadaljuj" to that question)
+- Did: the local AI address gives what the recipient `inside` gets (`run_line_for_ai`, `for_ai`, `AI_CLEARANCE`). Reading commands and the brief run without the withheld records and their transactions; changing commands run on everything and lines naming a withheld record are not passed back; a withheld id, `export-database` and `--for=owner` are refused. With nothing classified out of its reach nothing changes. `History::take_in` keeps what is recorded while records are withheld.
+- Verified: demo 416 (new test), the other suites, clippy `-D warnings`, fmt, `window_fits`, build.
+- Limits: only the program's AI address (an AI with access to the files reads the journal); a shown record's own text may repeat hidden things; a changing command's answer is filtered by id and by name of three letters or more, not by other fields.
+
+### 2026-12-28 - Claude - timeline across areas, recipient note in packages, what had not been looked at (PRS-000 27; owner: "naprej")
+- Did: `Made_For.txt` also in PPAP, supplier package and medical file folders; the browser's choice of recipient uses the words of the window; looked at the recipient dialog, the choice page and the foot of a PDF. New page `objecttimeline` (241 pages): product, line, work order or machine, lanes, events newest first, bar per month, detail with the same day. Fixed: in the browser the lanes and events of *Before the claim* could not be picked (no link, and `~` / `@` refused in addresses); the list of records behind an analysis named lane and event rows as records.
+- Verified: demo 418, desktop 44 (new tests for both), other suites, clippy `-D warnings`, fmt, `window_fits`, build, window picture of the new page.
+- Not done: the timeline has no training, personnel or environment lanes (not recorded against lines or products) and no choice of period; a product shows machines only where a stop or order names them; names are matched as written.
+
+### 2026-12-28 - Claude - validation of an analytical method and of cleaning (PRS-000 40.3 and 40.4; owner: "nadaljuj")
+- Did: registers `analytical-method`, `method-result`, `cleaning-limit`, `cleaning-sample` with their pages (245); linearity with LOD/LOQ, recovery, RSD with the minimum numbers of ICH Q2; carryover by exposure, by a thousandth of the dose and by 10 ppm (lowest is the limit), share per swab, swab recovery. Fixed a test that failed when its process number was reused: temporary folders of tests are emptied before use.
+- Verified: demo 422 three times in a row, desktop 44, other suites, clippy `-D warnings`, fmt, `window_fits`, build, window pictures of both pages.
+- Owner to confirm: the formulas and minimum numbers are written from memory of ICH Q2 and the usual carryover rules; "lowest of the three" is a conservative choice (health-based limits alone may be wanted). Acceptance criteria are what the user enters.
+- Not done: specificity and robustness; no confidence intervals; rinse samples; microbiological limits; no link of a cleaning limit to a machine asset.
+- Noted: tests leave their temporary files in `%TEMP%` (over 4000 `open-eqms-*` entries on this machine); not deleted.
+
+### 2026-12-30 - Claude - where qualification stands (PRS-000 40.2; owner: "nadaljuj"); two saved pages looked at
+- Did: the page `qualification` shows for each equipment and process the latest DQ, IQ, OQ and PQ, what failed, is missing or is older than the stage it builds on, and what happened since it last passed (corrective maintenance, failed calibration, implemented engineering change of the same name) as a reason to consider qualifying again. User guide and page guidance. No new register, property or dependency.
+- Verified: demo 423, desktop 44, other suites, clippy `-D warnings`, fmt, `window_fits`, build, window picture of the page.
+- Not done: subjects are matched by name only (no link from a qualification to a machine asset); 40.1 (computerized systems as validated objects) is not started.
+- Looked at, nothing built from them: the dashboard mock-up and the saved chat the owner pointed at (outside the repository). The mock-up's numbers are simulated in the page and it loads styles and fonts from the internet. Open from the comparison: OEE (needs the owner's definition of planned time); tamper evidence of the journal (PRS-000 Section 7; needs an ADR); peer synchronization (PRS-000 11.2, future); ITRA-DT connector stays "at the end"; PRS-000 Section 7 says not to introduce blockchain merely because of cryptographic chaining.
+
+### 2026-12-31 - Claude - OEE (PRS-000 43.3; owner: "nadaljuj" to the question whether planned time is the shift less breaks and planned stops)
+- Did: page `oee` with register `oee-standard` (machine, shift length, breaks, product, ideal cycle time): availability, performance, quality and OEE per machine and day from shift reports, downtime and scrap; where the planned time went; what is not counted and why (246 pages). Scrap reports have an optional date (`report-scrap --date`, in the form too; the claim timeline shows it). `oee_model.rs` with two tests.
+- Definition in force: planned time = reported shifts x (shift length - breaks) - stops reported as `planned_stop`. Pieces of a shift report are all pieces made, scrapped included. The owner can change either.
+- Verified: demo 426, desktop 44, other suites, clippy `-D warnings`, fmt, `window_fits`, build, window picture of the page.
+- Not done: no shift calendar (a day counts only when a shift was reported, so a day lost entirely does not lower the figure and is listed instead); stops are not tied to a shift; no trend chart.
+
+### 2026-12-31 - Claude - validation of computerized systems (PRS-000 40.1; owner: "nadaljuj")
+- Did: registers `computerized-system` (page `systemvalidation`: kind, version, impact, electronic records and signatures, AI, next review, lifecycle status) and `system-assurance` (page `systemassurance`: activity, date, outcome, version, evidence); per system what its impact asks for, what failed or is missing, changes and versions since the last test, overdue review (248 pages). No new dependency; the Query Engine reads everything.
+- Verified: demo 427, desktop 44, other suites, clippy `-D warnings`, fmt, `window_fits`, build, window picture of the page.
+- Owner to confirm: which evidence each impact level asks for is the program's own default (see the user guide), not regulatory text.
+- Not done: no link of a system to the `software` register or to requirements; no electronic signature of its own (approval is a record with a name); no IQ/OQ/PQ of infrastructure as separate stages.
+- Noted: the helper scripts for window pictures had disappeared from the session's temporary folder and were written again; `snapshot.rs` is as committed.
+- Checked on the web (secondary sources, not EudraLex itself): the revised Annex 11 and the new Annex 22 were not yet final; the limit on AI models is in the draft Annex 22. PRS-000 Section 40.1 names Annex 11 for it; the document was not changed.
+
+### 2026-12-31 - Claude - process validation (PRS-000 40.5; owner: "nadaljuj")
+- Did: registers `validated-process` (page `processvalidation`), `process-parameter` (page `processparameters`) and `qualification-batch` (page `qualificationbatches`) (251 pages); per process its design, the qualification batches passed in a row, and continued verification from the recorded values of the named characteristics with the existing SPC arithmetic (no second calculation, no new dependency).
+- Verified: demo 428, desktop 44, other suites, clippy `-D warnings`, fmt, `window_fits`, build, window picture of the page.
+- Owner to confirm: the defaults (3 batches, Cpk 1.33, 100 values as on the SPC pages).
+- Not done: verification reads all recorded values, not only those after qualification (values are not split by date); no link of a batch to measured values; 40.6 cold chain not extended.

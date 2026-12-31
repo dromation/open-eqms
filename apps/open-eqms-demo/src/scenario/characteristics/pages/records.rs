@@ -119,6 +119,8 @@ impl DemoApp {
                 "Checked",
                 "Result",
                 "Findings",
+                "Plan",
+                "Defective",
             ],
             receiving
                 .iter()
@@ -134,6 +136,8 @@ impl DemoApp {
                         Cell::text(count(row.number("checked").unwrap_or(0.0))),
                         verdict(&field(Some(row), "result")),
                         Cell::text(field(Some(row), "findings")),
+                        Cell::text(field(Some(row), "plan")),
+                        Cell::text(row.number("defective").map(count).unwrap_or_default()),
                     ],
                 })
                 .collect(),

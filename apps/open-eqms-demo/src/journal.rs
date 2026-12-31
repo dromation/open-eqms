@@ -1,10 +1,13 @@
 use std::cell::Cell;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
 const JOURNAL_ENV: &str = "OPEN_EQMS_DEMO_JOURNAL";
 const DEFAULT_JOURNAL_FILE: &str = "open-eqms-demo.journal";
+
+/// An entry that says when the command after it was done.
+pub const TIME_ENTRY: &str = "@time";
 
 /// Append-only record of the commands that changed demo state.
 ///
@@ -121,6 +124,30 @@ impl Journal {
     }
 
     pub fn append(&self, args: &[String]) -> Result<(), String> {
+        self.write_entries(&[encode_command(args)])
+    }
+
+    /// Appends the command with the time it was done, as an entry of its own before it.
+    pub fn append_timed(&self, time: &str, args: &[String]) -> Result<(), String> {
+        let mark = [TIME_ENTRY.to_owned(), time.to_owned()];
+        self.write_entries(&[encode_command(&mark), encode_command(args)])
+    }
+
+    /// The first entry of the file, which tells one journal from another.
+    pub fn first_entry(&self) -> Option<String> {
+        let file = fs::File::open(&self.path).ok()?;
+        std::io::BufReader::new(file)
+            .lines()
+            .map_while(Result::ok)
+            .find(|line| !line.is_empty())
+    }
+
+    /// Many entries are being written and go to the disk together.
+    pub fn is_gathering(&self) -> bool {
+        self.gathering.get()
+    }
+
+    fn write_entries(&self, entries: &[String]) -> Result<(), String> {
         self.ensure_current()?;
         let mut file = OpenOptions::new()
             .create(true)
@@ -128,7 +155,7 @@ impl Journal {
             .open(&self.path)
             .map_err(|error| format!("cannot open journal {}: {error}", self.path.display()))?;
         let start = if self.open_line.get() { "\n" } else { "" };
-        let line = format!("{start}{}\n", encode_command(args));
+        let line = format!("{start}{}\n", entries.join("\n"));
         // In one piece, and on the disk before the entry counts as recorded: a power cut
         // must not take what the application has said it saved.
         file.write_all(line.as_bytes())
@@ -140,7 +167,8 @@ impl Journal {
                 }
             })
             .map_err(|error| format!("cannot write journal {}: {error}", self.path.display()))?;
-        self.known_entries.set(self.known_entries.get() + 1);
+        self.known_entries
+            .set(self.known_entries.get() + entries.len());
         self.known_bytes
             .set(self.known_bytes.get() + line.len() as u64);
         self.open_line.set(false);

@@ -351,6 +351,7 @@ impl DemoApp {
                             "",
                             true,
                         ),
+                        text_opt("Date (YYYY-MM-DD)", "date", false),
                         text_opt("Note", "note", false),
                     ],
                 )
@@ -685,7 +686,7 @@ impl DemoApp {
         if pieces == 0 {
             return Err("the number of pieces must be above 0".to_owned());
         }
-        let options = options(args, &["reason", "note"])?;
+        let options = options(args, &["reason", "note", "date"])?;
         let reason = required_choice(&options, "reason", &SCRAP_REASONS)?;
         let mut properties = BTreeMap::from([
             ("order".to_owned(), reference_value(order_id)),
@@ -697,6 +698,13 @@ impl DemoApp {
         ]);
         if let Some(note) = options.get("note") {
             properties.insert("note".to_owned(), text_value(note));
+        }
+        if options.contains_key("date") {
+            let date = required_date(&options, "date")?;
+            if crate::calendar::parts(&date).is_none() {
+                return Err(format!("--date must be a date YYYY-MM-DD, got {date}"));
+            }
+            properties.insert("date".to_owned(), text_value(&date));
         }
         let id = self.create_quality_object(
             SCRAP_TYPE,

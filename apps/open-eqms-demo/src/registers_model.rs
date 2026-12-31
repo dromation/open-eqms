@@ -387,6 +387,11 @@ pub fn all_registers() -> impl Iterator<Item = &'static Register> {
         .chain(crate::registers_menu::MENU_REGISTERS)
 }
 
+/// A field the program fills from other records: no form asks for it and nobody types it.
+pub fn filled_by_program(slug: &str, name: &str) -> bool {
+    slug == "gate-review" && name == "at_gate"
+}
+
 pub fn register_of_slug(slug: &str) -> Option<&'static Register> {
     all_registers().find(|register| register.slug == slug)
 }

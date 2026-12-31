@@ -114,6 +114,7 @@ pub fn all_forms() -> Vec<Form> {
         .chain(MEDICAL_DOCUMENTS.iter())
         .map(form_of)
         .chain(std::iter::once(warrant_form()))
+        .chain(super::outgoing::outgoing_forms())
         .collect()
 }
 
@@ -125,6 +126,7 @@ struct Controlled {
     responsible: String,
     status: String,
     process: String,
+    classification: String,
     /// (revision, date, author), in the order of the records.
     revisions: Vec<(String, String, String)>,
     /// (step, person, date, outcome).
@@ -162,6 +164,14 @@ impl Controls {
             .map(Self::revision)
             .filter(|revision| !revision.is_empty())
             .unwrap_or_else(|| "-".to_owned())
+    }
+
+    /// How the form is classified, in words; "not classified" when nobody has said.
+    pub fn classification_of(&self, form: &Form) -> String {
+        self.find(form)
+            .map(|found| found.classification.clone())
+            .filter(|said| !said.is_empty())
+            .unwrap_or_else(|| "not classified".to_owned())
     }
 
     pub fn registered(&self, form: &Form) -> bool {
@@ -260,6 +270,7 @@ impl Controls {
                     |found| dash(found.status.clone()),
                 ),
             ),
+            ("Classification".to_owned(), self.classification_of(form)),
         ]
     }
 }
@@ -267,31 +278,32 @@ impl Controls {
 impl DemoApp {
     /// The controlled documents, their revisions and approvals, as the records say now.
     pub fn document_controls(&mut self) -> Result<Controls, String> {
-        let documents = self.page("documents", None)?;
+        // The documents are read from their records: the table of the page shows only the first
+        // fields, so the process and the classification would be missed.
+        self.ensure_metadata_registered()?;
+        let mut documents = rows(&self.query_quality("registry.document", None, None)?);
+        documents.sort_by(|a, b| crate::ids::in_order(&a.id, &b.id));
         let revisions = self.page("qmsdocuments", None)?;
         let approvals = self.page("qmsapprovals", None)?;
-        let mut found = Vec::new();
-        if let Some(table) = documents.tables.first() {
-            let at = |name: &str| column(table, name);
-            for row in &table.rows {
-                let text = |index: Option<usize>| {
-                    index
-                        .and_then(|index| row.cells.get(index))
-                        .map(cell_text)
-                        .unwrap_or_default()
-                };
-                let process = text(at("QMS process"));
-                found.push(Controlled {
+        let mut found: Vec<Controlled> = documents
+            .iter()
+            .map(|row| {
+                let text = |name: &str| row.text(name).unwrap_or_default();
+                Controlled {
                     id: row.id.clone(),
-                    code: text(at("Code")),
-                    revision: text(at("Revision")),
-                    responsible: text(at("Responsible")),
-                    status: text(at("Status")),
-                    process: id_of_or_name(&process),
+                    code: text("code"),
+                    revision: text("revision"),
+                    responsible: text("owner"),
+                    status: text("status"),
+                    process: id_of_or_name(&text("process")),
+                    classification: match text("classification").as_str() {
+                        "not_classified" => String::new(),
+                        said => said.replace('_', " "),
+                    },
                     ..Controlled::default()
-                });
-            }
-        }
+                }
+            })
+            .collect();
         if let Some(table) = revisions.tables.first() {
             let (doc, revision, date, author) = (
                 column(table, "Document"),

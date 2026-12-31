@@ -126,7 +126,8 @@ impl DemoApp {
                 &format!("set-record-status {}", register.slug),
             ));
         }
-        if !all.is_empty() {
+        // A classification is not corrected: a new one is entered.
+        if !all.is_empty() && register.type_name != super::super::MARK_TYPE {
             actions.push(action(
                 crate::registers_model::CORRECT_LABEL,
                 &format!("set-record {}", register.slug),
@@ -134,6 +135,19 @@ impl DemoApp {
         }
         if register.slug == "prospect" {
             actions.push(action("Make a customer", "convert-prospect"));
+        }
+        // The documents that leave the company, for the record shown in the detail.
+        if let Some(id) = select.or_else(|| all.first().map(|row| row.id.as_str())) {
+            for (label, kind) in match register.slug {
+                "supplier" => &[
+                    ("Request for quotation", "rfq"),
+                    ("Questionnaire", "questionnaire"),
+                ][..],
+                "quotation" => &[("Make quotation", "quotation")][..],
+                _ => &[][..],
+            } {
+                actions.push(action(label, &format!("make-outgoing {kind} {id}")));
+            }
         }
         let mut kpis = vec![kpi(register.title, all.len(), "all", Tone::Blue)];
         for (index, status) in register.statuses.iter().take(3).enumerate() {
@@ -217,6 +231,12 @@ impl DemoApp {
         }
         if from_menu {
             register_insights::add(register, &all, &mut result);
+            match register.slug {
+                "market" => self.market_gaps(&all, &mut result)?,
+                "profile-use" => self.cutting(&all, &mut result)?,
+                "criticality" => self.criticality_classes(&all, &mut result)?,
+                _ => {}
+            }
         } else {
             self.register_findings(register, &all, &mut result);
         }

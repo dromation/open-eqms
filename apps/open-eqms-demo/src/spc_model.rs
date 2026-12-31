@@ -1,5 +1,5 @@
 //! Statistical process control, as plain arithmetic: control limits of an individuals (I-MR)
-//! chart and of an X-bar and R chart, the signals a chart gives, and process capability
+//! chart, of an X-bar and R chart, of an X-bar and S chart and of a c chart of counts, the signals a chart gives, and process capability
 //! (Cp, Cpk, Pp, Ppk) against the limits a requirement states.
 //!
 //! The formulas and the constants are the textbook ones (Shewhart; AIAG SPC manual). There
@@ -172,6 +172,27 @@ pub enum ChartKind {
     Individuals,
     /// Means and ranges of subgroups of this size (2 to 10).
     XbarR(usize),
+    /// Means and standard deviations of subgroups of this size (2 to 25); the usual choice
+    /// for subgroups larger than about 5.
+    XbarS(usize),
+    /// The number of defects counted on each unit (values that are whole and not negative).
+    Count,
+    /// The share of defective units in samples of given sizes (p chart).
+    Share,
+    /// The number of defective units in samples of one size (np chart).
+    Defective,
+    /// The defects per unit in samples of given sizes (u chart).
+    Rate,
+}
+
+impl ChartKind {
+    /// Whether the values of the chart are counts, from which no capability is read.
+    pub fn counts(self) -> bool {
+        matches!(
+            self,
+            ChartKind::Count | ChartKind::Share | ChartKind::Defective | ChartKind::Rate
+        )
+    }
 }
 
 /// The least a capability index is usually taken to rest on (AIAG SPC manual): this many
@@ -179,11 +200,31 @@ pub enum ChartKind {
 pub const LEAST_SUBGROUPS: usize = 25;
 pub const LEAST_VALUES: usize = 100;
 
+/// A c chart reads the normal approximation of counts, which is usual when the mean count is at
+/// least this; below it the limits are only rough.
+pub const LEAST_MEAN_COUNT: f64 = 5.0;
+
+/// The expected standard deviation of a sample of `n` values of a normal process, as a share of
+/// the process standard deviation (the constant c4 of the control chart tables).
+pub fn c4(n: usize) -> f64 {
+    // c4(2) = sqrt(2 / pi); each next one follows from c4(n) * c4(n + 1) = sqrt((n - 1) / n).
+    let mut value = (2.0 / std::f64::consts::PI).sqrt();
+    for size in 2..n {
+        value = ((size as f64 - 1.0) / size as f64).sqrt() / value;
+    }
+    value
+}
+
 /// Why a capability index from this chart is only preliminary, when it is.
 pub fn preliminary(chart: &ControlChart) -> Option<String> {
     let (have, least, what) = match chart.kind {
         ChartKind::Individuals => (chart.points.len(), LEAST_VALUES, "values"),
-        ChartKind::XbarR(_) => (chart.points.len(), LEAST_SUBGROUPS, "subgroups"),
+        ChartKind::XbarR(_) | ChartKind::XbarS(_) => {
+            (chart.points.len(), LEAST_SUBGROUPS, "subgroups")
+        }
+        ChartKind::Count | ChartKind::Share | ChartKind::Defective | ChartKind::Rate => {
+            (chart.points.len(), LEAST_SUBGROUPS, "samples")
+        }
     };
     (have < least).then(|| format!("{have} {what} of the usual {least}"))
 }
@@ -203,6 +244,111 @@ pub struct ControlChart {
     pub spread_lower: f64,
     /// The standard deviation within the subgroups, from the average spread.
     pub sigma_within: f64,
+    /// Upper and lower limit of each point, when they differ from point to point (samples of
+    /// different sizes); empty when `upper` and `lower` hold for all.
+    pub point_limits: Vec<(f64, f64)>,
+    /// The mean count of a chart of counts, 0 for a chart of measured values.
+    pub mean_count: f64,
+}
+
+impl ControlChart {
+    /// The upper and lower limit of a point.
+    pub fn limits_of(&self, index: usize) -> (f64, f64) {
+        self.point_limits
+            .get(index)
+            .copied()
+            .unwrap_or((self.upper, self.lower))
+    }
+}
+
+/// A chart of counts that were taken in samples of the sizes given (p, np or u chart).
+pub fn attribute_chart(
+    counts: &[f64],
+    sizes: &[u32],
+    kind: ChartKind,
+) -> Result<ControlChart, String> {
+    if counts.len() < 2 || counts.len() != sizes.len() {
+        return Err("at least two counts with their sample sizes are needed".to_owned());
+    }
+    if counts.iter().any(|c| *c < 0.0 || c.fract() != 0.0) {
+        return Err("the counts must be whole and not negative".to_owned());
+    }
+    let share = matches!(kind, ChartKind::Share | ChartKind::Defective);
+    if share
+        && counts
+            .iter()
+            .zip(sizes)
+            .any(|(count, size)| *count > f64::from(*size))
+    {
+        return Err("a count of defective units cannot be above its sample size".to_owned());
+    }
+    if kind == ChartKind::Defective && sizes.iter().any(|size| *size != sizes[0]) {
+        return Err(
+            "the np chart needs samples of one size; use the p chart for differing sizes"
+                .to_owned(),
+        );
+    }
+    let total: f64 = counts.iter().sum();
+    let units: f64 = sizes.iter().map(|size| f64::from(*size)).sum();
+    if units <= 0.0 {
+        return Err("the sample sizes must be above zero".to_owned());
+    }
+    let rate = total / units;
+    let average_size = units / sizes.len() as f64;
+    // The standard deviation of the plotted figure for a sample of `size` units.
+    let sigma = |size: f64| match kind {
+        ChartKind::Share => (rate * (1.0 - rate) / size).sqrt(),
+        ChartKind::Defective => (size * rate * (1.0 - rate)).sqrt(),
+        _ => (rate / size).sqrt(),
+    };
+    let (points, centre): (Vec<f64>, f64) = match kind {
+        ChartKind::Defective => (counts.to_vec(), average_size * rate),
+        _ => (
+            counts
+                .iter()
+                .zip(sizes)
+                .map(|(count, size)| count / f64::from(*size))
+                .collect(),
+            rate,
+        ),
+    };
+    let ceiling = match kind {
+        ChartKind::Share => 1.0,
+        ChartKind::Defective => average_size,
+        _ => f64::MAX,
+    };
+    let limits = |size: f64| {
+        (
+            (centre + 3.0 * sigma(size)).min(ceiling),
+            (centre - 3.0 * sigma(size)).max(0.0),
+        )
+    };
+    let differ = sizes.iter().any(|size| *size != sizes[0]);
+    let point_limits = if differ {
+        sizes.iter().map(|size| limits(f64::from(*size))).collect()
+    } else {
+        Vec::new()
+    };
+    let (upper, lower) = limits(average_size);
+    let ranges = points
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]).abs())
+        .collect::<Vec<_>>();
+    let spread_centre = mean(&ranges);
+    Ok(ControlChart {
+        kind,
+        points,
+        centre,
+        upper,
+        lower,
+        spread: ranges,
+        spread_centre,
+        spread_upper: 3.267 * spread_centre,
+        spread_lower: 0.0,
+        sigma_within: 0.0,
+        point_limits,
+        mean_count: total / counts.len() as f64,
+    })
 }
 
 // Constants for subgroup sizes 2 to 10, indexed by size - 2.
@@ -242,8 +388,71 @@ pub fn control_chart(values: &[f64], kind: ChartKind) -> Option<ControlChart> {
                 spread_upper: 3.267 * spread_centre,
                 spread_lower: 0.0,
                 sigma_within: spread_centre / D2[0],
+                point_limits: Vec::new(),
+                mean_count: 0.0,
             })
         }
+        ChartKind::XbarS(size) => {
+            if !(2..=25).contains(&size) || values.len() < 2 * size {
+                return None;
+            }
+            let groups = values.chunks_exact(size).collect::<Vec<_>>();
+            let means = groups.iter().map(|group| mean(group)).collect::<Vec<_>>();
+            let spreads = groups
+                .iter()
+                .map(|group| std_dev(group))
+                .collect::<Vec<_>>();
+            let centre = mean(&means);
+            let spread_centre = mean(&spreads);
+            let unbiased = c4(size);
+            let three = 3.0 * (1.0 - unbiased * unbiased).max(0.0).sqrt() / unbiased;
+            let half = 3.0 / (unbiased * (size as f64).sqrt()) * spread_centre;
+            Some(ControlChart {
+                kind,
+                points: means,
+                centre,
+                upper: centre + half,
+                lower: centre - half,
+                spread: spreads,
+                spread_centre,
+                spread_upper: (1.0 + three) * spread_centre,
+                spread_lower: (1.0 - three).max(0.0) * spread_centre,
+                sigma_within: spread_centre / unbiased,
+                point_limits: Vec::new(),
+                mean_count: 0.0,
+            })
+        }
+        ChartKind::Count => {
+            let counts = values
+                .iter()
+                .all(|value| *value >= 0.0 && value.fract() == 0.0);
+            if values.len() < 2 || !counts {
+                return None;
+            }
+            let centre = mean(values);
+            let sigma = centre.sqrt();
+            let ranges = values
+                .windows(2)
+                .map(|pair| (pair[1] - pair[0]).abs())
+                .collect::<Vec<_>>();
+            let spread_centre = mean(&ranges);
+            Some(ControlChart {
+                kind,
+                points: values.to_vec(),
+                centre,
+                upper: centre + 3.0 * sigma,
+                lower: (centre - 3.0 * sigma).max(0.0),
+                spread: ranges,
+                spread_centre,
+                spread_upper: 3.267 * spread_centre,
+                spread_lower: 0.0,
+                sigma_within: sigma,
+                point_limits: Vec::new(),
+                mean_count: centre,
+            })
+        }
+        // These need the sample sizes: `attribute_chart`.
+        ChartKind::Share | ChartKind::Defective | ChartKind::Rate => None,
         ChartKind::XbarR(size) => {
             if !(2..=10).contains(&size) || values.len() < 2 * size {
                 return None;
@@ -271,6 +480,8 @@ pub fn control_chart(values: &[f64], kind: ChartKind) -> Option<ControlChart> {
                 spread_upper: D4[index] * spread_centre,
                 spread_lower: D3[index] * spread_centre,
                 sigma_within: spread_centre / D2[index],
+                point_limits: Vec::new(),
+                mean_count: 0.0,
             })
         }
     }
@@ -303,6 +514,15 @@ pub struct Signal {
 
 /// The points that break a rule, in order of the points; one point shows its first rule.
 pub fn signals(points: &[f64], centre: f64, upper: f64, lower: f64) -> Vec<Signal> {
+    signals_each(points, centre, |_| (upper, lower))
+}
+
+/// As `signals`, with the upper and lower limit of each point given by `limits`.
+pub fn signals_each(
+    points: &[f64],
+    centre: f64,
+    limits: impl Fn(usize) -> (f64, f64),
+) -> Vec<Signal> {
     let mut found = Vec::<Signal>::new();
     let mut flag = |index: usize, rule: Rule| {
         if !found.iter().any(|signal| signal.index == index) {
@@ -310,6 +530,7 @@ pub fn signals(points: &[f64], centre: f64, upper: f64, lower: f64) -> Vec<Signa
         }
     };
     for (index, point) in points.iter().enumerate() {
+        let (upper, lower) = limits(index);
         if *point > upper || *point < lower {
             flag(index, Rule::BeyondLimit);
         }
@@ -549,6 +770,63 @@ mod tests {
         assert!(close(chart.spread_upper, 3.267 * 1.5));
         assert!(close(chart.sigma_within, 1.5 / 1.128));
         assert!(control_chart(&[1.0], ChartKind::Individuals).is_none());
+    }
+
+    #[test]
+    fn c4_and_the_xbar_s_limits_are_those_of_the_tables() {
+        for (n, table) in [
+            (2, 0.7979),
+            (3, 0.8862),
+            (5, 0.9400),
+            (10, 0.9727),
+            (25, 0.9896),
+        ] {
+            assert!((c4(n) - table).abs() < 0.0001, "c4({n}) = {}", c4(n));
+        }
+        // Ten values in two subgroups of five, each with standard deviation s = 1.5811.
+        let values = [1.0, 2.0, 3.0, 4.0, 5.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let chart = control_chart(&values, ChartKind::XbarS(5)).unwrap();
+        assert_eq!(chart.points, vec![3.0, 4.0]);
+        assert!((chart.spread_centre - 1.5811).abs() < 0.0001);
+        // A3 = 1.427, B3 = 0, B4 = 2.089 for subgroups of 5.
+        assert!((chart.upper - chart.centre - 1.427 * chart.spread_centre).abs() < 0.001);
+        assert_eq!(chart.spread_lower, 0.0);
+        assert!((chart.spread_upper - 2.089 * chart.spread_centre).abs() < 0.001);
+        assert!(control_chart(&values, ChartKind::XbarS(6)).is_none());
+        // Subgroups of ten have a lower limit of the spread (B3 = 0.284).
+        let many: Vec<f64> = (0..20).map(|at| (at % 7) as f64).collect();
+        let large = control_chart(&many, ChartKind::XbarS(10)).unwrap();
+        assert!((large.spread_lower - 0.284 * large.spread_centre).abs() < 0.001);
+    }
+
+    #[test]
+    fn attribute_charts_have_the_limits_of_the_binomial_and_poisson_counts() {
+        // 20 defective in 4 samples of 100: share 0.05, sigma sqrt(0.05 * 0.95 / 100).
+        let p = attribute_chart(&[4.0, 6.0, 5.0, 5.0], &[100; 4], ChartKind::Share).unwrap();
+        assert!((p.centre - 0.05).abs() < 1e-12);
+        assert!((p.upper - (0.05 + 3.0 * (0.05_f64 * 0.95 / 100.0).sqrt())).abs() < 1e-12);
+        assert!(p.lower == 0.0 && p.point_limits.is_empty());
+        let np = attribute_chart(&[4.0, 6.0, 5.0, 5.0], &[100; 4], ChartKind::Defective).unwrap();
+        assert!((np.centre - 5.0).abs() < 1e-12);
+        assert!((np.upper - (5.0 + 3.0 * (5.0_f64 * 0.95).sqrt())).abs() < 1e-12);
+        // u chart with samples of different sizes: limits for each point.
+        let u = attribute_chart(&[10.0, 40.0], &[10, 40], ChartKind::Rate).unwrap();
+        assert_eq!(u.centre, 1.0);
+        assert_eq!(u.limits_of(0).0, 1.0 + 3.0 * 0.1_f64.sqrt());
+        assert!(u.limits_of(1).0 < u.limits_of(0).0);
+        assert!(attribute_chart(&[11.0, 1.0], &[10, 10], ChartKind::Share).is_err());
+        assert!(attribute_chart(&[1.0, 1.0], &[10, 20], ChartKind::Defective).is_err());
+        assert!(attribute_chart(&[1.0], &[10], ChartKind::Rate).is_err());
+    }
+
+    #[test]
+    fn a_c_chart_takes_counts_only() {
+        let chart = control_chart(&[2.0, 4.0, 6.0, 4.0], ChartKind::Count).unwrap();
+        assert_eq!(chart.centre, 4.0);
+        assert_eq!(chart.upper, 10.0);
+        assert_eq!(chart.lower, 0.0);
+        assert!(control_chart(&[2.0, 4.5], ChartKind::Count).is_none());
+        assert!(control_chart(&[-1.0, 3.0], ChartKind::Count).is_none());
     }
 
     #[test]

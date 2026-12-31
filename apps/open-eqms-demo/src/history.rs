@@ -30,6 +30,9 @@ pub struct History {
     /// Newest recorded version per Object, kept beside the entries so that the question
     /// "has this Object changed since its last snapshot" costs a lookup, not a scan.
     latest: BTreeMap<ObjectId, Version>,
+    /// The newest position of the history this one was taken from, when some of its entries
+    /// were withheld: positions stay what they were.
+    through: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -65,7 +68,41 @@ impl History {
 
     /// Position of the newest entry; 0 when nothing has been recorded.
     pub fn last_position(&self) -> u64 {
-        self.entries.len() as u64
+        self.through
+            .max(self.entries.last().map_or(0, |entry| entry.position))
+    }
+
+    /// Adds what was recorded in a history taken from this one with `without`, so that
+    /// nothing written meanwhile is lost when the whole one is put back.
+    pub fn take_in(&mut self, newer: Self) {
+        let last = self.last_position();
+        for entry in newer.entries {
+            if entry.position > last {
+                self.latest
+                    .insert(entry.record.id.clone(), entry.record.version);
+                self.entries.push(entry);
+            }
+        }
+    }
+
+    /// The history without these Objects, as it is shown to someone who may not be sent
+    /// them. Every entry keeps its position.
+    pub fn without(&self, hidden: &BTreeSet<ObjectId>) -> Self {
+        Self {
+            entries: self
+                .entries
+                .iter()
+                .filter(|entry| !hidden.contains(&entry.record.id))
+                .cloned()
+                .collect(),
+            latest: self
+                .latest
+                .iter()
+                .filter(|(id, _)| !hidden.contains(*id))
+                .map(|(id, version)| (id.clone(), *version))
+                .collect(),
+            through: self.last_position(),
+        }
     }
 
     pub fn entries(&self) -> &[HistoryEntry] {
@@ -122,7 +159,11 @@ impl History {
     /// The newest snapshot of every Object recorded at or before `position`, by id.
     pub fn state_at(&self, position: u64) -> Vec<ObjectRecord> {
         let mut latest = BTreeMap::<&ObjectId, &ObjectRecord>::new();
-        for entry in self.entries.iter().take(position as usize) {
+        for entry in self
+            .entries
+            .iter()
+            .take_while(|entry| entry.position <= position)
+        {
             latest.insert(&entry.record.id, &entry.record);
         }
         latest.into_values().cloned().collect()
@@ -131,7 +172,9 @@ impl History {
     pub fn object_at(&self, id: &ObjectId, position: u64) -> Option<&ObjectRecord> {
         self.entries
             .iter()
-            .take(position as usize)
+            .take_while(|entry| entry.position <= position)
+            .collect::<Vec<_>>()
+            .into_iter()
             .rev()
             .find(|entry| &entry.record.id == id)
             .map(|entry| &entry.record)

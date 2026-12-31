@@ -65,6 +65,7 @@ impl DemoApp {
         std::fs::create_dir_all(root)
             .and_then(|()| std::fs::write(root.join(INDEX_FILE), text))
             .map_err(|error| format!("cannot write {folder}/{INDEX_FILE}: {error}"))?;
+        self.write_made_for(root)?;
         Ok(format!(
             "made the {} documents of the medical device file ({} files, a PDF beside each, and {INDEX_FILE}) in {folder}\n{}",
             MEDICAL_DOCUMENTS.len(),

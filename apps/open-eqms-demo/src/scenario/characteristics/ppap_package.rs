@@ -312,6 +312,7 @@ impl DemoApp {
             &root.join(format!("PPAP_{}_Binder.pdf", target.submission)),
             &binder.finish(),
         )?;
+        self.write_made_for(root)?;
         Ok(format!(
             "made the PPAP documents of {} for level {} in {folder}: {made} made from the records, {provided} given and copied, {missing} to bring; PPAP_Index.csv and PPAP_{}_Binder.pdf (what is to be submitted)\n{}",
             target.submission,

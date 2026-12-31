@@ -358,6 +358,10 @@ charts: Vec::new(),
                     label: "Statistics".to_owned(),
                     command: "show-statistics".to_owned(),
                 },
+                PageAction {
+                    label: "Project folder".to_owned(),
+                    command: "page projectfolder".to_owned(),
+                },
             ],
             kpis: vec![
                 signal(

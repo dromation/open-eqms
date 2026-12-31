@@ -2,6 +2,7 @@
 //! `add-record <register> <name> [--field=value]` and `set-record-status <id> <status>`, serves
 //! every register, and the forms are made from the table of the registers.
 
+use super::break_even::BreakEven;
 use super::workspace::{field, fixed, form, text_opt};
 use super::*;
 use crate::claims_model::{CAUSE_CATEGORIES, CLAIM_TYPE};
@@ -12,7 +13,8 @@ use crate::operations_model::{
 };
 use crate::records_model::{CALIBRATION_TYPE, DELIVERY_TYPE, RECEIVING_TYPE, SAMPLE_CHECK_TYPE};
 use crate::registers_model::{
-    register_of_slug, register_slugs, Register, RegisterField, RegisterKind, CORRECT_LABEL,
+    filled_by_program, register_of_slug, register_slugs, Register, RegisterField, RegisterKind,
+    CORRECT_LABEL,
 };
 use crate::view_model::{ActionForm, FieldArg, FieldKind};
 
@@ -88,7 +90,11 @@ impl DemoApp {
                 true,
             ),
         ];
-        for item in register.fields {
+        for item in register
+            .fields
+            .iter()
+            .filter(|item| !filled_by_program(register.slug, item.name))
+        {
             args.push(match item.kind {
                 RegisterKind::Text => text_opt(item.label, item.name, item.required),
                 RegisterKind::Number(..) => text_opt(item.label, item.name, item.required),
@@ -158,7 +164,11 @@ impl DemoApp {
                 false,
             ));
         }
-        for item in register.fields {
+        for item in register
+            .fields
+            .iter()
+            .filter(|item| !filled_by_program(register.slug, item.name))
+        {
             let said = row
                 .number(item.name)
                 .map_or_else(|| val(&row, item.name), |number| number.to_string());
@@ -222,6 +232,7 @@ impl DemoApp {
         let allowed = register
             .fields
             .iter()
+            .filter(|item| !filled_by_program(register.slug, item.name))
             .map(|item| item.name)
             .collect::<Vec<_>>();
         let given = options(args, &allowed)?;
@@ -245,7 +256,10 @@ impl DemoApp {
                 }
                 // A verdict is never taken because nobody gave one; any other choice starts
                 // with its first value.
-                (RegisterKind::Choice(_), None) if item.name == "result" => {
+                (RegisterKind::Choice(_), None)
+                    if item.name == "result"
+                        || register.type_name == super::MARK_TYPE && item.required =>
+                {
                     return Err(format!("--{} is required", item.name));
                 }
                 (RegisterKind::Choice(values), None) => {
@@ -268,6 +282,31 @@ impl DemoApp {
         }
         if register.slug == crate::tolerance::SLUG {
             self.check_tolerance_range(name, &properties, None)?;
+        }
+        if register.type_name == super::MARK_TYPE {
+            self.check_classified(name)?;
+        }
+        if register.slug == "sampling-plan" {
+            check_plan(&properties)?;
+        }
+        if register.slug == "guide-step" {
+            check_guide_step(&properties)?;
+        }
+        if register.slug == "uncertainty-component" {
+            self.check_component(&properties)?;
+        }
+        // The gate keeps what the cost model said on the day of the decision: a later change of
+        // the model does not rewrite what was decided on.
+        if register.slug == "gate-review" {
+            if let Some(model) = given.get("costmodel").map(|model| model.trim()) {
+                if !model.is_empty() {
+                    let row = self.fetch_quality("registry.cost_model", model)?;
+                    properties.insert(
+                        "at_gate".to_owned(),
+                        text_value(&BreakEven::of(&row).line()),
+                    );
+                }
+            }
         }
         let id = self.create_quality_object(
             register.type_name,
@@ -343,13 +382,24 @@ impl DemoApp {
         let allowed = register
             .fields
             .iter()
+            .filter(|item| !filled_by_program(register.slug, item.name))
             .map(|item| option_name(register.slug, item.name))
             .chain((!register.primary.is_empty()).then_some("new-name"))
             .collect::<Vec<_>>();
+        if register.type_name == super::MARK_TYPE {
+            return Err(
+                "a classification is not corrected: enter a new one, the latest holds".to_owned(),
+            );
+        }
         let mut given = options(args, &allowed)?;
         let row = self.fetch_quality(register.type_name, id)?;
         self.still_open(register.type_name, id, &row)?;
         self.check_correction(register.type_name, id, &row, &mut given)?;
+        if register.slug == "gate-review" && given.contains_key("costmodel") {
+            return Err(
+                "a gate review keeps the figures of its day: record a new gate review".to_owned(),
+            );
+        }
         let mut changes = ObjectChanges::default();
         let (mut before, mut after) = (Vec::new(), Vec::new());
         let mut properties = BTreeMap::new();
@@ -416,6 +466,8 @@ impl DemoApp {
                 None => {
                     if let Some(number) = row.number(item.name) {
                         properties.insert(item.name.to_owned(), PropertyValue::Number(number));
+                    } else if let Some(text) = row.text(item.name) {
+                        properties.insert(item.name.to_owned(), text_value(&text));
                     }
                 }
             }
@@ -432,6 +484,15 @@ impl DemoApp {
         }
         if register.slug == crate::tolerance::SLUG {
             self.check_tolerance_range(&name, &properties, Some(id))?;
+        }
+        if register.slug == "sampling-plan" {
+            check_plan(&properties)?;
+        }
+        if register.slug == "guide-step" {
+            check_guide_step(&properties)?;
+        }
+        if register.slug == "uncertainty-component" {
+            self.check_component(&properties)?;
         }
         // What is left of a lot moves with what was received.
         if register.type_name == LOT_TYPE {
@@ -829,6 +890,79 @@ impl DemoApp {
     }
 }
 
+impl DemoApp {
+    /// What is classified must be a record that is here.
+    fn check_classified(&self, id: &str) -> Result<(), String> {
+        let known = self
+            .quality_objects
+            .get(&ObjectId::new(id))
+            .is_some_and(|object| object.type_name != super::MARK_TYPE);
+        if known {
+            Ok(())
+        } else {
+            Err(format!(
+                "{id} is not a record here: give the id of the record to classify"
+            ))
+        }
+    }
+}
+
+/// A step of a work instruction must be one the instruction has.
+fn check_guide_step(properties: &BTreeMap<String, PropertyValue>) -> Result<(), String> {
+    let id = match properties.get("guide") {
+        Some(PropertyValue::Text { value, .. } | PropertyValue::EnumValue(value)) => value.trim(),
+        _ => "",
+    };
+    let id = if id.is_empty() {
+        crate::guides_model::GUIDE_IDS[0]
+    } else {
+        id
+    };
+    let guide = crate::guides_model::guide(id).ok_or("unknown work instruction")?;
+    if let Some(PropertyValue::Number(step)) = properties.get("step") {
+        if step.fract() != 0.0 || *step < 1.0 || *step > guide.steps.len() as f64 {
+            return Err(format!(
+                "--step must be a whole number from 1 to {}: {} has that many steps",
+                guide.steps.len(),
+                guide.title
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A sampling plan must be one that can be carried out and counted.
+fn check_plan(properties: &BTreeMap<String, PropertyValue>) -> Result<(), String> {
+    use crate::metrology_model::{MOST_LOT, MOST_SAMPLE};
+    let number = |name: &str| match properties.get(name) {
+        Some(PropertyValue::Number(value)) => Some(*value),
+        _ => None,
+    };
+    for name in ["lot", "sample", "accept"] {
+        if number(name).is_some_and(|value| value.fract() != 0.0) {
+            return Err(format!("--{name} must be a whole number"));
+        }
+    }
+    let sample = number("sample").unwrap_or(0.0);
+    if !(1.0..=MOST_SAMPLE as f64).contains(&sample) {
+        return Err(format!("--sample must be from 1 to {MOST_SAMPLE}"));
+    }
+    if number("accept").is_some_and(|accept| accept >= sample) {
+        return Err("--accept must be less than the pieces taken".to_owned());
+    }
+    if number("lot").is_some_and(|lot| lot < sample || lot > MOST_LOT as f64) {
+        return Err(format!(
+            "--lot must be at least the pieces taken and at most {MOST_LOT}"
+        ));
+    }
+    for name in ["aql", "ltpd"] {
+        if number(name).is_some_and(|share| share > 100.0) {
+            return Err(format!("--{name} is a percentage, at most 100"));
+        }
+    }
+    Ok(())
+}
+
 /// What a field will say after the correction; empty when it is taken away or was never said.
 fn will_say(given: &BTreeMap<String, String>, row: &Row, option: &str, name: &str) -> String {
     match given.get(option) {
@@ -879,7 +1013,7 @@ fn check_sample(row: &Row, given: &mut BTreeMap<String, String>) -> Result<(), S
 }
 
 /// `YYYY-MM-DD` with a month of 1-12 and a day of 1-31.
-fn is_date(text: &str) -> bool {
+pub(super) fn is_date(text: &str) -> bool {
     let parts = text.split('-').collect::<Vec<_>>();
     matches!(parts.as_slice(), [year, month, day]
         if year.len() == 4
@@ -928,6 +1062,31 @@ impl DemoApp {
         names.sort();
         names.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
         Ok(names)
+    }
+
+    /// A component has its value typed or takes it from a study, not both.
+    fn check_component(
+        &mut self,
+        properties: &BTreeMap<String, PropertyValue>,
+    ) -> Result<(), String> {
+        let text = |name: &str| match properties.get(name) {
+            Some(PropertyValue::Text { value, .. } | PropertyValue::EnumValue(value)) => {
+                value.trim()
+            }
+            _ => "",
+        };
+        let typed = properties.contains_key("value");
+        match text("study") {
+            "" if typed => Ok(()),
+            "" => Err(
+                "--value is required, or --study for repeatability or reproducibility".to_owned(),
+            ),
+            _ if typed => Err(
+                "--value is not typed when a study gives it (take it away with --value=-)"
+                    .to_owned(),
+            ),
+            study => self.spread_of_study(study, text("given")).map(|_| ()),
+        }
     }
 
     /// A range of a table must be a range, and no size may have two answers.

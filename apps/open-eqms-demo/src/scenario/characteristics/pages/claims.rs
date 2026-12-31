@@ -188,6 +188,7 @@ impl DemoApp {
                 .to_owned(),
             actions: vec![
                 action("8D", "page eightd"),
+                action("Before the claim", "page claimtimeline"),
                 action("New claim", "add-claim"),
                 action("Step status", "set-claim-step"),
                 action("Claim cause", "add-claim-cause"),

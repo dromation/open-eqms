@@ -29,7 +29,7 @@ use open_eqms_demo::view_model::{
     HtmlCommands, SettingsHtml, EASY_AREAS, IMPORTS, MEASURE_VERB,
 };
 use open_eqms_demo::view_model::{
-    render_connections_html, render_report_choice_html, ConnectionsHtml,
+    render_connections_html, render_recipient_html, render_report_choice_html, ConnectionsHtml,
 };
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -119,11 +119,21 @@ fn random_token() -> String {
 
 /// Ids, layer names and positions are short ASCII words; anything else is refused.
 fn plain_segment(segment: &str) -> Option<&str> {
+    short_word(segment, "-_")
+}
+
+/// The same for a part of a page address, where what is picked may also be a part of
+/// something: a lane (`thing~lane`) or an event (`thing@event`).
+fn page_segment(segment: &str) -> Option<&str> {
+    short_word(segment, "-_~@")
+}
+
+fn short_word<'a>(segment: &'a str, marks: &str) -> Option<&'a str> {
     (!segment.is_empty()
         && segment.len() <= 64
         && segment
             .chars()
-            .all(|character| character.is_ascii_alphanumeric() || "-_".contains(character)))
+            .all(|character| character.is_ascii_alphanumeric() || marks.contains(character)))
     .then_some(segment)
 }
 
@@ -178,7 +188,7 @@ enum Route {
     Run,
     /// `prefill`: a command to complete in the command box (POST only).
     Prefill,
-    /// `search`: what has exactly the identity or name typed in the Search box (POST only).
+    /// `search`: what has the identity or the words typed in the Search box (POST only).
     Search,
     /// `ai`: the brief an AI reads to lead the project, as plain text (GET).
     AiBrief,
@@ -568,7 +578,7 @@ impl HtmlServer {
         }
         let parts = rest
             .split('/')
-            .map(plain_segment)
+            .map(page_segment)
             .collect::<Option<Vec<_>>>()?;
         let at = match parts.first()? {
             &"now" => None,
@@ -744,14 +754,49 @@ impl HtmlServer {
     }
 
     fn get(&mut self, app: &mut DemoApp, journal: &Journal, path: &str) -> Reply {
-        match self.route(path) {
-            Some((Route::ExportHtml, _)) => match app.export_html() {
+        // What can be sent out is asked for with who it is for (ADR-0016): /<token>/for/<name>/...
+        let (recipient, path) = match path
+            .strip_prefix(&format!("/{}/for/", self.token))
+            .and_then(|rest| rest.split_once('/'))
+        {
+            Some((to, rest)) => (Some(to.to_owned()), format!("/{}/{rest}", self.token)),
+            None => (None, path.to_owned()),
+        };
+        let route = self.route(&path);
+        let sent_out = matches!(
+            route,
+            Some((Route::ExportHtml | Route::Export | Route::Report { .. }, _))
+        );
+        if recipient.is_some() && !sent_out {
+            return Reply::text("404 Not Found", "Not found.");
+        }
+        let to = match recipient {
+            Some(to) => to,
+            None if sent_out => {
+                let rest = path
+                    .strip_prefix(&format!("/{}/", self.token))
+                    .unwrap_or_default();
+                let links = open_eqms_demo::scenario::recipients()
+                    .into_iter()
+                    .map(|(name, said)| {
+                        (
+                            said.to_owned(),
+                            format!("/{}/for/{name}/{rest}", self.token),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                return Reply::page(render_recipient_html(&links, &self.home(None)));
+            }
+            None => String::new(),
+        };
+        match route {
+            Some((Route::ExportHtml, _)) => match app.sending_to(&to, |app| app.export_html()) {
                 Ok((html, _)) => {
                     Reply::download_as("open-eqms.html", "text/html; charset=utf-8", html)
                 }
                 Err(error) => Reply::plain("500 Internal Server Error", &error),
             },
-            Some((Route::Export, _)) => match app.export_container() {
+            Some((Route::Export, _)) => match app.sending_to(&to, |app| app.export_container()) {
                 Ok((json, _)) => Reply::download("open-eqms-container.json", json),
                 Err(error) => Reply::plain("500 Internal Server Error", &error),
             },
@@ -762,7 +807,7 @@ impl HtmlServer {
                 } else {
                     what
                 };
-                match app.report(&kind, &what, select.as_deref()) {
+                match app.sending_to(&to, |app| app.report(&kind, &what, select.as_deref())) {
                     Ok((name, bytes)) => Reply::pdf(&name, bytes),
                     Err(error) => Reply::plain("404 Not Found", &error),
                 }
@@ -785,7 +830,7 @@ impl HtmlServer {
                 &self.home(None),
             )),
             Some((Route::AiBrief, _)) if !app.ai_lead() => Reply::plain("403 Forbidden", AI_OFF),
-            Some((Route::AiBrief, _)) => match app.ai_brief() {
+            Some((Route::AiBrief, _)) => match app.for_ai(|app| app.ai_brief()) {
                 Ok(brief) => Reply::plain("200 OK", &brief),
                 Err(error) => Reply::plain("500 Internal Server Error", &error),
             },
@@ -803,11 +848,7 @@ impl HtmlServer {
                 )
             })
             .collect::<Vec<_>>();
-        let tools = TOOLS
-            .iter()
-            .map(|tool| tool.name)
-            .chain(std::iter::once("EQMS browser (HTML version)"))
-            .collect::<Vec<_>>();
+        let tools = TOOLS.iter().map(|tool| tool.name).collect::<Vec<_>>();
         let page = SettingsHtml {
             levels: &levels,
             level: self.settings.level,
@@ -863,7 +904,8 @@ impl HtmlServer {
                 if chosen.is_empty() {
                     return Reply::redirect(format!("/{}/choose-report", self.token));
                 }
-                match app.report(pair(&pairs, "kind"), &chosen, None) {
+                let kind = pair(&pairs, "kind").to_owned();
+                match app.sending_to(pair(&pairs, "for"), |app| app.report(&kind, &chosen, None)) {
                     Ok((name, bytes)) => Reply::pdf(&name, bytes),
                     Err(error) => Reply::plain("404 Not Found", &error),
                 }
@@ -895,9 +937,8 @@ impl HtmlServer {
                 Reply::redirect(self.settings_path())
             }
             Some((Route::Tool, _)) => {
-                // The last one is the HTML version of the application, past the tools.
                 let tool = pair(&pairs, "tool").parse::<usize>().ok();
-                self.asked = tool.filter(|tool| *tool <= TOOLS.len()).map(Asked::Tool);
+                self.asked = tool.filter(|tool| *tool < TOOLS.len()).map(Asked::Tool);
                 Reply::redirect(self.settings_path())
             }
             Some((Route::NextCartoon, _)) => {
@@ -936,7 +977,7 @@ impl HtmlServer {
                 self.notice = Some((text, ok));
                 Reply::redirect(back)
             }
-            // The window's Search: what has exactly this identity or name.
+            // The window's Search: what has this identity or these words.
             Some((Route::Search, _)) => {
                 let home = self.home(None);
                 let text = pair(&pairs, "text").trim().to_owned();
@@ -996,11 +1037,11 @@ impl HtmlServer {
                     || body.trim().to_owned(),
                     |_| pair(&pairs, "line").to_owned(),
                 );
-                let (text, ok) = session::run_line(app, journal, &line);
-                self.notice = Some((text.clone(), ok));
+                let run = session::run_line_for_ai(app, journal, &line);
+                self.notice = Some((run.shown, run.ok));
                 Reply::plain(
                     "200 OK",
-                    &format!("{}\n{text}", if ok { "OK" } else { "REFUSED" }),
+                    &format!("{}\n{}", if run.ok { "OK" } else { "REFUSED" }, run.told),
                 )
             }
             _ => Reply::text("404 Not Found", "Not found."),
@@ -1401,7 +1442,10 @@ impl HtmlServer {
             values.resize(whole.fields().len(), String::new());
             let made = whole.command_line(&values).and_then(|line| {
                 match open_eqms_demo::cli::split_command_line(&line)?.as_slice() {
-                    [_, kind, of] => app.report(kind, of, None),
+                    [_, kind, of, recipient] => {
+                        let to = recipient.strip_prefix("--for=").unwrap_or_default();
+                        app.sending_to(to, |app| app.report(kind, of, None))
+                    }
                     _ => Err("say what the report is of".to_owned()),
                 }
             });
@@ -2297,7 +2341,7 @@ add-failure-mode q-0004 "Temperature too high" --effect="Soft <parts>" --effect-
                 &mut server,
                 &mut app,
                 &form,
-                &format!("f0={chosen}"),
+                &format!("f0={chosen}&f1=owner"),
                 Some(&origin),
             );
             assert!(answer.contains(&format!("filename=\"{file}\"")), "{answer}");
@@ -2569,7 +2613,7 @@ add-failure-mode q-0004 "Temperature too high" --effect="Soft <parts>" --effect-
         let pdf = get(
             &mut server,
             &mut app,
-            &format!("/{token}/report/page/claims/-"),
+            &format!("/{token}/for/owner/report/page/claims/-"),
         );
         assert!(pdf.contains("Content-Type: application/pdf"), "{pdf}");
         assert!(pdf.contains("filename=\"claims.pdf\"") && pdf.contains("%PDF-1.4"));
@@ -2577,13 +2621,13 @@ add-failure-mode q-0004 "Temperature too high" --effect="Soft <parts>" --effect-
         let record = get(
             &mut server,
             &mut app,
-            &format!("/{token}/report/record/q-9999"),
+            &format!("/{token}/for/owner/report/record/q-9999"),
         );
         assert!(record.starts_with("HTTP/1.1 404"), "{record}");
         let minutes = get(
             &mut server,
             &mut app,
-            &format!("/{token}/report/minutes/latest"),
+            &format!("/{token}/for/owner/report/minutes/latest"),
         );
         assert!(minutes.starts_with("HTTP/1.1 404") && minutes.contains("no decision"));
         // The report for the management, with its cover and contents.
@@ -2591,7 +2635,7 @@ add-failure-mode q-0004 "Temperature too high" --effect="Soft <parts>" --effect-
         let management = get(
             &mut server,
             &mut app,
-            &format!("/{token}/report/management/all"),
+            &format!("/{token}/for/owner/report/management/all"),
         );
         assert!(
             management.contains("filename=\"management-report.pdf\"")
@@ -2607,7 +2651,18 @@ add-failure-mode q-0004 "Temperature too high" --effect="Soft <parts>" --effect-
         assert!(!choice.contains("<script"));
         // Everything as one HTML file, with the container inside.
         assert!(page.contains("Everything as one HTML file"));
-        let all = get(&mut server, &mut app, &format!("/{token}/export-html"));
+        let ask = get(&mut server, &mut app, &format!("/{token}/export-html"));
+        assert!(
+            ask.contains("Who is it for?")
+                && ask.contains(&format!("/{token}/for/outside/export-html"))
+                && !ask.contains("<script"),
+            "{ask}"
+        );
+        let all = get(
+            &mut server,
+            &mut app,
+            &format!("/{token}/for/owner/export-html"),
+        );
         assert!(
             all.contains("filename=\"open-eqms.html\"")
                 && all.contains("Content-Type: text/html")
@@ -2645,7 +2700,7 @@ add-failure-mode q-0004 "Temperature too high" --effect="Soft <parts>" --effect-
         assert!(!page.contains("<script"));
 
         // Downloads.
-        let export = get(&mut server, &mut app, &format!("/{token}/export"));
+        let export = get(&mut server, &mut app, &format!("/{token}/for/owner/export"));
         assert!(
             export.contains("filename=\"open-eqms-container.json\"")
                 && export.contains("\"format\": \"open-eqms-container\""),
@@ -2734,6 +2789,7 @@ add-failure-mode q-0004 "Temperature too high" --effect="Soft <parts>" --effect-
         let files = multipart_files(body.as_bytes());
         assert_eq!(files.len(), 2);
         let directory = std::env::temp_dir().join(format!("open-eqms-many-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
         let journal = Journal::at(directory.join("journal"));
         let mut app = DemoApp::new();
@@ -3205,6 +3261,7 @@ add-failure-mode q-0004 "Temperature too high" --effect="Soft <parts>" --effect-
         let mut server = HtmlServer::start().unwrap();
         let journal_folder =
             std::env::temp_dir().join(format!("oeqms-web-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&journal_folder);
         std::fs::create_dir_all(&journal_folder).unwrap();
         let file = journal_folder.join("kept.connections");
         let _ = std::fs::remove_file(&file);
@@ -3258,5 +3315,44 @@ add-failure-mode q-0004 "Temperature too high" --effect="Soft <parts>" --effect-
         );
         assert_eq!(server.asked.take(), Some(Asked::Fetch));
         std::fs::remove_dir_all(journal_folder).ok();
+    }
+
+    #[test]
+    fn a_lane_and_an_event_are_picked_in_the_browser_as_in_the_window() {
+        let mut app = app();
+        for line in [
+            "add-claim Leak --customer=Customer-A --received=2026-12-10 --product=Lid",
+            "add-claim Crack --customer=Customer-A --received=2026-12-12 --product=Lid",
+        ] {
+            let output = cli::run_command(&mut app, &cli::split_command_line(line).unwrap());
+            assert_eq!(output.exit_code, 0, "{line}: {}", output.stderr);
+        }
+        let mut server = HtmlServer::start().unwrap();
+        let token = server.token.clone();
+        for page in ["claimtimeline", "objecttimeline"] {
+            let html = get(&mut server, &mut app, &format!("/{token}/now/p/{page}/-"));
+            // The first link of a row that stands for a lane, and of one for an event.
+            let link = |mark: char| {
+                let prefix = format!("href=\"/{token}/now/p/{page}/");
+                html.split(&prefix)
+                    .skip(1)
+                    .filter_map(|rest| rest.split('"').next())
+                    .find(|select| select.contains(mark))
+                    .unwrap_or_else(|| panic!("{page} has no link with {mark}: {html}"))
+                    .to_owned()
+            };
+            for select in [link('~'), link('@')] {
+                let picked = get(
+                    &mut server,
+                    &mut app,
+                    &format!("/{token}/now/p/{page}/{select}"),
+                );
+                assert!(
+                    picked.starts_with("HTTP/1.1 200"),
+                    "{page} {select}: {picked}"
+                );
+                assert!(!picked.contains("there is no"), "{page} {select}: {picked}");
+            }
+        }
     }
 }

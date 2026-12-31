@@ -268,6 +268,15 @@ pub fn commands_of_text(text: &str) -> Result<Vec<Vec<String>>, String> {
                 }
             }
         }
+        // A classification comes after the record it is of.
+        if type_name == crate::scenario::MARK_TYPE {
+            targets.extend(
+                pairs
+                    .iter()
+                    .filter_map(|pair| pair.strip_prefix("name="))
+                    .map(str::to_owned),
+            );
+        }
         entries.push((id.to_owned(), type_name.to_owned(), pairs, targets));
     }
     let in_file = entries

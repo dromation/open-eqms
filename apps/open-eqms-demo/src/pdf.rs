@@ -221,6 +221,19 @@ thread_local! {
     static TRACE: std::cell::RefCell<Option<(String, u64)>> = const { std::cell::RefCell::new(None) };
 }
 
+thread_local! {
+    /// A line every page of the documents made now carries, such as who they were made for.
+    static NOTE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `make` so that every page of every document it finishes says `note`.
+pub fn noted<T>(note: &str, make: impl FnOnce() -> T) -> T {
+    let before = NOTE.with(|cell| cell.replace(Some(note.to_owned())));
+    let made = make();
+    NOTE.with(|cell| *cell.borrow_mut() = before);
+    made
+}
+
 /// Runs `make` so that every document it finishes carries a trace: `source` says what was
 /// asked for (`report page claims -`), `position` the state of the records. The same records
 /// give the same document, so the trace and the check that goes with it can be verified later.
@@ -722,6 +735,9 @@ impl Document {
             footer.rule(MARGIN, width - MARGIN, footer_at - 6.0, 0.7);
             if let Some(trace) = &trace {
                 footer.put(MARGIN, footer_at + 10.0, trace, 6.5, REGULAR, 0.5);
+            }
+            if let Some(note) = NOTE.with(|cell| cell.borrow().clone()) {
+                footer.put(MARGIN, footer_at + 18.0, &note, 6.5, REGULAR, 0.3);
             }
             let drawn = footer.pages.remove(0);
             self.pages[number].extend_from_slice(&drawn);

@@ -7,7 +7,9 @@ pub const PRE_ALPHA_BANNER: &str =
     "Open-EQMS demo: pre-alpha, local, single-process, non-production reference application.";
 
 /// Commands that change Runtime state. Only these are recorded in the journal.
-const MUTATING_COMMANDS: [&str; 96] = [
+const MUTATING_COMMANDS: [&str; 98] = [
+    "accept-evidence",
+    "link-fmea",
     "add-equipment",
     "add-record",
     "set-record-status",
@@ -155,14 +157,84 @@ pub fn is_help_request(args: &[String]) -> bool {
 /// What a set of documents was asked for, as the trace in the foot of each says it: `make`, the
 /// command and its words, separated by ` :: `, without the folder (where they are put does not
 /// change what they say).
-fn make_source(args: &[String]) -> String {
+fn make_source(app: &DemoApp, args: &[String]) -> String {
     let mut words = vec!["make".to_owned()];
     words.extend(
         args.iter()
             .filter(|arg| !arg.starts_with("--folder="))
             .cloned(),
     );
+    // Who it was made for: the file is made again for the same.
+    if let Some(sent) = app.sent() {
+        words.push(format!("--for={}", sent.to));
+    }
     words.join(" :: ")
+}
+
+/// Whether the command makes something that can be sent out, and so has to say who it is for
+/// (ADR-0016).
+pub fn is_sent_out(args: &[String]) -> bool {
+    match args.first().map(String::as_str) {
+        Some(
+            "export-container"
+            | "export-html"
+            | "make-documents"
+            | "make-supplier-package"
+            | "make-outgoing"
+            | "make-medical-file"
+            | "make-ppap",
+        ) => true,
+        // `report record` and `report batch` alone only list what there is a report of.
+        Some("report") => {
+            let words = args[1..]
+                .iter()
+                .filter(|arg| !arg.starts_with("--"))
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            !matches!(words.as_slice(), [] | ["record"] | ["batch"])
+        }
+        _ => false,
+    }
+}
+
+/// Runs a command that makes something to be sent, for the recipient its `--for` names.
+fn send_out(app: &mut DemoApp, args: &[String]) -> CommandOutput {
+    let (to, rest) = match extract_option(args, "for") {
+        Ok(found) => found,
+        Err(message) => return CommandOutput::usage(message),
+    };
+    let Some(to) = to else {
+        return CommandOutput::usage(format!(
+            "{} needs --for=<who it is for>: owner (everything), inside (without trade secrets, restricted intellectual property and personal data), partner (public, external and under a non-disclosure agreement) or outside (public and external)",
+            args[0]
+        ));
+    };
+    let mut failed = 1;
+    let mut note = String::new();
+    let made = app.sending_to(&to, |app| {
+        note = app
+            .sent()
+            .map(crate::scenario::Sent::note)
+            .unwrap_or_default();
+        let output = run_command(app, &rest);
+        if output.exit_code == 0 {
+            Ok(output)
+        } else {
+            failed = output.exit_code;
+            Err(output.stderr.trim_end().to_owned())
+        }
+    });
+    match made {
+        Ok(mut output) => {
+            output.stdout = format!("{}\n{note}\n", output.stdout.trim_end());
+            output
+        }
+        Err(message) => {
+            let mut output = CommandOutput::from_result(Err(message));
+            output.exit_code = failed;
+            output
+        }
+    }
 }
 
 /// Runs one command against the app and returns what it would print.
@@ -170,6 +242,9 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
     let Some(command) = args.first() else {
         return CommandOutput::usage(help_text());
     };
+    if app.sent().is_none() && is_sent_out(args) {
+        return send_out(app, args);
+    }
 
     match command.as_str() {
         "register-asset" => {
@@ -233,7 +308,7 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
                 CommandOutput::from_result(app.record_value(assignment, value, &args[3..]))
             }
             _ => CommandOutput::usage(
-                "record-value requires <assignment-id> <value> --basis=<basis> --reference=<..> [--assessor=..] [--rationale=..] [--gauge=<equipment-id>] [--date=YYYY-MM-DD] [--sample=<part or batch>]",
+                "record-value requires <assignment-id> <value> --basis=<basis> --reference=<..> [--assessor=..] [--rationale=..] [--gauge=<equipment-id>] [--date=YYYY-MM-DD] [--sample=<part or batch>] [--of=<units a count was taken in>]",
             ),
         },
         "mark-value-wrong" => match (args.get(1), args.get(2)) {
@@ -416,7 +491,7 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
                 CommandOutput::from_result(app.add_receiving_inspection(material, &args[2..]))
             }
             None => CommandOutput::usage(
-                "add-receiving-inspection requires <material> --supplier=.. --date=YYYY-MM-DD --delivered=N --checked=N --result=accepted|accepted_with_deviation|rejected [--delivery-note=..] [--findings=..] [--inspector=..]",
+                "add-receiving-inspection requires <material> --supplier=.. --date=YYYY-MM-DD --delivered=N --checked=N --result=accepted|accepted_with_deviation|rejected [--delivery-note=..] [--findings=..] [--inspector=..]; with --plan=<sampling plan id> --defective=N the plan says how many are checked and whether the delivery passes",
             ),
         },
         "add-sample-check" => match args.get(1) {
@@ -494,7 +569,7 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
                 CommandOutput::from_result(app.report_scrap(order, quantity, &args[3..]))
             }
             _ => CommandOutput::usage(
-                "report-scrap requires <order-id> <pieces> --reason=material|setup|tool|process|handling|other [--note=..]",
+                "report-scrap requires <order-id> <pieces> --reason=material|setup|tool|process|handling|other [--date=YYYY-MM-DD] [--note=..]",
             ),
         },
         "add-equipment" => match args.get(1) {
@@ -565,6 +640,20 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
                 "add-record requires <{}> <name> [--field=value ...] (the fields are on the page of the register)",
                 crate::registers_model::register_slugs()
             )),
+        },
+        "accept-evidence" => match (args.get(1), args.get(2)) {
+            (Some(problem), Some(record)) => {
+                CommandOutput::from_result(app.accept_evidence(problem, record, &args[3..]))
+            }
+            _ => CommandOutput::usage(
+                "accept-evidence requires <problem-id> <record-id> [--bearing=supports|refutes|context] [--hypothesis=<cause-id>]",
+            ),
+        },
+        "link-fmea" => match (args.get(1), args.get(2)) {
+            (Some(problem), Some(record)) => {
+                CommandOutput::from_result(app.link_fmea(problem, record))
+            }
+            _ => CommandOutput::usage("link-fmea requires <problem-id> <failure-mode or cause id>"),
         },
         "set-record" => match args.get(1) {
             Some(id) => CommandOutput::from_result(app.set_record(id, &args[2..])),
@@ -702,6 +791,10 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
             },
             None => CommandOutput::usage("export-container requires <file.json>"),
         },
+        "export-database" => match args.get(1) {
+            Some(path) => CommandOutput::from_result(app.export_database(path)),
+            None => CommandOutput::usage("export-database requires <file.db>"),
+        },
         "export-html" => match args.get(1) {
             Some(path) => match app.export_html() {
                 Ok((html, count)) => match std::fs::write(path, &html) {
@@ -773,7 +866,7 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
         "make-documents" => match extract_option(&args[1..], "folder") {
             Ok((folder, rest)) if rest.len() <= 1 => {
                 let folder = folder.unwrap_or_else(|| app.documents_folder());
-                let source = make_source(args);
+                let source = make_source(app, args);
                 let position = app.history_last_position();
                 CommandOutput::from_result(crate::pdf::traced(&source, position, || {
                     app.make_documents(&folder, rest.first().map(String::as_str))
@@ -784,7 +877,7 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
         },
         "make-supplier-package" => match extract_option(&args[1..], "folder") {
             Ok((folder, rest)) if rest.len() == 1 => {
-                let source = make_source(args);
+                let source = make_source(app, args);
                 let position = app.history_last_position();
                 CommandOutput::from_result(crate::pdf::traced(&source, position, || {
                     app.make_supplier_package(&rest[0], folder.as_deref())
@@ -795,15 +888,25 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
             ),
             Err(message) => CommandOutput::usage(message),
         },
+        "make-outgoing" => {
+            let source = make_source(app, args);
+            let position = app.history_last_position();
+            CommandOutput::from_result(crate::pdf::traced(&source, position, || {
+                app.make_outgoing(&args[1..])
+            }))
+        }
         "link-part" => CommandOutput::usage(
             "link-part <part-id-or-number> [<record-id> ...] [--page=<page-id>]: run by the window, the browser or the shell session; it records the links",
+        ),
+        "software-open" | "software-use-found" => CommandOutput::usage(
+            "software-open <program-record-or-name> [<file>] and software-use-found are run by the window, the browser or the shell session",
         ),
         "register-forms" => CommandOutput::usage(
             "register-forms is run by the window, the browser or the shell session: it records the forms",
         ),
         "make-medical-file" => match extract_option(&args[1..], "folder") {
             Ok((folder, rest)) if rest.is_empty() => {
-                let source = make_source(args);
+                let source = make_source(app, args);
                 let position = app.history_last_position();
                 CommandOutput::from_result(crate::pdf::traced(&source, position, || {
                     app.make_medical_file(folder.as_deref())
@@ -814,7 +917,7 @@ pub fn run_command(app: &mut DemoApp, args: &[String]) -> CommandOutput {
         },
         "make-ppap" => match extract_option(&args[1..], "folder") {
             Ok((folder, rest)) if rest.len() == 1 => {
-                let source = make_source(args);
+                let source = make_source(app, args);
                 let position = app.history_last_position();
                 CommandOutput::from_result(crate::pdf::traced(&source, position, || {
                     app.make_ppap(&rest[0], folder.as_deref())
@@ -1225,7 +1328,7 @@ pub fn help_text() -> String {
         "  add-subject <name> <level> [--parent=<subject-id>]",
         "  define-characteristic <name> --kind=.. --value-space=.. [--domain=..] [--significance=..] [--unit=..]",
         "  assign-characteristic <characteristic-id> <subject-id> [--role=..] [--requirement=..]",
-        "  record-value <assignment-id> <value> --basis=.. --reference=.. [--assessor=.. --rationale=..] [--gauge=.. --date=.. --sample=<part or batch>]",
+        "  record-value <assignment-id> <value> --basis=.. --reference=.. [--assessor=.. --rationale=..] [--gauge=.. --date=.. --sample=<part or batch>] [--of=<units a count was taken in>]",
         "  mark-value-wrong <assignment-id> <value-no> --reason=..   (the value stays in the history and counts no more)",
         "  add-dependency <cause-id> <effect-id> <kind> [--evidence=..] [--direction=..] [--note=..]",
         "  end-assignment <assignment-id> --reason=<text>",
@@ -1252,16 +1355,17 @@ pub fn help_text() -> String {
         "  set-prevention <cause-id> <prevention> [--occurrence=<1-10>]",
         "  correct-text <line-id> [--part=..] [--mode=..] [--cause=..] ...   fix wording; the old text stays in the history",
         "  add-evidence <action-or-control-id> <title> --kind=test|measurement|capability_study|audit|inspection|trial_run|document --result=pass|fail|inconclusive --date=YYYY-MM-DD [--reference=..]",
-        "  add-production-order <title> --product=.. --quantity=N --due=YYYY-MM-DD [--machine=<asset-id>] [--customer=..] [--work-order=<number>] [--mix=..] [--line=..] [--start=..] [--end=..]   a production order, planned",
+        "  accept-evidence <problem-id> <record-id> [--bearing=supports|refutes|context] [--hypothesis=<cause-id>]   a person takes a record as evidence of a problem\n  link-fmea <problem-id> <failure-mode or cause id>   the line of the FMEA a problem is about\n  add-production-order <title> --product=.. --quantity=N --due=YYYY-MM-DD [--machine=<asset-id>] [--customer=..] [--work-order=<number>] [--mix=..] [--line=..] [--start=..] [--end=..]   a production order, planned",
         "  add-analysis-item <title> --method=pestel|swot --category=.. [--importance=1..5] [--direction=..] [--owner=..] [--review=..] [--from=<pestel item>]   an item of the PESTEL or SWOT analysis\n  add-receiving-inspection <material> --supplier=.. --date=.. --delivered=N --checked=N --result=accepted|accepted_with_deviation|rejected [--findings=..]   inspection of a delivery\n  add-sample-check <characteristic> --kind=visual|measurement --subject=.. --sample=.. --date=.. [--lower=..] [--upper=..] [--measured=..] [--result=pass|fail]   a visual or measured check of a sample\n  add-calibration <equipment> --date=.. --next=.. --result=pass|adjusted|fail   calibration of measuring equipment\n  add-delivery <delivery note> --order=<order of the customer> --date=.. --quantity=N   a delivery; the last pieces close the order\n  add-management-review <title> --date=.. [--attendees=..] [--decisions=..] [--actions=..] [--next=..]\n  add-department-document <title> --from=.. --to=.. [--when=..] [--app=..]   a document one department makes for others\n  load-department-documents   the usual documents of a plant, those not in the register yet\n  receive-lot <material> --lot=.. --date=.. --quantity=N [--location=..] [--supplier=..]   a lot comes into stock\n  issue-lot <lot-id> <quantity> --date=.. [--order=..] [--reason=..]   issue from a lot, first in first out",
         "  add-customer <name> --code=.. [--country=..] [--contact=..] [--note=..]   a customer with its code\n  convert-prospect <prospect id> --code=..   a prospect becomes a customer with that code\n  add-sales-order <number> --customer=<id or code> --date=.. --product=.. --quantity=N --delivery=.. [--product-code=..] [--order=<production order>]   an order a customer placed\n  set-sales-order-status <order-id> <in_production|delivered|cancelled> [--order=..]",
         "  log-meeting-item <topic> --meeting=production|quality --date=YYYY-MM-DD [--line=..] [--product=..] [--work-order=<number>] [--shift=..] [--status=..] [--responsible=..] [--department=..] [--plan=..] [--downtime=minutes] ...   an item of the daily production or weekly quality meeting\n  close-meeting-item <item-id> --done=YYYY-MM-DD [--status=..] [--comment=..]   the item is done",
         "  report-shift <order-id> --date=YYYY-MM-DD --shift=.. --outcome=realised|partial|not_realised|continues [--quantity=N] [--note=..]   how a shift went on an order of the plan",
         "  report-production <order-id> <number-done>   how many are done; the first starts the order, the last completes it",
-        "  report-scrap <order-id> <pieces> --reason=material|setup|tool|process|handling|other [--note=..]   pieces scrapped on an order",
+        "  report-scrap <order-id> <pieces> --reason=material|setup|tool|process|handling|other [--date=YYYY-MM-DD] [--note=..]   pieces scrapped on an order",
         "  report-downtime <machine-id> <minutes> --reason=breakdown|changeover|material_shortage|no_operator|quality_stop|planned_stop|other [--order=<order-id>] [--date=YYYY-MM-DD] [--note=..]",
         "  add-catalog-failure <area> <failure mode> --effect=.. --severity=1..10 [--cause=..]   a failure pattern for the catalog of an area",
-        "  export-container <file.json>   write everything as the JSON of the Open-EQMS container, the shared file of the desktop, Open FMEA and Open PPAP (not journaled)",
+        "  export-database <file.db>   write everything into a new SQLite database, read it back and compare; a copy, the program goes on from its journal (not journaled)",
+        "  Whatever can be sent out (report, export-container, export-html and every make- command) takes --for=owner|inside|partner|outside: what the recipient may not be sent is left out, and the thing says how many records that is. Classify a record with: add-record classification <record-id> --level=..\n  export-container <file.json>   write everything as the JSON of the Open-EQMS container, the shared file of the desktop, Open FMEA and Open PPAP (not journaled)",
         "  ai-lead [on|off|status]   let an AI read the brief and send commands over the local address (off until switched on; not journaled)",
         "  add-record <design-element|interface|p-diagram|software-characteristic|requirement-gap|learning-case|review|team-member|fmea-project> <name> [--field=value ...]   a record of one of the FMEA registers of Open FMEA (the fields are on its page)",
         "  set-record-status <record-id> <status>   the status of a register record that has one",
@@ -1301,7 +1405,7 @@ pub fn help_text() -> String {
         "  add-claim <title> --customer=.. --received=YYYY-MM-DD [--reference=..] [--product=..] [--quantity=N] [--value=N] [--description=..]   a customer claim with its ten steps",
         "  set-claim-step <claim-id> <step> <open|in_progress|done|skipped> [--responsible=..] [--due=YYYY-MM-DD] [--note=..] [--evidence=..]   steps 1-1 to 3-3; skipping needs --note",
         "  add-claim-cause <claim-id> <failure> --cause=.. --category=man|machine|method|material|measurement|environment --severity=1-10 --action=.. [--focus=yes|no] ...   a row of the cause table",
-        "  issue-notice <claim-id> --date=YYYY-MM-DD [--kind=..] [--content=..] [--informed=..] [--by=..]   a notice of poor quality\n  record-decision <claim-id> --date=YYYY-MM-DD --justified=yes|no [--credit=N] [--actions=..] [--eight-d=..]   the decision of the claims team\n  make-documents [<document-id>] [--folder=<folder>]   the project documents (one subfolder per phase; text or register, each with a PDF) made from the templates and the records; page projectdocs lists them\n  link-part <part-id-or-number> [<record-id> ...] [--page=<page-id>]   links records (or every record of a page) to a PPAP part, so that its PPAP documents and supplier package hold only what belongs to it (page partscope)\n  register-forms   makes a controlled document record (code, revision, QMS process) for each official form of the project documents and of PPAP that has none; each issue, revision and approval is then recorded on the Documents pages and shows in the block of the form\n  make-medical-file [--folder=<folder>]   the documents of the file of a medical device (description and intended use, design plan, inputs and outputs, risk management, verification, validation, transfer, changes, device master record, equipment, labelling and traceability, complaints), each an official form with a PDF, from the records\n  make-ppap <submission-or-part-id> [--folder=<folder>]   the documents of a PPAP submission for its level: what is given for each of the 18 elements is copied, the rest is made from the records with its PDF, the Part Submission Warrant is made from the submission, and one PDF binder holds what is to be submitted\n  make-supplier-package <submission-or-part-id> [--folder=<folder>]   for a supplier who submits by PPAP: the requirements, drawings, BOM, process plan, control plan and test plans, a cover note, the list handed over and the 18 elements asked back\n  export-html <file.html>   all pages and the container in one HTML file (import-container takes it in again)\n  report page <page-id> [--select=<id>] [--file=..] | report record [<id>] | report batch [<part or batch>] | report minutes <YYYY-MM-DD> | report management [--sections=..] [--notes=..] | report slides [--sections=..]   a report as a PDF file (the management report has a cover, contents and the key sections; the slides show the same on paper on its side); each page of it says in its foot what it was made from, the position of the records and a check\n  verify-report <report.pdf>   finds the report again from the records of the moment it was made (the foot names them) and says whether the file is exactly that report\n  add-claim-member <claim-id> <name> --role=.. [--department=..] [--contact=..]   a person of the claim team",
+        "  issue-notice <claim-id> --date=YYYY-MM-DD [--kind=..] [--content=..] [--informed=..] [--by=..]   a notice of poor quality\n  record-decision <claim-id> --date=YYYY-MM-DD --justified=yes|no [--credit=N] [--actions=..] [--eight-d=..]   the decision of the claims team\n  make-documents [<document-id>] [--folder=<folder>]   the project documents (one subfolder per phase; text or register, each with a PDF) made from the templates and the records; page projectdocs lists them\n  link-part <part-id-or-number> [<record-id> ...] [--page=<page-id>]   links records (or every record of a page) to a PPAP part, so that its PPAP documents and supplier package hold only what belongs to it (page partscope)\n  make-outgoing rfq|questionnaire <supplier-id> | make-outgoing quotation <quotation-id> [--by=YYYY-MM-DD] [--part=<part>] [--quantity=N] [--valid-until=YYYY-MM-DD] [--currency=..] [--folder=..]   a request for quotation or a questionnaire for a supplier, or a quotation for a customer, as an official form with its PDF; a request names a part only when records are linked to it; nothing is sent\n  register-forms   makes a controlled document record (code, revision, QMS process) for each official form of the project documents and of PPAP that has none; each issue, revision and approval is then recorded on the Documents pages and shows in the block of the form\n  make-medical-file [--folder=<folder>]   the documents of the file of a medical device (description and intended use, design plan, inputs and outputs, risk management, verification, validation, transfer, changes, device master record, equipment, labelling and traceability, complaints), each an official form with a PDF, from the records\n  make-ppap <submission-or-part-id> [--folder=<folder>]   the documents of a PPAP submission for its level: what is given for each of the 18 elements is copied, the rest is made from the records with its PDF, the Part Submission Warrant is made from the submission, and one PDF binder holds what is to be submitted\n  make-supplier-package <submission-or-part-id> [--folder=<folder>]   for a supplier who submits by PPAP: the requirements, drawings, BOM, process plan, control plan and test plans, a cover note, the list handed over and the 18 elements asked back\n  export-html <file.html>   all pages and the container in one HTML file (import-container takes it in again)\n  report page <page-id> [--select=<id>] [--file=..] | report record [<id>] | report batch [<part or batch>] | report minutes <YYYY-MM-DD> | report management [--sections=..] [--notes=..] | report slides [--sections=..]   a report as a PDF file (the management report has a cover, contents and the key sections; the slides show the same on paper on its side); each page of it says in its foot what it was made from, the position of the records and a check\n  software-use-found   takes in the programs installed on this computer (the CAD programs FreeCAD, SOLIDWORKS, Inventor, AutoCAD, Fusion, Solid Edge, NX, Creo, CATIA, DraftSight, BricsCAD, LibreCAD; the spreadsheets LibreOffice Calc and Excel; GNU Octave; KiCad) as records of the page software; add-record software <name> --kind=CAD|Spreadsheet|Calculation|Electronics|Other --path=<file of the program> takes in any other\n  software-open <program-record-or-name> [<file>]   starts the program, with a file when one is given (else the default file of the record), in the subfolder of its kind in the project folder, and on Windows places its window beside this one (--dock=no in the record to leave the windows); the page software has a button for each program\n  verify-report <report.pdf>   finds the report again from the records of the moment it was made (the foot names them) and says whether the file is exactly that report\n  add-claim-member <claim-id> <name> --role=.. [--department=..] [--contact=..]   a person of the claim team",
         "  close-claim <claim-id> <lessons-learned>   when every other step is finished",
         "  set-kpi-target <kpi-id> <target> [--warning=<number>]   the target a KPI is judged against (see: page kpi)",
         "  add-attribute-study <title> --appraisers=N --parts=N --trials=N --reference=<1|0,..> --values=<1|0,..> --date=YYYY-MM-DD [--gauge=<id>] [--control=<id>]   an attribute agreement study: 1 is OK, 0 not OK; the reference says what each part is, the values appraiser by appraiser, part by part, trial by trial",

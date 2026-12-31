@@ -1,0 +1,26 @@
+[package]
+name = "open-eqms-storage-sqlite"
+version = "0.1.0"
+edition = "2021"
+description = "Open-EQMS SQLite storage provider (SPEC-009, ADR-0006)"
+license = "GPL-2.0-only"
+
+[lib]
+name = "open_eqms_storage_sqlite"
+path = "src/lib.rs"
+
+[dependencies]
+open-eqms-event-engine = { path = "../event-engine" }
+open-eqms-object-runtime = { path = "../object-runtime" }
+open-eqms-process-engine = { path = "../process-engine" }
+open-eqms-runtime-contracts = { path = "../runtime-contracts" }
+open-eqms-transaction-engine = { path = "../transaction-engine" }
+# SQLite is compiled from the source shipped inside libsqlite3-sys (ADR-0006 point 2).
+# The default features only add a build for WebAssembly; they are left out.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache"] }
+
+[dev-dependencies]
+open-eqms-event-engine = { path = "../event-engine", features = ["conformance"] }
+open-eqms-object-runtime = { path = "../object-runtime", features = ["conformance"] }
+open-eqms-process-engine = { path = "../process-engine", features = ["conformance"] }
+open-eqms-transaction-engine = { path = "../transaction-engine", features = ["conformance"] }

@@ -11,14 +11,15 @@ use crate::measurement_query_adapter::recorded_values;
 use crate::quality_model::{
     quality_type_ref, recorded_event_type_ref, ASSIGNMENT_TYPE, BASES, CHARACTERISTIC_TYPE,
     DEPENDENCY_KINDS, DEPENDENCY_TYPE, DOMAINS, EFFECT_DIRECTIONS, EVIDENCE_STATUSES, KINDS,
-    LEVEL_TYPE, LONGEST_SAMPLE, PART_OF, ROLES, SIGNIFICANCES, SUBJECT_TYPE, VALUE_SPACES,
-    WRONG_VALUE_TYPE,
+    LARGEST_SAMPLE_SIZE, LEVEL_TYPE, LONGEST_SAMPLE, PART_OF, ROLES, SIGNIFICANCES, SUBJECT_TYPE,
+    VALUE_SPACES, WRONG_VALUE_TYPE,
 };
 use crate::query_adapter::{ObjectRuntimeQuerySource, ReifiedEdges, META_OBJECT_ID};
 use open_eqms_object_runtime::types::{ObjectTypeRef, Relation};
 use open_eqms_query_engine::{TraversalDirection, TraversalPosition, TraversalSpec};
 
 mod activity;
+mod break_even;
 mod catalog;
 mod claim_notices;
 mod claims;
@@ -43,6 +44,7 @@ mod medical_file;
 mod meetings;
 mod msa;
 mod operations;
+mod outgoing;
 mod page_forms;
 mod pages;
 mod part_scope;
@@ -54,6 +56,9 @@ mod project_documents;
 mod records;
 mod registers;
 mod reports;
+mod sending;
+pub use sending::{recipient_form, Sent};
+pub(crate) use sending::{Hidden, AI_CLEARANCE, MARK_TYPE, RECIPIENTS};
 mod strategy;
 mod supplier_package;
 mod validation;
@@ -393,8 +398,23 @@ impl DemoApp {
                 "gauge",
                 "date",
                 "sample",
+                "of",
             ],
         )?;
+        // For a count (defective units, defects): the number of units it was counted in.
+        let of = match options.get("of").map(|of| of.trim()) {
+            None | Some("") => None,
+            Some(of) => Some(
+                of.parse::<u32>()
+                    .ok()
+                    .filter(|of| (1..=LARGEST_SAMPLE_SIZE).contains(of))
+                    .ok_or_else(|| {
+                        format!(
+                            "--of must be a whole number from 1 to {LARGEST_SAMPLE_SIZE}, got {of}"
+                        )
+                    })?,
+            ),
+        };
         // Which part, batch or order was measured: what has to be found again if the gauge
         // or the value turns out to be wrong.
         let sample = match options.get("sample").map(|sample| sample.trim()) {
@@ -482,6 +502,19 @@ impl DemoApp {
             _ => {}
         }
 
+        if of.is_some() {
+            let count = value.parse::<u32>().is_ok();
+            if characteristic.text("value_space").as_deref() != Some("quantitative")
+                || basis == "assessed"
+                || !count
+            {
+                return Err(
+                    "--of belongs to a count: a whole value of 0 or more of a quantitative characteristic"
+                        .to_owned(),
+                );
+            }
+        }
+
         // A decimal comma is a decimal point in a measured quantity.
         let pointed;
         let value = if characteristic.text("value_space").as_deref() == Some("quantitative")
@@ -539,6 +572,10 @@ impl DemoApp {
             ("value_gauge_state", gauge_state.map(|s| text_value(&s))),
             ("value_date", date.as_deref().map(text_value)),
             ("value_sample", sample.as_deref().map(text_value)),
+            (
+                "value_of",
+                of.map(|of| PropertyValue::Number(f64::from(of))),
+            ),
             ("value", Some(text_value(value))),
             ("value_basis", Some(PropertyValue::EnumValue(basis.clone()))),
             ("value_reference", Some(text_value(reference))),
@@ -649,6 +686,7 @@ impl DemoApp {
                 "value_gauge_state",
                 "value_date",
                 "value_sample",
+                "value_of",
             ] {
                 changes.property_changes.insert(
                     name.to_owned(),

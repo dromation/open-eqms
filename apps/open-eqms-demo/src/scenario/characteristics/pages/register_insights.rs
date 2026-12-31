@@ -2,10 +2,12 @@
 //! should be, what failed, what was passed without the check it asks for, and one chart. Nothing
 //! is stored; it is read from the records every time.
 
+use super::super::break_even::BreakEven;
 use super::super::*;
 use super::field;
+use super::operations::table;
 use crate::registers_model::{Register, RegisterKind};
-use crate::view_model::{Chart, ChartSeries, Finding, Page, Tone};
+use crate::view_model::{Cell, Chart, ChartSeries, Finding, Page, TableRow, Tone};
 
 /// Statuses after which a record no longer asks for anything.
 const FINISHED: &[&str] = &[
@@ -409,8 +411,64 @@ fn chart(register: &Register, all: &[Row]) -> Option<Chart> {
 }
 
 /// Adds to the page of a menu register what its records say.
+fn break_even(row: &Row) -> Vec<Cell> {
+    let said = BreakEven::of(row);
+    let money =
+        |value: Option<f64>| Cell::text(value.map_or(String::new(), |value| format!("{value:.2}")));
+    let pieces =
+        |value: Option<f64>| Cell::text(value.map_or(String::new(), |value| format!("{value:.0}")));
+    vec![
+        Cell::Link(row.id.clone()),
+        Cell::text(field(Some(row), "name")),
+        money(said.variable),
+        money(said.margin),
+        pieces(said.needed),
+        pieces(said.volume),
+        money(said.at_volume),
+        Cell::Pill(said.state.0.to_owned(), said.state.1),
+        Cell::text(said.basis),
+    ]
+}
+
 pub(super) fn add(register: &Register, all: &[Row], page: &mut Page) {
     findings(register, all, page);
+    if register.slug == "cost-model" && !all.is_empty() {
+        page.tables.push(table(
+            "Break-even",
+            &[
+                "ID",
+                "Product",
+                "Cost per piece",
+                "Margin per piece",
+                "Break-even pieces",
+                "Planned",
+                "Result at planned",
+                "State",
+                "Basis",
+            ],
+            all.iter()
+                .map(|row| TableRow {
+                    id: row.id.clone(),
+                    cells: break_even(row),
+                })
+                .collect(),
+        ));
+        page.findings.push(Finding {
+            title: "How break-even is counted".to_owned(),
+            items: vec![
+                "Break-even pieces = fixed costs and tooling / (price - material - work - machine - overheads per piece), rounded up.".to_owned(),
+                "It is an estimate from the figures entered, not a measured cost.".to_owned(),
+            ],
+        });
+    }
+    // A method register draws its own tables and, where it helps, its own chart.
+    if super::method_sheets::add(register.slug, all, page)
+        || super::flow_sheets::add(register.slug, all, page)
+        || super::guide_sheet::add(register.slug, all, page)
+        || super::design_sheets::add(register.slug, all, page) == Some(false)
+    {
+        return;
+    }
     if let Some(chart) = chart(register, all) {
         page.charts.push(chart);
     }

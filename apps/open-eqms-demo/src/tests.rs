@@ -1183,10 +1183,22 @@ fn run_and_journal(
 }
 
 fn temp_journal_path(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "open-eqms-demo-test-{}-{name}.journal",
-        std::process::id()
-    ))
+    // A process number comes round again: what an earlier run of the same number left (the
+    // database beside a journal) would be taken for this run's.
+    static CLEARED: std::sync::Once = std::sync::Once::new();
+    let mine = format!("open-eqms-demo-test-{}-", std::process::id());
+    CLEARED.call_once(|| {
+        for entry in std::fs::read_dir(std::env::temp_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if entry.file_name().to_string_lossy().starts_with(&mine) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    });
+    std::env::temp_dir().join(format!("{mine}{name}.journal"))
 }
 
 #[test]
@@ -1460,7 +1472,7 @@ fn shell_records_only_state_changing_commands_in_the_journal() {
         false,
     );
 
-    assert_eq!(journal.load().unwrap(), vec![command(&["register-asset"])]);
+    assert_eq!(without_times(&journal), vec![command(&["register-asset"])]);
     let mut restored = DemoApp::new();
     session::replay_journal(&mut restored, &journal).unwrap();
     assert_eq!(restored.object_count(), 1);
@@ -1632,8 +1644,14 @@ assign-characteristic q-0010 q-0006 --role=observed
 "#;
 // Assignments: q-0011 cycle time, q-0012 water temperature, q-0013 hardness, q-0014 competence.
 
+/// Runs a line. What is made to be sent is made for the owner unless the line says for whom;
+/// that a command has to say it is tested apart.
 fn run_line(app: &mut DemoApp, line: &str) -> cli::CommandOutput {
-    cli::run_command(app, &cli::split_command_line(line).unwrap())
+    let mut args = cli::split_command_line(line).unwrap();
+    if cli::is_sent_out(&args) && !args.iter().any(|arg| arg.starts_with("--for=")) {
+        args.push("--for=owner".to_owned());
+    }
+    cli::run_command(app, &args)
 }
 
 fn run_ok(app: &mut DemoApp, line: &str) -> String {
@@ -2238,7 +2256,7 @@ fn a_fresh_start_after_another_process_wrote_the_journal_sees_its_state() {
         .output
         .stdout
         .contains("created_object_id: asset-0002"));
-    assert_eq!(journal.load().unwrap().len(), 2);
+    assert_eq!(without_times(&journal).len(), 2);
     let _ = std::fs::remove_file(&path);
 }
 
@@ -2809,12 +2827,8 @@ fn demo_stores_pass_the_runtime_storage_conformance_suites() {
     open_eqms_process_engine::conformance::run_all(DemoObjectAndTransactionStore::default);
 }
 
-/// Known defect (work log, open decision 15): the demo store hashes the Debug text of the
-/// record, not SPEC-003 Canonical Transaction Content, so its Level 2+ hashes differ from
-/// the specification. Every other field already matches. Fixing it needs the Transaction
-/// Engine to make its canonical finalization public. Run with `--ignored` to see the gap.
+/// The demo store hashes SPEC-003 Canonical Transaction Content, as every store has to.
 #[test]
-#[ignore = "demo store hashes Debug text, not SPEC-003 canonical content (open decision 15)"]
 fn demo_transaction_store_hashes_canonical_transaction_content() {
     open_eqms_transaction_engine::conformance::run_canonical_hash(
         crate::storage::DemoObjectAndTransactionStore::default,
@@ -4083,12 +4097,15 @@ fn forms_object_cards_and_search_follow_the_workspace() {
         .iter()
         .any(|event| event.object_id == "q-0018" && event.layer == "fmea"));
 
-    // Search: identity or exact name, through the Query Engine.
+    // Search: identity, or words in the texts, through the Query Engine.
     let found = app.workspace_search("Valve stuck", None).unwrap();
     assert_eq!(found.tables[0].rows[0].id, "q-0018");
     let found = app.workspace_search("q-0012", None).unwrap();
     assert_eq!(found.tables[0].rows.len(), 1);
-    assert!(app.workspace_search("Valve", None).unwrap().tables[0]
+    // Part of a text, in any case and in any order, finds it; every word has to be there.
+    let found = app.workspace_search("STUCK valve", None).unwrap();
+    assert!(found.tables[0].rows.iter().any(|row| row.id == "q-0018"));
+    assert!(app.workspace_search("Valve zzz", None).unwrap().tables[0]
         .rows
         .is_empty());
     assert!(app.workspace_search("  ", None).is_err());
@@ -5050,6 +5067,61 @@ fn a_wrong_value_is_picked_on_the_spc_page() {
 }
 
 #[test]
+fn counts_with_a_sample_size_are_drawn_on_p_np_and_u_charts() {
+    let mut app = quality_app();
+    let record = |app: &mut DemoApp, value: &str, of: &str| {
+        run_ok(
+            app,
+            &format!("record-value q-0012 {value} --basis=measured --reference=count{of}"),
+        )
+    };
+    for count in ["3", "5", "4", "6", "2"] {
+        record(&mut app, count, " --of=100");
+    }
+    // Samples of one size: the np chart plots the numbers, the p chart the shares.
+    let numbers = app.page("spc-np", Some("q-0012")).unwrap();
+    assert_eq!(numbers.charts[0].title, "Defective units in a sample");
+    assert_eq!(numbers.charts[0].points, vec![3.0, 5.0, 4.0, 6.0, 2.0]);
+    let shares = app.page("spc-p", Some("q-0012")).unwrap();
+    assert_eq!(shares.charts[0].points[0], 0.03);
+    assert!(shares
+        .kpis
+        .iter()
+        .any(|kpi| kpi.foot == "not read from counts"));
+    // A mean of 4 is below 5: the limits are said to be rough; five samples are preliminary.
+    for title in [
+        "the limits of the chart are rough",
+        "the limits are preliminary",
+    ] {
+        assert!(shares.findings.iter().any(|f| f.title == title), "{title}");
+    }
+    let rate = app.page("spc-u", Some("q-0012")).unwrap();
+    assert_eq!(rate.charts[0].points[1], 0.05);
+
+    // A value without a size is left out of the chart and said so; samples of different size
+    // cannot be drawn on an np chart, and the individual values are shown instead.
+    record(&mut app, "9", "");
+    record(&mut app, "8", " --of=200");
+    let shares = app.page("spc-p", Some("q-0012")).unwrap();
+    assert_eq!(shares.charts[0].points.len(), 6);
+    for title in [
+        "some values are not on the chart",
+        "the samples differ in size",
+    ] {
+        assert!(shares.findings.iter().any(|f| f.title == title), "{title}");
+    }
+    let numbers = app.page("spc-np", Some("q-0012")).unwrap();
+    assert_eq!(numbers.charts[0].title, "Individual values");
+
+    // The size belongs to counts: not to a fraction, and it is a whole number above zero.
+    for (value, of) in [("2.5", "100"), ("3", "0"), ("3", "ten")] {
+        let line =
+            format!("record-value q-0012 {value} --basis=measured --reference=count --of={of}");
+        run_rejected(&mut app, &line);
+    }
+}
+
+#[test]
 fn spc_charts_and_capability_come_from_the_recorded_values() {
     let mut app = quality_app();
     // Nothing recorded: the page says so and offers nothing to select.
@@ -5119,6 +5191,24 @@ fn spc_charts_and_capability_come_from_the_recorded_values() {
             .points
             .len()
             == 2
+    );
+
+    // Counts of defects on a c chart: the values here are whole numbers, so it is drawn, with
+    // no capability read from counts and a word about few samples.
+    let counted = app.page("spc-count", Some("q-0012")).unwrap();
+    assert_eq!(counted.charts[0].title, "Defects counted");
+    assert!(counted
+        .kpis
+        .iter()
+        .any(|kpi| kpi.label == "Cpk" && kpi.foot == "not read from counts"));
+    assert!(counted
+        .findings
+        .iter()
+        .any(|finding| finding.title == "the limits are preliminary"));
+    // Subgroups of eight (Xbar-S) need two whole subgroups; ten values make one only.
+    assert_eq!(
+        app.page("spc-xbars8", Some("q-0012")).unwrap().charts[0].title,
+        "Individual values"
     );
 
     // The same page as text and as HTML.
@@ -5755,7 +5845,12 @@ fn scrap_and_downtime_are_reported_and_shown() {
     let form = app.easy_form(Some(&order), "Report scrap", false).unwrap();
     assert_eq!(form.verb, "report-scrap");
     let line = form
-        .command_line(&["3".to_owned(), "tool".to_owned(), String::new()])
+        .command_line(&[
+            "3".to_owned(),
+            "tool".to_owned(),
+            String::new(),
+            String::new(),
+        ])
         .unwrap();
     assert_eq!(line, format!("report-scrap {order} 3 --reason=tool"));
     let form = app
@@ -6835,6 +6930,7 @@ fn validation_tests_move_through_the_stages_and_cover_the_failure_modes() {
 fn a_project_is_brought_in_from_files_and_the_ai_pilot_proposes_the_next_steps() {
     use crate::journal::Journal;
     let directory = std::env::temp_dir().join(format!("open-eqms-import-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let write = |name: &str, text: &str| {
         let path = directory.join(name);
@@ -7150,6 +7246,10 @@ fn the_state_is_exported_as_the_json_of_the_open_eqms_container() {
         "{json}"
     );
     assert_eq!(json, app.export_container().unwrap().0, "deterministic");
+    let json = app
+        .sending_to("owner", |app| app.export_container())
+        .unwrap()
+        .0;
 
     let path = std::env::temp_dir().join(format!("open-eqms-export-{}.json", std::process::id()));
     let said = run_ok(&mut app, &format!("export-container {}", path.display()));
@@ -7510,6 +7610,7 @@ fn functions_and_poka_yoke_are_kept_against_the_failure_modes() {
 fn a_shared_container_is_taken_in_with_its_references_and_the_journal_replays_it() {
     let directory =
         std::env::temp_dir().join(format!("open-eqms-container-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let mut source = DemoApp::new();
     for line in QUALITY_SCENARIO.lines() {
@@ -7760,6 +7861,7 @@ fn the_fmea_registers_hold_design_elements_interfaces_gaps_lessons_reviews_and_t
     assert!(json.contains("\"type\": \"quality.interface\"") && json.contains("\"from\""));
     let directory =
         std::env::temp_dir().join(format!("open-eqms-registers-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let file = directory.join("registers.json");
     std::fs::write(&file, &json).unwrap();
@@ -7789,6 +7891,7 @@ fn rows_of_type(app: &DemoApp, type_name: &str) -> String {
 #[test]
 fn the_files_of_open_fmea_and_open_ppap_are_taken_in_once_and_the_journal_replays_them() {
     let directory = std::env::temp_dir().join(format!("open-eqms-foreign-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let fmea = directory.join("open_fmea.container");
     std::fs::write(
@@ -8293,7 +8396,10 @@ fn the_application_makes_its_own_pdf_reports_of_pages_claims_notices_and_minutes
         &format!("report minutes 2026-12-05 --file={}", file.display()),
     );
     assert!(said.contains("wrote the report"));
-    assert_eq!(std::fs::read(&file).unwrap(), minutes);
+    let (_, minutes_for_owner) = app
+        .sending_to("owner", |app| app.report("minutes", "2026-12-05", None))
+        .unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), minutes_for_owner);
     let _ = std::fs::remove_file(&file);
     assert_eq!(run_line(&mut app, "report").exit_code, cli::USAGE_EXIT_CODE);
 }
@@ -8943,6 +9049,7 @@ fn meetings_show_effectiveness_and_the_5m_causes_and_scrap_has_a_pareto() {
 fn customers_and_the_meeting_logs_come_in_from_csv_lists_by_the_names_of_their_columns() {
     use crate::journal::Journal;
     let directory = std::env::temp_dir().join(format!("open-eqms-lists-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let write = |name: &str, text: &str| {
         let path = directory.join(name);
@@ -9417,6 +9524,7 @@ fn a_tool_is_validated_before_production_and_the_record_is_printed() {
 #[test]
 fn a_tolerance_table_is_imported_and_a_requirement_takes_its_limits_from_it() {
     let directory = std::env::temp_dir().join(format!("oeqms-tolerance-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let file = directory.join("own.csv");
     std::fs::write(
@@ -9734,9 +9842,14 @@ fn with_a_record_of_every_menu_register() -> (DemoApp, Vec<String>) {
                     .map(|(value, _)| value.clone())
                     .find(|value| !value.is_empty())
                     .unwrap_or_default(),
+                // What is classified is a record that is here.
+                _ if item.is_none() && register.slug == "classification" => {
+                    app.page("layouts", None).unwrap().first_row().unwrap()
+                }
                 _ if item.is_none() => format!("The {}", register.singular),
                 _ if field.label.contains("YYYY-MM-DD") => "2026-03-01".to_owned(),
-                _ if field.required => "2".to_owned(),
+                // A component of an uncertainty has a value unless a study gives it.
+                _ if field.required || field.label.starts_with("Value (") => "2".to_owned(),
                 _ => continue,
             };
             match field.arg {
@@ -9831,11 +9944,20 @@ fn an_entry_is_not_glued_to_a_line_that_was_never_finished() {
         let (said, ok) = crate::session::run_line(&mut app, &journal, line);
         assert!(ok, "{said}");
     }
-    let text = std::fs::read_to_string(&path).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap().replace('\r', "");
+    let commands: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.starts_with("@time\t"))
+        .collect();
     assert_eq!(
-        text.replace('\r', ""),
-        "define-level\tSystem\t1\ndefine-level\tPart\t2\ndefine-level\tStep\t3\n"
+        commands,
+        [
+            "define-level\tSystem\t1",
+            "define-level\tPart\t2",
+            "define-level\tStep\t3"
+        ]
     );
+    assert!(text.ends_with('\n'));
     assert!(journal.ensure_current().is_ok());
     let _ = std::fs::remove_file(&path);
 }
@@ -10750,6 +10872,7 @@ fn a_years_mail_is_taken_in_replayed_and_shown() {
         .and_then(|n| n.parse().ok())
         .unwrap_or(5000);
     let directory = std::env::temp_dir().join(format!("open-eqms-year-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let mut mbox = String::new();
     for i in 0..count {
@@ -10794,6 +10917,7 @@ fn a_years_mail_is_taken_in_replayed_and_shown() {
 fn a_list_printed_to_pdf_is_imported_from_its_table() {
     use crate::journal::Journal;
     let directory = std::env::temp_dir().join(format!("open-eqms-pdflist-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let mut report = crate::pdf::Document::new("Customers");
     report.title("Our customers");
@@ -10937,6 +11061,10 @@ fn every_form_can_be_sent_and_nothing_is_left_half_done() {
                 continue;
             };
             let args = cli::split_command_line(&line).unwrap();
+            // What makes files is tried where it has a folder of its own.
+            if cli::is_sent_out(&args) {
+                continue;
+            }
             let said = session::run_recorded(&mut app, &journal, &args);
             assert!(
                 !said.output.stderr.contains("consistency_status"),
@@ -12442,13 +12570,15 @@ fn measurements_and_studies_come_out_as_pdf_reports() {
     }
     let form = app.easy_form(Some("q-0012"), "PDF report", false).unwrap();
     assert_eq!(
-        form.command_line(&["q-0012".to_owned()]).unwrap(),
-        "report record q-0012"
+        form.command_line(&["q-0012".to_owned(), "owner".to_owned()])
+            .unwrap(),
+        "report record q-0012 --for=owner"
     );
     let form = app.easy_form(None, "Batch report", false).unwrap();
     assert_eq!(
-        form.command_line(&["LOT 7".to_owned()]).unwrap(),
-        "report batch \"LOT 7\""
+        form.command_line(&["LOT 7".to_owned(), "partner".to_owned()])
+            .unwrap(),
+        "report batch \"LOT 7\" --for=partner"
     );
 }
 
@@ -12797,6 +12927,7 @@ fn a_supplier_package_hands_over_the_plans_and_asks_the_ppap_elements_back() {
     assert!(said.contains("Supplier-A"), "{said}");
     for file in [
         "Cover_Note.md",
+        "Made_For.txt",
         "Handover_List.csv",
         "Return_List.csv",
         "01_APQP_Planning/Requirements_Register.csv",
@@ -12899,6 +13030,7 @@ fn ppap_documents_are_made_for_the_level_from_the_records_and_the_files_given() 
         "Submit_to_customer/18_Part_Submission_Warrant_PSW.md",
         "Provided/03_approval.pdf",
         "PPAP_Index.csv",
+        "Made_For.txt",
         &format!("PPAP_{submission}_Binder.pdf"),
     ] {
         assert!(out.join(file).is_file(), "{file}\n{said}");
@@ -12947,7 +13079,10 @@ fn official_forms_carry_the_document_control_block_read_from_the_records() {
     let journal = journal::Journal::at(path.clone());
     let mut app = DemoApp::new();
     let run = |app: &mut DemoApp, line: &str| {
-        let args = cli::split_command_line(line).unwrap();
+        let mut args = cli::split_command_line(line).unwrap();
+        if cli::is_sent_out(&args) {
+            args.push("--for=owner".to_owned());
+        }
         let recorded = session::run_recorded(app, &journal, &args);
         assert!(recorded.journal_error.is_none(), "{line}");
         assert_eq!(
@@ -12957,7 +13092,8 @@ fn official_forms_carry_the_document_control_block_read_from_the_records() {
         );
         recorded.output.stdout
     };
-    let folder = std::env::temp_dir().join(format!("open-eqms-forms-{}", std::process::id()));
+    let folder =
+        std::env::temp_dir().join(format!("open-eqms-official-forms-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let name = folder.to_string_lossy().into_owned();
     let dfmea = folder.join("02_APQP_Product_Design").join("DFMEA.md");
@@ -12976,14 +13112,14 @@ fn official_forms_carry_the_document_control_block_read_from_the_records() {
 
     // The forms are registered as controlled documents, each a recorded command.
     let said = run(&mut app, "register-forms");
-    assert!(said.contains("registered 42 of 42"), "{said}");
+    assert!(said.contains("registered 46 of 46"), "{said}");
     let lines = journal.load().unwrap();
     assert_eq!(
         lines
             .iter()
             .filter(|l| l[0] == "add-record" && l[1] == "document")
             .count(),
-        42
+        46
     );
     assert!(!lines.iter().any(|l| l[0] == "register-forms"));
     assert!(run(&mut app, "register-forms").contains("registered 0 of 0"));
@@ -13003,7 +13139,7 @@ fn official_forms_carry_the_document_control_block_read_from_the_records() {
         .clone();
     run(
         &mut app,
-        &format!("set-record {id} --owner=Person-B --revision=B"),
+        &format!("set-record {id} --owner=Person-B --revision=B --process=\"Design of housings\""),
     );
     run(&mut app, &format!("add-record document-revision \"Revision B\" --document={id} --revision=A --date=2026-03-01 --author=Person-A --reason=\"First issue\""));
     run(&mut app, &format!("add-record document-revision \"Revision B\" --document={id} --revision=B --date=2026-06-15 --author=Person-A --reason=\"Actions added\""));
@@ -13020,6 +13156,8 @@ fn official_forms_carry_the_document_control_block_read_from_the_records() {
         "| Reviewed by | Person-D, 2026-06-16 |",
         "| Approved by | Person-C, 2026-06-17 |",
         "| Status | draft |",
+        "| Classification | not classified |",
+        "| QMS process | Design of housings |",
     ] {
         assert!(text.contains(line), "{line}\n{text}");
     }
@@ -13034,7 +13172,9 @@ fn official_forms_carry_the_document_control_block_read_from_the_records() {
     // Replaying the journal gives the same block: nothing came from the clock.
     let mut again = DemoApp::new();
     session::replay_journal(&mut again, &journal).unwrap();
-    again.make_documents(&name, Some("dfmea")).unwrap();
+    again
+        .sending_to("owner", |app| app.make_documents(&name, Some("dfmea")))
+        .unwrap();
     assert_eq!(text, std::fs::read_to_string(&dfmea).unwrap());
     let _ = std::fs::remove_dir_all(&folder);
     let _ = std::fs::remove_file(&path);
@@ -13204,7 +13344,10 @@ fn the_documents_of_a_part_hold_only_the_records_linked_to_it() {
     let journal = journal::Journal::at(path.clone());
     let mut app = DemoApp::new();
     let run = |app: &mut DemoApp, line: &str| {
-        let args = cli::split_command_line(line).unwrap();
+        let mut args = cli::split_command_line(line).unwrap();
+        if cli::is_sent_out(&args) {
+            args.push("--for=owner".to_owned());
+        }
         let recorded = session::run_recorded(app, &journal, &args);
         (
             recorded.output.exit_code,
@@ -13289,7 +13432,11 @@ fn the_documents_of_a_part_hold_only_the_records_linked_to_it() {
     // Links are records: a replay of the journal gives the same scope.
     let mut again = DemoApp::new();
     session::replay_journal(&mut again, &journal).unwrap();
-    again.make_ppap("P-1", Some(&target("replayed"))).unwrap();
+    again
+        .sending_to("owner", |app| {
+            app.make_ppap("P-1", Some(&target("replayed")))
+        })
+        .unwrap();
     assert_eq!(
         std::fs::read_to_string(folder.join("replayed").join(file)).unwrap(),
         one
@@ -13310,6 +13457,8 @@ fn the_file_of_a_medical_device_is_made_from_the_records_as_official_forms() {
         "{said}"
     );
     assert!(said.contains("FRM-MD-04 Risk_Management_File.md"), "{said}");
+    let made_for = std::fs::read_to_string(folder.join("Made_For.txt")).unwrap();
+    assert!(made_for.starts_with("Made for: owner"), "{made_for}");
 
     let risk = std::fs::read_to_string(folder.join("Risk_Management_File.md")).unwrap();
     assert!(risk.contains("| Form | FRM-MD-04 |"), "{risk}");
@@ -13323,7 +13472,8 @@ fn the_file_of_a_medical_device_is_made_from_the_records_as_official_forms() {
     assert!(folder.join("Equipment_and_Measuring_Devices.pdf").exists());
 
     // The page shows them, and the same files made again are the same.
-    app.make_medical_file(Some(&out)).unwrap();
+    app.sending_to("owner", |app| app.make_medical_file(Some(&out)))
+        .unwrap();
     let again = std::fs::read_to_string(folder.join("Risk_Management_File.md")).unwrap();
     assert_eq!(again, risk);
     let page = app.page("projectdocs", None).unwrap();
@@ -13414,13 +13564,17 @@ fn a_page_is_shown_in_a_layout_and_a_view_of_it_is_saved() {
 #[test]
 fn a_report_is_traced_to_its_records_and_found_again_from_them() {
     let directory = std::env::temp_dir().join(format!("open-eqms-trace-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let journal = journal::Journal::at(directory.join("state.journal"));
     let file = directory.join("home.pdf").to_string_lossy().into_owned();
     let mut app = DemoApp::new();
     let run = |app: &mut DemoApp, line: &str| session::run_line(app, &journal, line);
     run(&mut app, "register-asset");
-    let (said, _) = run(&mut app, &format!("report page home --file={file}"));
+    let (said, _) = run(
+        &mut app,
+        &format!("report page home --file={file} --for=owner"),
+    );
     assert!(said.contains("wrote the report"), "{said}");
     // The foot of the file says what it was made from.
     let bytes = std::fs::read(&file).unwrap();
@@ -13428,11 +13582,13 @@ fn a_report_is_traced_to_its_records_and_found_again_from_them() {
         .unwrap()
         .text();
     let (source, position, check) = crate::pdf::read_trace(&text).expect("a trace in the foot");
-    assert_eq!(source, "report page :: home :: -");
+    assert_eq!(source, "report page :: home :: - :: --for=owner");
     assert_eq!(position, app.history_last_position());
     assert_eq!(check.len(), 16);
     // The same records give the same file, check and all.
-    let (_, again) = app.report("page", "home", None).unwrap();
+    let (_, again) = app
+        .sending_to("owner", |app| app.report("page", "home", None))
+        .unwrap();
     assert_eq!(again, bytes);
 
     let (said, _) = run(&mut app, &format!("verify-report {file}"));
@@ -13480,7 +13636,10 @@ fn a_made_document_is_traced_and_found_again_from_its_records() {
     let run = |app: &mut DemoApp, line: &str| session::run_line(app, &journal, line).0;
     run(&mut app, "register-asset");
     let folder = directory.join("documents").to_string_lossy().into_owned();
-    let said = run(&mut app, &format!("make-documents dfmea --folder={folder}"));
+    let said = run(
+        &mut app,
+        &format!("make-documents dfmea --folder={folder} --for=owner"),
+    );
     assert!(said.contains("DFMEA"), "{said}");
     let pdf = directory
         .join("documents")
@@ -13491,7 +13650,7 @@ fn a_made_document_is_traced_and_found_again_from_its_records() {
         .unwrap()
         .text();
     let (source, position, _) = crate::pdf::read_trace(&text).expect("a trace in the foot");
-    assert_eq!(source, "make :: make-documents :: dfmea");
+    assert_eq!(source, "make :: make-documents :: dfmea :: --for=owner");
     assert_eq!(position, app.history_last_position());
     // More is recorded, and the document is still found from the records of its moment.
     run(&mut app, "register-asset");
@@ -13610,4 +13769,2616 @@ fn a_page_is_worked_out_with_a_method_and_a_run_is_saved_and_traced_to_its_recor
     let text = crate::documents::extract_bytes("pdf", &pdf).unwrap().text();
     let (source, _, _) = crate::pdf::read_trace(&text).unwrap();
     assert_eq!(source, "report page :: analyses :: costs_pareto");
+}
+
+#[test]
+fn a_software_program_is_chosen_by_the_person_started_from_a_button_and_not_added_by_an_ai() {
+    let directory = std::env::temp_dir().join(format!("open-eqms-program-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let journal = journal::Journal::at(directory.join("state.journal"));
+    let mut app = DemoApp::new();
+    let run = |app: &mut DemoApp, line: &str| session::run_line(app, &journal, line);
+
+    // Nothing is chosen yet: the page says how, and starting a program is refused in words.
+    let page = app.page("software", None).unwrap();
+    assert_eq!(page.title, "Software");
+    assert!(page
+        .actions
+        .iter()
+        .all(|one| !one.command.starts_with("software-open")));
+    let (said, fine) = run(&mut app, "software-open Nothing");
+    assert!(
+        !fine && said.contains("is not a software program of the register"),
+        "{said}"
+    );
+
+    // A program that is not at its path is refused, and the page says which one.
+    let (_, fine) = run(&mut app, "add-record software Gone --path=/no/such/cad.exe");
+    assert!(fine);
+    let (said, fine) = run(&mut app, "software-open Gone");
+    assert!(
+        !fine && said.contains("is not at /no/such/cad.exe"),
+        "{said}"
+    );
+    let page = app.page("software", None).unwrap();
+    assert!(page
+        .findings
+        .iter()
+        .any(|finding| finding.items.iter().any(|item| item.contains("Gone"))));
+
+    // A program that is there is started, and the page offers a button for it.
+    let program = if cfg!(windows) {
+        format!(
+            "{}\\System32\\cmd.exe",
+            std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_owned())
+        )
+    } else {
+        "/bin/true".to_owned()
+    };
+    let (said, fine) = run(
+        &mut app,
+        &format!("add-record software Fake --dock=no --path=\"{program}\""),
+    );
+    assert!(fine, "{said}");
+    let (said, fine) = run(&mut app, "software-open fake");
+    assert!(fine && said.contains("started Fake"), "{said}");
+    let page = app.page("software", None).unwrap();
+    assert!(page.actions.iter().any(|one| one.label == "Open Fake"));
+    let (said, fine) = run(&mut app, "software-open Fake /no/such/drawing.dwg");
+    assert!(!fine && said.contains("does not exist"), "{said}");
+
+    // Taking the programs found in again adds nothing twice.
+    let (_, fine) = run(&mut app, "software-use-found");
+    assert!(fine);
+    let count = app.program_records().unwrap().len();
+    let (_, fine) = run(&mut app, "software-use-found");
+    assert!(fine);
+    assert_eq!(app.program_records().unwrap().len(), count);
+
+    // An AI may start a program of the person but not add, change or import one.
+    assert!(session::ai_refusal(&app, "software-open Fake").is_none());
+    for line in [
+        "add-record software Evil --path=/bin/sh",
+        "software-use-found",
+        "import-container x.html",
+        "set-record q-0001 --path=/bin/sh",
+    ] {
+        let id = app.program_records().unwrap()[0].id.clone();
+        let line = line.replace("q-0001", &id);
+        assert!(
+            session::ai_refusal(&app, &line)
+                .is_some_and(|why| why.contains("chosen by the person")),
+            "{line}"
+        );
+    }
+    assert!(session::ai_refusal(&app, "add-record cost-entry A --amount=1").is_none());
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn the_project_folder_is_chosen_once_and_everything_is_saved_in_it_with_a_subfolder_for_each_kind_of_program(
+) {
+    let directory = std::env::temp_dir().join(format!("open-eqms-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let journal = journal::Journal::at(directory.join("state.journal"));
+    let mut app = DemoApp::new();
+    let run = |app: &mut DemoApp, line: &str| session::run_line(app, &journal, line);
+
+    // No folder is chosen: the usual one, and the page says so.
+    assert_eq!(app.documents_folder(), "project-documents");
+    assert!(app.program_folder("CAD").is_none());
+    let page = app.page("projectfolder", None).unwrap();
+    assert_eq!(page.kpis[0].value, "not chosen");
+
+    // Chosen at the start: the newest record is the one in use.
+    let first = directory.join("first");
+    let second = directory.join("second");
+    for folder in [&first, &second] {
+        let line = format!(
+            "add-record project-folder Project --path=\"{}\"",
+            folder.display()
+        );
+        let (said, fine) = run(&mut app, &line);
+        assert!(fine, "{said}");
+    }
+    assert_eq!(app.documents_folder(), second.display().to_string());
+    assert_eq!(app.program_folder("CAD"), Some(second.join("CAD")));
+    let page = app.page("projectfolder", None).unwrap();
+    assert_eq!(page.kpis[0].value, second.display().to_string());
+
+    // The documents go there without naming the folder.
+    let (said, fine) = run(&mut app, "make-documents --for=owner");
+    assert!(fine, "{said}");
+    assert!(second.join("Document_Index.csv").is_file(), "{said}");
+    assert!(!first.exists());
+
+    // The CAD program starts in its folder and a name alone is found there.
+    let program = if cfg!(windows) {
+        format!(
+            "{}\\System32\\cmd.exe",
+            std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_owned())
+        )
+    } else {
+        "/bin/true".to_owned()
+    };
+    let (_, fine) = run(
+        &mut app,
+        &format!("add-record software Fake --dock=no --path=\"{program}\""),
+    );
+    assert!(fine);
+    let (said, fine) = run(&mut app, "software-open Fake");
+    assert!(fine && said.contains("CAD"), "{said}");
+    assert!(second.join("CAD").is_dir());
+    std::fs::write(second.join("CAD").join("housing.step"), b"x").unwrap();
+    let page = app.page("software", None).unwrap();
+    assert!(page
+        .actions
+        .iter()
+        .any(|one| one.label == "Open housing.step with Fake"));
+    assert!(page
+        .tables
+        .iter()
+        .any(|table| table.title.contains("Files in")
+            && table
+                .rows
+                .iter()
+                .any(|row| row.cells[0].plain() == "housing.step")));
+    let (said, fine) = run(&mut app, "software-open Fake housing.step");
+    assert!(fine && said.contains("housing.step"), "{said}");
+
+    // A program of another kind keeps its files in the subfolder of its kind.
+    let (said, fine) = run(
+        &mut app,
+        &format!("add-record software Sheet --kind=Spreadsheet --dock=no --path=\"{program}\""),
+    );
+    assert!(fine, "{said}");
+    assert_eq!(
+        app.program_folder("Spreadsheet"),
+        Some(second.join("Spreadsheets"))
+    );
+    std::fs::create_dir_all(second.join("Spreadsheets")).unwrap();
+    std::fs::write(second.join("Spreadsheets").join("costs.ods"), b"x").unwrap();
+    let page = app.page("software", None).unwrap();
+    assert!(page
+        .actions
+        .iter()
+        .any(|one| one.label == "Open costs.ods with Sheet"));
+    assert!(!page
+        .actions
+        .iter()
+        .any(|one| one.label == "Open costs.ods with Fake"));
+    let (said, fine) = run(&mut app, "software-open Sheet costs.ods");
+    assert!(fine && said.contains("Spreadsheets"), "{said}");
+    // Docking is on unless the record says no.
+    let all = app.program_records().unwrap();
+    assert!(all.iter().all(|one| !one.dock), "{all:?}");
+    let (_, fine) = run(&mut app, "add-record software Docked --path=/bin/true");
+    assert!(fine);
+    assert!(app.program_records().unwrap().last().unwrap().dock);
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn a_lesson_is_put_together_from_the_claim_and_the_record_and_repeated_defects_are_shown() {
+    let directory = std::env::temp_dir().join(format!("open-eqms-lesson-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let journal = journal::Journal::at(directory.join("state.journal"));
+    let mut app = DemoApp::new();
+    let run = |app: &mut DemoApp, line: &str| session::run_line(app, &journal, line);
+
+    for title in ["\"Torn edge\"", "\"Crack at the corner\""] {
+        let (said, fine) = run(
+            &mut app,
+            &format!("add-claim {title} --customer=C1 --received=2026-12-01 --line=L2"),
+        );
+        assert!(fine, "{said}");
+    }
+    let claim = app.page("claims", None).unwrap().tables[0].rows[0]
+        .id
+        .clone();
+    let (said, fine) = run(
+        &mut app,
+        &format!("add-record lesson Edges --claim={claim} --escape=\"no check at the line\""),
+    );
+    assert!(fine, "{said}");
+
+    let page = app.page("lessons", Some(&claim)).unwrap();
+    assert_eq!(page.title, "Lessons learned");
+    assert_eq!(page.kpis[2].value, "1");
+    assert!(page
+        .tables
+        .iter()
+        .any(|table| table.title.starts_with("Seen before") && table.rows.len() == 1));
+    let detail = page.detail.expect("the lesson of the claim");
+    assert!(detail
+        .fields
+        .iter()
+        .any(|(name, value)| name.starts_with("Escape point")
+            && value.plain() == "no check at the line"));
+    assert!(detail
+        .fields
+        .iter()
+        .any(|(name, value)| name == "Written by" && value.plain() == "a person"));
+    assert!(page
+        .findings
+        .iter()
+        .any(|finding| finding.title.starts_with("Lessons that do not say")));
+
+    // An AI suggests only as a suggestion, and does not change or approve a lesson.
+    assert!(session::ai_refusal(&app, "add-record lesson X --claim=c").is_some());
+    assert!(
+        session::ai_refusal(&app, "add-record lesson X --claim=c --source=ai-suggestion").is_none()
+    );
+    let record = app.lesson_ids().unwrap()[0].clone();
+    for line in [
+        format!("set-record {record} --escape=x"),
+        format!("set-record-status {record} verified"),
+    ] {
+        assert!(session::ai_refusal(&app, &line).is_some(), "{line}");
+    }
+    // Obsolete lessons no longer count.
+    let (said, fine) = run(&mut app, &format!("set-record-status {record} obsolete"));
+    assert!(fine, "{said}");
+    assert_eq!(app.page("lessons", None).unwrap().kpis[2].value, "0");
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn know_how_says_who_can_apply_it_whether_it_is_proven_and_whether_the_problem_came_back() {
+    let directory = std::env::temp_dir().join(format!("open-eqms-knowhow-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let journal = journal::Journal::at(directory.join("state.journal"));
+    let mut app = DemoApp::new();
+    let run = |app: &mut DemoApp, line: &str| {
+        let (said, fine) = session::run_line(app, &journal, line);
+        assert!(fine, "{line}: {said}");
+    };
+    run(
+        &mut app,
+        "add-claim \"Torn edge\" --customer=C1 --received=2026-01-10",
+    );
+    let claim = app.page("claims", None).unwrap().tables[0].rows[0]
+        .id
+        .clone();
+    // Two people, one of whom can apply the skill alone.
+    run(&mut app, "add-record skill Ana --skill=Extrusion --level=3");
+    run(&mut app, "add-record skill Bo --skill=extrusion --level=2");
+    run(
+        &mut app,
+        &format!(
+            "add-record know-how \"Die wear tears the edge\" --cause=wear --action=check --evidence=photos \
+             --applicability=L2 --authority=Ana --skill=Extrusion --source_record={claim} --confirmed=2026-02-01"
+        ),
+    );
+    let page = app.page("knowhow", None).unwrap();
+    assert_eq!(page.title, "Know-how");
+    let kpi = |page: &crate::view_model::Page, label: &str| {
+        page.kpis
+            .iter()
+            .find(|kpi| kpi.label == label)
+            .map(|kpi| kpi.value.clone())
+            .unwrap()
+    };
+    assert_eq!(kpi(&page, "On one person"), "1");
+    assert_eq!(kpi(&page, "Thinly written"), "0");
+    assert_eq!(kpi(&page, "Proven"), "0");
+    assert_eq!(kpi(&page, "Came back"), "0");
+    assert!(page
+        .tables
+        .iter()
+        .any(|table| table.title.starts_with("What would leave")));
+
+    // Verified with evidence it is proven; a later claim of the same defect counts as back.
+    let id = app.know_how_ids().unwrap()[0].clone();
+    run(&mut app, &format!("set-record-status {id} verified_action"));
+    run(
+        &mut app,
+        "add-claim \"Crack again\" --customer=C1 --received=2026-03-10",
+    );
+    run(
+        &mut app,
+        &format!("add-record know-how-reuse \"Line 3\" --knowhow={id} --date=2026-04-01 --outcome=worked"),
+    );
+    run(&mut app, "add-record skill Cy --skill=Extrusion --level=4");
+    let page = app.page("knowhow", Some(&id)).unwrap();
+    assert_eq!(kpi(&page, "Proven"), "1");
+    assert_eq!(kpi(&page, "Two or more"), "1");
+    assert_eq!(kpi(&page, "Used again"), "1 of 1");
+    assert_eq!(kpi(&page, "Came back"), "1");
+    assert!(page
+        .findings
+        .iter()
+        .any(|finding| finding.title.starts_with("The problem came back")));
+
+    assert!(session::ai_refusal(&app, "add-record know-how X").is_some());
+    assert!(session::ai_refusal(&app, "add-record know-how X --source=ai-suggestion").is_none());
+    assert!(session::ai_refusal(&app, "add-record know-how-reuse X").is_some());
+    assert!(session::ai_refusal(&app, &format!("set-record-status {id} reusable")).is_some());
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn what_happened_before_a_claim_is_gathered_by_work_order_line_product_and_machine() {
+    let directory = std::env::temp_dir().join(format!("open-eqms-timeline-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let journal = journal::Journal::at(directory.join("state.journal"));
+    let mut app = DemoApp::new();
+    let run = |app: &mut DemoApp, line: &str| {
+        let (said, fine) = session::run_line(app, &journal, line);
+        assert!(fine, "{line}: {said}");
+    };
+    let empty = app.page("claimtimeline", None).unwrap();
+    assert!(empty.findings[0].title.starts_with("No claim yet"));
+
+    run(
+        &mut app,
+        "add-claim \"Old tear\" --customer=C1 --received=2025-05-01 --pattern=length --product=P1",
+    );
+    run(
+        &mut app,
+        "add-record nonconformity \"Porous part\" --part=P1 --date=2026-02-20",
+    );
+    run(
+        &mut app,
+        "add-record nonconformity \"Long ago\" --part=P1 --date=2025-01-01",
+    );
+    run(
+        &mut app,
+        "add-record nonconformity \"Other part\" --part=P2 --date=2026-02-20",
+    );
+    run(
+        &mut app,
+        "add-claim \"Torn edge\" --customer=C1 --received=2026-03-10 --pattern=length --product=P1 --work-order=WO-7",
+    );
+    let claim = app.page("claims", None).unwrap().tables[0]
+        .rows
+        .iter()
+        .map(|row| row.id.clone())
+        .max_by(|a, b| crate::ids::in_order(a, b))
+        .unwrap();
+
+    let page = app.page("claimtimeline", Some(&claim)).unwrap();
+    assert_eq!(page.title, "Before the claim");
+    let events = |page: &crate::view_model::Page| -> Vec<String> {
+        page.tables
+            .iter()
+            .find(|table| table.title.starts_with("Events"))
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| format!("{:?}", row.cells))
+            .collect()
+    };
+    let all = events(&page);
+    // The old claim of the same pattern stays however old; the old nonconformity and the one
+    // of another part are not there.
+    assert!(all.iter().any(|one| one.contains("Old tear")));
+    assert!(all
+        .iter()
+        .any(|one| one.contains("Porous part") && one.contains("-18")));
+    assert!(!all
+        .iter()
+        .any(|one| one.contains("Long ago") || one.contains("Other part")));
+    assert_eq!(page.charts.len(), 1);
+
+    // One lane alone, and one event of it with why it is there.
+    let failures = app
+        .page("claimtimeline", Some(&format!("{claim}~failures")))
+        .unwrap();
+    assert!(events(&failures).iter().all(|one| one.contains("Failures")));
+    let row = failures
+        .tables
+        .iter()
+        .find(|table| table.title == "Events: Failures")
+        .unwrap()
+        .rows[0]
+        .id
+        .clone();
+    let picked = app.page("claimtimeline", Some(&row)).unwrap();
+    assert!(picked.detail.unwrap().title.contains("Porous part"));
+    assert!(app
+        .page("claimtimeline", Some(&format!("{claim}~weather")))
+        .is_err());
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn the_time_line_of_a_claim_reaches_its_order_machine_material_and_measured_values() {
+    let mut app = quality_app();
+    let id = |said: String, prefix: &str| -> String {
+        let at = said
+            .find(prefix)
+            .unwrap_or_else(|| panic!("no {prefix} in {said}"));
+        said[at..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect()
+    };
+    let machine = id(
+        run_ok(
+            &mut app,
+            "register-asset --identity-label=\"Lathe L-1\" --asset-class=machine --serial-number=L1",
+        ),
+        "asset-",
+    );
+    let order = id(
+        run_ok(
+            &mut app,
+            &format!("add-production-order \"Housing run\" --product=Housing --quantity=500 --due=2026-03-20 --machine={machine} --work-order=WO-7 --line=L1 --start=2026-03-01"),
+        ),
+        "q-",
+    );
+    for line in [
+        format!("report-shift {order} --date=2026-03-02 --shift=A --outcome=partial"),
+        format!("report-scrap {order} 6 --reason=tool"),
+        format!("report-downtime {machine} 40 --reason=breakdown --date=2026-03-03"),
+        format!("add-maintenance \"Spindle\" --machine={machine} --kind=corrective --planned=2026-03-04"),
+    ] {
+        run_ok(&mut app, &line);
+    }
+    let lot = id(
+        run_ok(
+            &mut app,
+            "receive-lot Granulate --lot=L-9 --date=2026-02-25 --quantity=100 --supplier=S1",
+        ),
+        "q-",
+    );
+    run_ok(
+        &mut app,
+        &format!("issue-lot {lot} 10 --date=2026-03-01 --order={order}"),
+    );
+    run_ok(
+        &mut app,
+        "record-value q-0012 24 --basis=measured --reference=gauge --sample=WO-7 --date=2026-03-02",
+    );
+    let claim = id(
+        run_ok(
+            &mut app,
+            "add-claim \"Torn edge\" --customer=C1 --received=2026-03-10 --work-order=WO-7",
+        ),
+        "q-",
+    );
+    let page = app.page("claimtimeline", Some(&claim)).unwrap();
+    let events = page
+        .tables
+        .iter()
+        .find(|table| table.title == "Events")
+        .unwrap()
+        .rows
+        .iter()
+        .map(|row| format!("{:?}", row.cells))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for expected in [
+        "Order Housing run planned to start",
+        "Shift A: partial",
+        "Scrap 6 pieces: tool",
+        "Stop of 40 minutes: breakdown",
+        "corrective maintenance: Spindle",
+        "Granulate lot L-9 issued",
+        "Granulate lot L-9 received S1",
+        "measured: 24",
+    ] {
+        assert!(events.contains(expected), "{expected}\n{events}");
+    }
+}
+
+#[test]
+fn a_problem_is_worked_through_its_method_and_only_accepted_records_are_evidence() {
+    let mut app = quality_app();
+    let empty = app.page("problemsolving", None).unwrap();
+    assert!(empty.findings[0].title.starts_with("No problem yet"));
+    run_ok(
+        &mut app,
+        "add-failure-mode q-0012 \"Valve stuck\" --effect=\"No cooling\" --effect-level=end --severity=7",
+    );
+    run_ok(
+        &mut app,
+        "add-record engineering-change \"New valve seat\" --due=2026-03-01 --part=P1",
+    );
+    run_ok(
+        &mut app,
+        "add-record problem \"Valve stuck on cooling\" --method=five_why --symptom=\"valve stays shut\" --product=P1 --date=2026-03-10",
+    );
+    let id = app.problem_ids().unwrap()[0].clone();
+    let table = |page: &crate::view_model::Page, start: &str| {
+        page.tables
+            .iter()
+            .find(|table| table.title.starts_with(start))
+            .unwrap()
+            .rows
+            .clone()
+    };
+    let kpi = |page: &crate::view_model::Page, label: &str| {
+        page.kpis
+            .iter()
+            .find(|kpi| kpi.label == label)
+            .unwrap()
+            .value
+            .clone()
+    };
+    let page = app.page("problemsolving", None).unwrap();
+    assert_eq!(table(&page, "Steps of 5 Why").len(), 8);
+    assert_eq!(kpi(&page, "Steps"), "0 of 8");
+    // The change before it and the failure mode of the same words are suggested.
+    let related = table(&page, "Possibly related");
+    let texts = format!("{related:?}");
+    assert!(
+        texts.contains("New valve seat") && texts.contains("Before the problem"),
+        "{texts}"
+    );
+    assert!(
+        texts.contains("FMEA failure mode") && texts.contains("same words: stuck, valve"),
+        "{texts}"
+    );
+
+    run_ok(
+        &mut app,
+        &format!(
+            "add-record problem-entry \"Why 1\" --problem={id} --content=seized --date=2026-03-11"
+        ),
+    );
+    run_ok(
+        &mut app,
+        &format!("add-record problem-entry \"Why 2\" --problem={id} --content=corrosion --source=ai-suggestion"),
+    );
+    run_ok(
+        &mut app,
+        &format!(
+            "add-record problem-hypothesis \"Corrosion of the seat\" --problem={id} --test=section"
+        ),
+    );
+    let cause = app.problem_ids().unwrap().last().unwrap().clone();
+    let page = app.page("problemsolving", Some(&id)).unwrap();
+    // What an AI wrote is shown as such and does not fill the step.
+    assert_eq!(kpi(&page, "Steps"), "1 of 8");
+    assert!(format!("{:?}", table(&page, "Steps of")).contains("[AI suggestion] corrosion"));
+    assert_eq!(kpi(&page, "Evidence"), "0");
+
+    // Picking a suggestion offers to accept it; nothing is evidence before that.
+    let row = table(&page, "Possibly related")[0].id.clone();
+    let record = row.split_once('@').unwrap().1.to_owned();
+    let picked = app.page("problemsolving", Some(&row)).unwrap();
+    let accept = picked
+        .actions
+        .iter()
+        .find(|action| action.label == "Accept as evidence")
+        .unwrap()
+        .command
+        .clone();
+    assert_eq!(accept, format!("accept-evidence {id} {record}"));
+    run_rejected(&mut app, &format!("accept-evidence {id} q-9999"));
+    run_rejected(&mut app, &format!("{accept} --bearing=maybe"));
+    run_ok(
+        &mut app,
+        &format!("{accept} --bearing=supports --hypothesis={cause}"),
+    );
+    run_rejected(&mut app, &accept);
+    run_ok(&mut app, &format!("set-record-status {cause} confirmed"));
+    run_ok(&mut app, &format!("set-record-status {id} closed"));
+    let page = app.page("problemsolving", Some(&id)).unwrap();
+    assert_eq!(kpi(&page, "Evidence"), "1");
+    assert_eq!(kpi(&page, "Confirmed"), "1");
+    assert!(table(&page, "Possibly related")
+        .iter()
+        .all(|one| one.id != row));
+    let titles: Vec<_> = page
+        .findings
+        .iter()
+        .map(|finding| finding.title.as_str())
+        .collect();
+    assert!(
+        titles.contains(&"Closed with reviews still open"),
+        "{titles:?}"
+    );
+    assert!(
+        !titles.contains(&"Confirmed without evidence that supports it"),
+        "{titles:?}"
+    );
+
+    assert!(session::ai_refusal(&app, &accept).is_some());
+    assert!(session::ai_refusal(&app, &format!("set-record-status {id} open")).is_some());
+    assert!(session::ai_refusal(&app, "add-record problem-hypothesis X").is_some());
+    assert!(session::ai_refusal(
+        &app,
+        "add-record problem-hypothesis X --source=ai-suggestion"
+    )
+    .is_none());
+}
+
+#[test]
+fn a_problem_closes_the_loop_through_the_fmea_and_says_when_it_comes_back() {
+    let mut app = quality_app();
+    let created = |said: String| -> String {
+        let at = said
+            .find("q-")
+            .unwrap_or_else(|| panic!("no record in {said}"));
+        said[at..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect()
+    };
+    let mode = created(run_ok(
+        &mut app,
+        "add-failure-mode q-0012 \"Valve stuck\" --effect=\"No cooling\" --effect-level=end --severity=7",
+    ));
+    let cause = created(run_ok(
+        &mut app,
+        &format!(
+            "add-failure-cause {mode} \"Corrosion\" --type=process --occurrence=4 --detection=5"
+        ),
+    ));
+    let action = created(run_ok(
+        &mut app,
+        &format!("add-action {cause} \"Stainless seat\" --type=design --responsible=Ana --due=2026-03-20"),
+    ));
+    let id = created(run_ok(
+        &mut app,
+        "add-record problem \"Valve stuck shut\" --method=pdca --date=2026-03-10",
+    ));
+    let loop_of = |app: &mut DemoApp, select: &str| -> Vec<String> {
+        app.page("problemsolving", Some(select))
+            .unwrap()
+            .tables
+            .iter()
+            .find(|table| table.title == "Closed loop")
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| format!("{:?}", row.cells))
+            .collect()
+    };
+    let stages = loop_of(&mut app, &id);
+    assert_eq!(stages.len(), 10);
+    assert!(stages[2].contains("missing") && stages[2].contains("none linked"));
+
+    // The FMEA line of the same words is offered, and picking it offers the link.
+    let page = app.page("problemsolving", Some(&id)).unwrap();
+    let known = page
+        .tables
+        .iter()
+        .find(|table| table.title == "What the FMEA already knows")
+        .unwrap();
+    assert_eq!(known.rows[0].id, format!("{id}@{cause}"));
+    let picked = app.page("problemsolving", Some(&known.rows[0].id)).unwrap();
+    let link = format!("link-fmea {id} {cause}");
+    assert!(picked.actions.iter().any(|one| one.command == link));
+    assert!(session::ai_refusal(&app, &link).is_some());
+    run_rejected(&mut app, &format!("link-fmea {id} q-0012"));
+    run_ok(&mut app, &link);
+    run_ok(&mut app, &format!("set-action-status {action} completed"));
+    run_ok(
+        &mut app,
+        &format!("set-record {id} --effective=yes --checked_on=2026-04-01"),
+    );
+    let stages = loop_of(&mut app, &id);
+    assert!(
+        stages[2].contains("done") && stages[2].contains("Valve stuck"),
+        "{stages:?}"
+    );
+    assert!(
+        stages[4].contains("Stainless seat (completed)"),
+        "{stages:?}"
+    );
+    assert!(stages[5].contains("done"), "{stages:?}");
+    assert!(stages[9].contains("watching"), "{stages:?}");
+
+    // A nonconformity with the same words before the check does not count; one after it does.
+    run_ok(
+        &mut app,
+        "add-record nonconformity \"Valve stuck again\" --date=2026-03-15",
+    );
+    assert!(loop_of(&mut app, &id)[9].contains("watching"));
+    run_ok(
+        &mut app,
+        "add-record nonconformity \"Valve stuck on line\" --date=2026-05-02",
+    );
+    let page = app.page("problemsolving", Some(&id)).unwrap();
+    assert!(page
+        .findings
+        .iter()
+        .any(|finding| finding.title.starts_with("The problem came back")
+            && finding.items.len() == 1));
+}
+
+#[test]
+fn resilience_names_what_stands_alone_and_counts_no_person() {
+    let mut app = DemoApp::new();
+    let empty = app.page("resilience", None).unwrap();
+    assert!(empty.tables.is_empty());
+    let created = |said: String, prefix: &str| -> String {
+        let at = said
+            .find(prefix)
+            .unwrap_or_else(|| panic!("no {prefix} in {said}"));
+        said[at..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect()
+    };
+    let supplier = |app: &mut DemoApp, name: &str| {
+        created(run_ok(app, &format!("add-record supplier {name}")), "q-")
+    };
+    let (one, two) = (supplier(&mut app, "S1"), supplier(&mut app, "S2"));
+    let machine = created(
+        run_ok(
+            &mut app,
+            "register-asset --identity-label=\"Press P-1\" --asset-class=machine --serial-number=P1",
+        ),
+        "asset-",
+    );
+    for line in [
+        "add-record skill Ana --skill=Extrusion --level=3".to_owned(),
+        "add-record skill Bo --skill=Extrusion --level=2".to_owned(),
+        "add-record skill Ana --skill=Drying --level=4".to_owned(),
+        "add-record skill Cy --skill=Drying --level=3".to_owned(),
+        "add-record know-how \"Die wear\" --skill=extrusion".to_owned(),
+        format!("add-record purchase-order PO1 --supplier={one} --material=Granulate"),
+        format!("add-record purchase-order PO2 --supplier={two} --material=Granulate"),
+        format!("add-record purchase-order PO3 --supplier={one} --material=Dye"),
+        format!("add-production-order \"Run\" --product=Housing --quantity=5 --due=2026-05-01 --machine={machine}"),
+        "add-record role Planner --responsibilities=planning".to_owned(),
+        "add-record nonconformity \"Burr\"".to_owned(),
+        "add-record nonconformity \"burr\"".to_owned(),
+    ] {
+        run_ok(&mut app, &line);
+    }
+    let page = app.page("resilience", None).unwrap();
+    let kpi = |label: &str| {
+        page.kpis
+            .iter()
+            .find(|kpi| kpi.label == label)
+            .unwrap()
+            .value
+            .clone()
+    };
+    assert_eq!(kpi("Skills"), "1 of 2");
+    assert_eq!(kpi("Know-how"), "0 of 1");
+    assert_eq!(kpi("Materials"), "1 of 2");
+    assert_eq!(kpi("Products"), "0 of 1");
+    // Role without a deputy, the nonconformity twice.
+    assert_eq!(kpi("Observed"), "2");
+    let skills = format!("{:?}", page.tables[0].rows[0].cells);
+    assert!(
+        skills.contains("Extrusion")
+            && skills.contains("only one")
+            && skills.contains("learning: Bo"),
+        "{skills}"
+    );
+}
+
+#[test]
+fn export_database_writes_everything_once_and_leaves_a_file_that_is_there_alone() {
+    let path = std::env::temp_dir().join(format!("open-eqms-export-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let file = path.to_str().unwrap().to_owned();
+    let mut app = quality_app();
+    let said = run_ok(
+        &mut app,
+        &format!("export-database \"{}\"", file.replace('\\', "/")),
+    );
+    assert!(said.contains("read back and equal"), "{said}");
+    let store = open_eqms_storage_sqlite::SqliteStore::open(&path, "").unwrap();
+    assert!(store.highest_append_index().unwrap() > 0);
+    drop(store);
+    let before = std::fs::read(&path).unwrap();
+    assert!(app
+        .export_database(&file)
+        .unwrap_err()
+        .contains("is there already"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn break_even_counts_pieces_and_names_what_is_not_entered() {
+    let mut app = DemoApp::new();
+    for line in [
+        "add-record cost-model Housing --material=2 --labour=1 --machine=1 --overhead=1 --price=9 --fixed=1000 --volume=500",
+        "add-record cost-model Cover --material=4 --price=3 --fixed=100",
+        "add-record cost-model Shaft --material=1 --price=4 --fixed=100 --volume=10 --basis=\"quote of May\"",
+        "add-record cost-model Pin --material=1",
+    ] {
+        run_ok(&mut app, line);
+    }
+    let page = app.page("costmodels", None).unwrap();
+    let table = page
+        .tables
+        .iter()
+        .find(|table| table.title == "Break-even")
+        .expect("the break-even table");
+    let row = |at: usize| format!("{:?}", table.rows[at].cells);
+    // 1000 / (9 - 5) = 250 pieces; 500 planned give 1000 over.
+    for expected in ["\"250\"", "\"1000.00\"", "pays off"] {
+        assert!(row(0).contains(expected), "{expected}: {}", row(0));
+    }
+    assert!(row(1).contains("never"), "{}", row(1));
+    // 100 / 3 rounds up to 34.
+    for expected in [
+        "\"34\"",
+        "short of it",
+        "without work, machine, overheads",
+        "quote of May",
+    ] {
+        assert!(row(2).contains(expected), "{expected}: {}", row(2));
+    }
+    assert!(row(3).contains("no price"), "{}", row(3));
+}
+
+#[test]
+fn a_gate_keeps_the_figures_of_its_day_and_a_product_says_its_state() {
+    let mut app = DemoApp::new();
+    for line in [
+        "add-record cost-model Housing --material=2 --labour=1 --price=8 --fixed=1000 --volume=500",
+        "add-record cost-model Cover --material=4 --price=3 --fixed=100",
+    ] {
+        run_ok(&mut app, line);
+    }
+    let models = app.page("costmodels", None).unwrap();
+    let (housing, cover) = (
+        models.tables[0].rows[0].id.clone(),
+        models.tables[0].rows[1].id.clone(),
+    );
+    for line in [
+        format!("add-record gate-review Housing --gate=design --result=go --costmodel={housing}"),
+        format!("add-record gate-review Cover --gate=concept --result=go_with_conditions --costmodel={cover}"),
+        "add-record gate-review Shaft --gate=prototype --result=go".to_owned(),
+    ] {
+        run_ok(&mut app, &line);
+    }
+    let gates = |app: &mut DemoApp| {
+        let page = app.page("stagegates", None).unwrap();
+        // The kept figures are not repeated in the list of records.
+        assert!(!page.tables[0]
+            .columns
+            .iter()
+            .any(|column| column == "Break-even at the gate"));
+        let table = page
+            .tables
+            .iter()
+            .find(|table| table.title == "Break-even at the gate and now")
+            .expect("the table of gates")
+            .clone();
+        (table, format!("{:?}", page.findings))
+    };
+    let (table, findings) = gates(&mut app);
+    let row = |table: &crate::view_model::Table, at: usize| format!("{:?}", table.rows[at].cells);
+    // 1000 / (8 - 3) = 200 pieces.
+    assert!(
+        row(&table, 0).contains("break-even pieces 200"),
+        "{}",
+        row(&table, 0)
+    );
+    assert!(row(&table, 0).contains("unchanged"));
+    assert!(row(&table, 2).contains("no estimate"));
+    assert!(
+        findings.contains("Passed without a break-even estimate"),
+        "{findings}"
+    );
+    assert!(findings.contains("did not pay off"), "{findings}");
+    assert!(!findings.contains("has moved"), "{findings}");
+
+    // A dearer material moves what is counted today, not what the gate was passed on.
+    run_ok(&mut app, &format!("set-record {housing} --material=4"));
+    let (table, findings) = gates(&mut app);
+    let moved = row(&table, 0);
+    assert!(moved.contains("break-even pieces 200"), "{moved}");
+    assert!(moved.contains("break-even pieces 334"), "{moved}");
+    assert!(moved.contains("\"moved\""), "{moved}");
+    assert!(findings.contains("has moved"), "{findings}");
+
+    // The figures are the program's: nobody types them or swaps the model afterwards.
+    let gate = table.rows[0].id.clone();
+    for line in [
+        "add-record gate-review Pin --result=go --at_gate=fine".to_owned(),
+        format!("set-record {gate} --at_gate=fine"),
+        format!("set-record {gate} --costmodel={cover}"),
+        "add-record gate-review Pin --gate=design".to_owned(),
+    ] {
+        run_rejected(&mut app, &line);
+    }
+    let form = app
+        .easy_form(Some(&gate), "New gate review", false)
+        .unwrap();
+    assert!(!format!("{form:?}").contains("at_gate"));
+
+    // The state of a product is said on its record, and what is left open is read beside it.
+    for line in [
+        "add-record product-life Housing --cost_development=1000 --cost_support=250,5 --basis=\"first estimate\"",
+        "add-record service-case \"Leaking seal\" --product=housing --cost=40",
+        "add-record service-case \"Loose clip\" --product=Bracket",
+    ] {
+        run_ok(&mut app, line);
+    }
+    let life = app.page("productlife", None).unwrap();
+    let product = life.tables[0].rows[0].id.clone();
+    let shown = format!("{:?}", life.tables);
+    for expected in [
+        "\"40.00\"",
+        "\"1250.50\"",
+        "production, ending it",
+        "introduction",
+    ] {
+        assert!(shown.contains(expected), "{expected}: {shown}");
+    }
+    let findings = format!("{:?}", life.findings);
+    assert!(
+        findings.contains("no lifecycle state") && findings.contains("Bracket"),
+        "{findings}"
+    );
+    assert!(!findings.contains("Withdrawn with service"), "{findings}");
+
+    run_ok(&mut app, &format!("set-record-status {product} withdrawn"));
+    let findings = format!("{:?}", app.page("productlife", None).unwrap().findings);
+    assert!(
+        findings.contains("Withdrawn with service still open"),
+        "{findings}"
+    );
+    run_ok(
+        &mut app,
+        &format!("set-record-status {product} service_only"),
+    );
+    let findings = format!("{:?}", app.page("productlife", None).unwrap().findings);
+    assert!(findings.contains("until when is it served?"), "{findings}");
+    run_rejected(
+        &mut app,
+        &format!("set-record {product} --served_until=soon"),
+    );
+}
+
+#[test]
+fn a_made_document_holds_what_the_table_of_the_page_leaves_out() {
+    let folder = std::env::temp_dir().join(format!("open-eqms-rest-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let name = folder.to_string_lossy().replace('\\', "/");
+    let mut app = DemoApp::new();
+    run_ok(
+        &mut app,
+        "add-record concept-review Snapfit --date=2026-04-02 --result=accepted --findings=\"Rib too thin\" --follow_up=\"Thicken the rib\"",
+    );
+    run_ok(
+        &mut app,
+        &format!("make-documents concepts --folder={name}"),
+    );
+    let made = folder
+        .join("02_APQP_Product_Design")
+        .join("Concept_Selection.md");
+    let text = std::fs::read_to_string(made).unwrap();
+    for expected in [
+        "the rest of each record",
+        "| Findings | Rib too thin |",
+        "| Next step | Thicken the rib |",
+    ] {
+        assert!(text.contains(expected), "{expected}\n{text}");
+    }
+    assert_eq!(text.matches("\n## Concept reviews\n").count(), 1, "{text}");
+    // The one HTML file holds them too.
+    let (html, _) = app.export_html().unwrap();
+    assert!(
+        html.contains("the rest of each record") && html.contains("<td>Thicken the rib</td>"),
+        "the export leaves the longer fields out"
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn an_uncertainty_budget_and_a_sampling_plan_are_counted_from_their_records() {
+    let mut app = DemoApp::new();
+    for line in [
+        "add-record uncertainty-component Gauge --budget=\"Diameter, micrometer\" --given=certificate --value=0.004 --k=2 --unit=mm",
+        "add-record uncertainty-component Reading --budget=\"Diameter, micrometer\" --given=repeatability --value=0.003 --readings=1 --tolerance=0.05",
+        "add-record uncertainty-component Step --budget=\"Height, caliper\" --given=resolution --value=0.02 --tolerance=0.03",
+    ] {
+        run_ok(&mut app, line);
+    }
+    let page = app.page("uncertainty", None).unwrap();
+    let results = page
+        .tables
+        .iter()
+        .find(|table| table.title == "Uncertainty of each measurement")
+        .unwrap();
+    let shown = format!("{:?}", results.rows);
+    // sqrt(0.002^2 + 0.003^2) = 0.003606; U = 0.007211; left = 0.05 - 2 U = 0.0356.
+    for expected in ["Diameter, micrometer", "0.0036", "0.0072", "0.0356"] {
+        assert!(shown.contains(expected), "{expected}: {shown}");
+    }
+    let findings = format!("{:?}", page.findings);
+    assert!(
+        findings.contains("No repeatability") && findings.contains("Height, caliper"),
+        "{findings}"
+    );
+    assert_eq!(page.charts.len(), 1);
+
+    for line in [
+        "add-record sampling-plan \"Seal rings\" --sample=50 --accept=1 --aql=1 --ltpd=5",
+        "add-record sampling-plan \"Clips\" --lot=10 --sample=3 --accept=0 --aql=20",
+    ] {
+        run_ok(&mut app, line);
+    }
+    let page = app.page("acceptancesampling", None).unwrap();
+    let plans = page
+        .tables
+        .iter()
+        .find(|table| table.title == "What each plan lets through")
+        .unwrap();
+    let shown = format!("{:?}", plans.rows);
+    // 91.1 % at 1 % defective, 27.9 % at 5 %; 56/120 of the small lot.
+    for expected in ["91.1 %", "27.9 %", "46.7 %"] {
+        assert!(shown.contains(expected), "{expected}: {shown}");
+    }
+    let findings = format!("{:?}", page.findings);
+    assert!(
+        findings.contains("Poor lots get through") && findings.contains("Good lots are rejected")
+    );
+    assert_eq!(page.charts[0].points.len(), 21);
+
+    let id = plans.rows[0].id.clone();
+    for line in [
+        "add-record sampling-plan Bad --sample=5 --accept=5".to_owned(),
+        "add-record sampling-plan Bad --sample=2.5 --accept=0".to_owned(),
+        "add-record sampling-plan Bad --lot=3 --sample=5 --accept=0".to_owned(),
+        format!("set-record {id} --accept=80"),
+    ] {
+        run_rejected(&mut app, &line);
+    }
+}
+
+#[test]
+fn a_component_of_uncertainty_takes_its_spread_from_a_study_of_the_gauge() {
+    let mut app = DemoApp::new();
+    run_ok(
+        &mut app,
+        r#"add-msa-study "Thermocouple study" --appraisers=2 --parts=3 --trials=2 --date=2026-12-01 --tolerance=60 --values="10 12 20 21 30 30 11 12 20 22 31 29""#,
+    );
+    let study = app.page("msa", None).unwrap().first_row().unwrap();
+    run_ok(
+        &mut app,
+        &format!("add-record uncertainty-component Repeatability --budget=Temperature --given=repeatability --study={study}"),
+    );
+    let page = app.page("uncertainty", None).unwrap();
+    let shown = format!("{:?}", page.tables);
+    // Average range 8/6, times K1 = 0.8862 for two trials: 1.18.
+    assert!(shown.contains("\"1.18\""), "{shown}");
+    assert!(
+        shown.contains(&format!("Gage R&R {study} of 2026-12-01")),
+        "{shown}"
+    );
+    assert!(!format!("{:?}", page.findings).contains("No repeatability"));
+
+    let id = page.tables[0].rows[0].id.clone();
+    // The form offers the studies; a correction starts from the one the component names.
+    let offered = format!("(\"{study}\", \"{study} Gage R&R: Thermocouple study\")");
+    let form = app
+        .easy_form(None, "New uncertainty component", false)
+        .unwrap();
+    assert!(format!("{form:?}").contains(&offered), "{form:?}");
+    let form = app.easy_form(Some(&id), "Correct record", false).unwrap();
+    let kept = format!("default: \"{study}\"");
+    assert!(format!("{form:?}").contains(&offered), "{form:?}");
+    assert!(format!("{form:?}").contains(&kept), "{form:?}");
+    for line in [
+        format!("add-record uncertainty-component Two --budget=T --given=repeatability --value=1 --study={study}"),
+        format!("add-record uncertainty-component Two --budget=T --given=certificate --study={study}"),
+        "add-record uncertainty-component Two --budget=T --given=repeatability --study=q-9999".to_owned(),
+        "add-record uncertainty-component Two --budget=T".to_owned(),
+        format!("set-record {id} --value=2"),
+        format!("set-record {id} --given=standard"),
+    ] {
+        run_rejected(&mut app, &line);
+    }
+    // Typed by hand again: the study is taken away with the value given.
+    run_ok(&mut app, &format!("set-record {id} --study=- --value=2"));
+}
+
+#[test]
+fn a_delivery_checked_by_a_sampling_plan_passes_or_fails_by_it() {
+    let mut app = DemoApp::new();
+    run_ok(
+        &mut app,
+        "add-record sampling-plan Seals --sample=50 --accept=1",
+    );
+    let plan = app
+        .page("acceptancesampling", None)
+        .unwrap()
+        .first_row()
+        .unwrap();
+    let base = format!(
+        "add-receiving-inspection Seal --supplier=\"Supplier A\" --date=2026-12-01 --plan={plan}"
+    );
+    let said = run_ok(&mut app, &format!("{base} --delivered=1000 --defective=1"));
+    assert!(said.contains("50 of 1000 checked, accepted"), "{said}");
+    let said = run_ok(
+        &mut app,
+        &format!("{base} --delivered=1000 --defective=2 --findings=\"Two cut seals\""),
+    );
+    assert!(said.contains("rejected"), "{said}");
+    // A delivery smaller than the sample is checked whole.
+    let said = run_ok(&mut app, &format!("{base} --delivered=20 --defective=0"));
+    assert!(said.contains("20 of 20 checked"), "{said}");
+    for line in [
+        format!("{base} --delivered=1000 --defective=2"),
+        format!("{base} --delivered=1000 --defective=2 --result=accepted --findings=x"),
+        format!("{base} --delivered=1000 --checked=10 --defective=0"),
+        format!("{base} --delivered=1000"),
+        "add-receiving-inspection Seal --supplier=A --date=2026-12-01 --delivered=5 --checked=5 --defective=6 --result=accepted".to_owned(),
+    ] {
+        run_rejected(&mut app, &line);
+    }
+    let form = app.easy_form(None, "Receiving inspection", false).unwrap();
+    assert!(format!("{form:?}").contains(&format!("{plan} Seals")));
+}
+
+#[test]
+fn a_chart_by_batch_takes_each_batch_as_a_subgroup() {
+    let mut app = quality_app();
+    let record = |app: &mut DemoApp, value: &str, batch: &str| {
+        let batch = if batch.is_empty() {
+            String::new()
+        } else {
+            format!(" --sample={batch}")
+        };
+        run_ok(
+            app,
+            &format!("record-value q-0012 {value} --basis=measured --reference=gauge{batch}"),
+        );
+    };
+    // Without batches the view says what it needs and shows the single values.
+    record(&mut app, "24", "");
+    record(&mut app, "25", "");
+    let page = app.page("spc-batch", Some("q-0012")).unwrap();
+    assert!(format!("{:?}", page.findings).contains("batch or part"));
+    assert_eq!(page.charts[0].points.len(), 2);
+
+    for (value, batch) in [
+        ("23", "B1"),
+        ("25", "B1"),
+        ("24", "B1"),
+        ("26", "B2"),
+        ("24", "B2"),
+        ("25", "B2"),
+        ("24", "B3"),
+        ("24", "B3"),
+        ("27", "B3"),
+        ("25", "B4"),
+    ] {
+        record(&mut app, value, batch);
+    }
+    let page = app.page("spc-batch", Some("q-0012")).unwrap();
+    // Three batches of three; the means are 24, 25 and 25.
+    assert_eq!(page.charts[0].points, [24.0, 25.0, 25.0]);
+    assert_eq!(page.charts[0].labels, ["B1", "B2", "B3"]);
+    assert_eq!(page.charts[1].points, [2.0, 2.0, 3.0]);
+    let said = format!("{:?}", page.findings);
+    assert!(said.contains("B4 has 1 values, not 3"), "{said}");
+    assert!(said.contains("2 values have no batch or part"), "{said}");
+    assert!(said.contains("some values are not on the chart"), "{said}");
+}
+
+#[test]
+fn the_method_pages_work_their_figures_out_of_the_records() {
+    let mut app = DemoApp::new();
+    let shown = |app: &mut DemoApp, page: &str| {
+        let page = app.page(page, None).unwrap();
+        format!("{:?} {:?}", page.tables, page.findings)
+    };
+    for line in [
+        // Kano: two say it must be there, one that it delights.
+        r#"add-record kano-answer "Quick clamp" --functional=expect --dysfunctional=dislike"#,
+        r#"add-record kano-answer "quick clamp" --functional=neutral --dysfunctional=dislike"#,
+        r#"add-record kano-answer "Quick clamp" --functional=like --dysfunctional=neutral"#,
+        // Pugh: B is better on the heavier criterion, A is the datum.
+        "add-record pugh-score Cost --decision=Fixture --concept=A --weight=3",
+        "add-record pugh-score Cost --decision=Fixture --concept=B --score=better --weight=3",
+        "add-record pugh-score Weight --decision=Fixture --concept=B --score=worse",
+        // Make or buy: the two meet at 5000 pieces.
+        "add-record make-buy Bracket --make_each=2 --make_fixed=10000 --buy_each=4 --pieces=6000",
+        // A line of two stations; the second is over the takt.
+        "add-record line-task Cut --line=L1 --station=S1 --seconds=40 --takt=50",
+        "add-record line-task Bend --line=L1 --station=S2 --seconds=35",
+        "add-record line-task Deburr --line=L1 --station=S2 --seconds=25",
+    ] {
+        run_ok(&mut app, line);
+    }
+    let kano = shown(&mut app, "kano");
+    assert!(kano.contains("must-be") && kano.contains("\"3\""), "{kano}");
+    let pugh = shown(&mut app, "conceptselection");
+    assert!(pugh.contains("Text(\"2\")"), "{pugh}");
+    assert!(pugh.contains("A is scored on 1 of 2 criteria"), "{pugh}");
+    let made = shown(&mut app, "makebuy");
+    assert!(made.contains("make above 5000 pieces"), "{made}");
+    assert!(
+        made.contains("22000.00") && made.contains("24000.00"),
+        "{made}"
+    );
+    let line = shown(&mut app, "linebalancing");
+    // 100 s of work at two stations of which the slower takes 60 s.
+    assert!(line.contains("83 %"), "{line}");
+    assert!(
+        line.contains("L1, S2: 60 s against a takt of 50 s"),
+        "{line}"
+    );
+
+    // A market and what was said to apply there.
+    run_ok(&mut app, r#"add-record market "Northern market""#);
+    let before = shown(&mut app, "markets");
+    assert!(before.contains("nothing has been reviewed"), "{before}");
+    let market = app.page("markets", None).unwrap().first_row().unwrap();
+    for (name, rest) in [
+        ("Marking", "--status=gap"),
+        ("Labelling", "--status=compliant"),
+        ("Declaration", "--status=compliant --evidence=DoC-1"),
+    ] {
+        let said = run_ok(
+            &mut app,
+            &format!("add-record compliance-requirement {name} --market={market}"),
+        );
+        let id = said
+            .split_whitespace()
+            .find(|word| word.starts_with("q-"))
+            .unwrap()
+            .trim_end_matches([':', ','])
+            .to_owned();
+        for part in rest.split_whitespace() {
+            match part.strip_prefix("--status=") {
+                Some(status) => run_ok(&mut app, &format!("set-record-status {id} {status}")),
+                None => run_ok(&mut app, &format!("set-record {id} {part}")),
+            };
+        }
+    }
+    let gaps = shown(&mut app, "markets");
+    assert!(
+        gaps.contains("a gap") && gaps.contains("no evidence named"),
+        "{gaps}"
+    );
+    assert!(!gaps.contains("Text(\"Declaration\")"), "{gaps}");
+
+    // Breakdowns on three days, ten days apart.
+    run_ok(&mut app, r#"add-equipment "Press 1" --location=Hall"#);
+    for (minutes, date) in [(30, "2026-11-01"), (60, "2026-11-11"), (90, "2026-11-21")] {
+        run_ok(
+            &mut app,
+            &format!("report-downtime asset-0001 {minutes} --reason=breakdown --date={date}"),
+        );
+    }
+    let machines = shown(&mut app, "maintenance");
+    assert!(
+        machines.contains("Reliability") && machines.contains("10.0"),
+        "{machines}"
+    );
+    assert!(app.page("maintenance", Some("asset-0001")).is_ok());
+}
+
+#[test]
+fn the_design_flow_and_maintenance_sheets_follow_from_their_records() {
+    let mut app = DemoApp::new();
+    let shown = |app: &mut DemoApp, page: &str| {
+        let page = app.page(page, None).unwrap();
+        format!("{:?} {:?}", page.tables, page.findings)
+    };
+    for line in [
+        r#"add-record customer-need "Opens with one hand" --importance=5 --product=Box"#,
+        r#"add-record value-function "Holds the lid" --product=Box --importance=3 --cost=60"#,
+        r#"add-record value-function "Carries load" --product=Box --importance=7 --cost=40"#,
+        r#"add-record dvp-item "Drop test" --product=Box --requirement="survives 1 m" --due=2026-10-01"#,
+        r#"add-record standard-profile "L 40x40x4" --stock_length=1000 --mass=2.42 --price=10"#,
+        r#"add-record kanban-loop Lid --demand=100 --lead=2 --container=50 --safety=10 --cards=3"#,
+        r#"add-record criticality "Press 1" --safety=low --quality=high --delivery=low"#,
+        r#"add-record criticality "Fan" --safety=low --quality=low --delivery=low"#,
+        r#"add-record rcm-item "Guard switch stuck" --equipment="Press 1" --hidden=yes"#,
+        r#"add-record rcm-item "Bearing worn" --equipment="Press 1" --consequence=operational --monitorable=yes"#,
+    ] {
+        run_ok(&mut app, line);
+    }
+    let voc = shown(&mut app, "voc");
+    assert!(voc.contains("not yet turned into a requirement"), "{voc}");
+    let value = shown(&mut app, "valueanalysis");
+    // 30 % of the importance for 60 % of the cost.
+    assert!(
+        value.contains("0.50") && value.contains("Holds the lid takes 60 %"),
+        "{value}"
+    );
+    let dvp = shown(&mut app, "dvpr");
+    assert!(dvp.contains("no acceptance criterion"), "{dvp}");
+    let due = app.page("duedates", None).unwrap();
+    assert!(format!("{:?}", due.tables).contains("Drop test"));
+
+    let profile = app
+        .page("standardprofiles", None)
+        .unwrap()
+        .first_row()
+        .unwrap();
+    assert!(shown(&mut app, "standardprofiles").contains("no source and date"));
+    run_ok(
+        &mut app,
+        &format!("add-record profile-use Leg --profile={profile} --length=450 --quantity=4"),
+    );
+    let cutting = shown(&mut app, "profilecutting");
+    // Two legs of 450 to a metre: two stock lengths, a tenth offcut, 20 for 2 m at 10.
+    for figure in [
+        "Text(\"1.80\")",
+        "Text(\"10 %\")",
+        "Text(\"20.00\")",
+        "Text(\"4.36\")",
+    ] {
+        assert!(cutting.contains(figure), "{figure}: {cutting}");
+    }
+    let kanban = shown(&mut app, "kanban");
+    assert!(kanban.contains("3 cards, 5 needed"), "{kanban}");
+    let classes = shown(&mut app, "criticality");
+    assert!(
+        classes.contains("Pill(\"A\"") && classes.contains("Pill(\"C\""),
+        "{classes}"
+    );
+    // Press 1 is class A and has failures analysed, so nothing is listed as not analysed.
+    assert!(!classes.contains("no failure analysed"), "{classes}");
+    let rcm = shown(&mut app, "rcm");
+    // Hidden, can hurt, nothing finds or prevents it.
+    assert!(
+        rcm.contains("redesign needed") && rcm.contains("condition-based task"),
+        "{rcm}"
+    );
+    assert!(rcm.contains("no task written"), "{rcm}");
+}
+
+#[test]
+fn knowledge_value_and_the_work_instruction_guides_follow_from_the_records() {
+    let mut app = DemoApp::new();
+    let shown = |app: &mut DemoApp, page: &str| {
+        let page = app.page(page, None).unwrap();
+        format!("{:?} {:?}", page.tables, page.findings)
+    };
+    run_ok(
+        &mut app,
+        r#"add-record know-how "Die wear tears the edge" --skill=Extrusion --replacement_hours=40 --ip=to_protect"#,
+    );
+    let knowhow = app.page("knowhow", None).unwrap().first_row().unwrap();
+    for rest in [
+        "--outcome=worked --saving=500 --saving_evidence=CR-7",
+        "--outcome=not_checked --saving=900",
+    ] {
+        run_ok(
+            &mut app,
+            &format!("add-record know-how-reuse Line --knowhow={knowhow} {rest}"),
+        );
+    }
+    let value = shown(&mut app, "knowhow");
+    assert!(value.contains("Text(\"500\")"), "{value}");
+    assert!(
+        value.contains("900 for") && value.contains("not counted"),
+        "{value}"
+    );
+    assert!(
+        value.contains("40 hours to work out again, 0 can apply it"),
+        "{value}"
+    );
+    assert!(value.contains("not an accounting valuation"), "{value}");
+
+    // Two attempts at the first step, then the third step ahead of the second.
+    for line in [
+        "add-record guide-step Lamp --guide=engineering_automotive --step=1 --verdict=failed",
+        "add-record guide-step Lamp --guide=engineering_automotive --step=1 --verdict=passed --evidence=FR-2",
+        "add-record guide-step Lamp --guide=engineering_automotive --step=3 --verdict=passed --evidence=CP-1",
+        "add-record guide-step Lamp --guide=engineering_automotive --step=4 --verdict=passed",
+    ] {
+        run_ok(&mut app, line);
+    }
+    let guides = shown(&mut app, "guides");
+    assert!(guides.contains("2 of 7"), "{guides}");
+    assert!(guides.contains("not complete"), "{guides}");
+    assert!(guides.contains("no evidence"), "{guides}");
+    assert!(
+        guides.contains("step 3 Geometry, BOM, DFMEA and control plan, while step 2 is not done"),
+        "{guides}"
+    );
+    let refused = run_rejected(
+        &mut app,
+        "add-record guide-step Lamp --guide=business_agile --step=6",
+    );
+    assert!(refused.contains("from 1 to 5"), "{refused}");
+    run_rejected(&mut app, "add-record guide-step Lamp --step=1.5");
+}
+
+#[test]
+fn what_is_made_for_a_recipient_holds_only_what_that_one_may_be_sent() {
+    let mut app = DemoApp::new();
+    let send = |app: &mut DemoApp, line: &str| {
+        cli::run_command(app, &cli::split_command_line(line).unwrap())
+    };
+    let first =
+        |app: &mut DemoApp, page: &str| app.page(page, None).unwrap().tables[0].rows[0].id.clone();
+    run_ok(&mut app, "add-record supplier \"Shown Supplier\"");
+    let shown = first(&mut app, "suppliers");
+    run_ok(&mut app, "add-record supplier \"Secret Supplier\"");
+    run_ok(&mut app, "add-record supplier \"Forgotten Supplier\"");
+    let ids = app.page("suppliers", None).unwrap().tables[0]
+        .rows
+        .iter()
+        .map(|row| row.id.clone())
+        .collect::<Vec<_>>();
+    let (secret, forgotten) = (ids[1].clone(), ids[2].clone());
+    run_ok(
+        &mut app,
+        &format!("add-record classification {shown} --level=public"),
+    );
+    run_ok(
+        &mut app,
+        &format!("add-record classification {secret} --level=trade_secret"),
+    );
+
+    // Who it is for has to be said, and only a known recipient is taken.
+    let without = send(&mut app, "report page suppliers");
+    assert_eq!(without.exit_code, 2);
+    assert!(
+        without.stderr.contains("needs --for="),
+        "{}",
+        without.stderr
+    );
+    let unknown = send(&mut app, "report page suppliers --for=everyone");
+    assert!(
+        unknown.stderr.contains("nothing is made for"),
+        "{}",
+        unknown.stderr
+    );
+
+    // Each recipient gets the records of the levels allowed to it, and no others.
+    let names = |app: &mut DemoApp, to: &str| {
+        let (json, _) = app.sending_to(to, |app| app.export_container()).unwrap();
+        ["Shown", "Secret", "Forgotten"]
+            .into_iter()
+            .filter(|name| json.contains(&format!("{name} Supplier")))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&mut app, "owner"), ["Shown", "Secret", "Forgotten"]);
+    // Not classified counts as internal.
+    assert_eq!(names(&mut app, "inside"), ["Shown", "Forgotten"]);
+    assert_eq!(names(&mut app, "partner"), ["Shown"]);
+    assert_eq!(names(&mut app, "outside"), ["Shown"]);
+    // Nothing is missing afterwards.
+    assert_eq!(app.page("suppliers", None).unwrap().tables[0].rows.len(), 3);
+
+    // The history and the one HTML file hold no more than the container.
+    let (html, _) = app.sending_to("outside", |app| app.export_html()).unwrap();
+    assert!(html.contains("Shown Supplier"));
+    assert!(!html.contains("Secret Supplier") && !html.contains("Forgotten Supplier"));
+    assert!(html.contains("Made for: outside. Records left out by their classification: 2."));
+
+    // A file says who it was made for, and a record that is left out says why.
+    let file = std::env::temp_dir().join(format!("open-eqms-for-{}.pdf", std::process::id()));
+    let said = send(
+        &mut app,
+        &format!(
+            "report page suppliers --file={} --for=partner",
+            file.display()
+        ),
+    );
+    assert_eq!(said.exit_code, 0, "{}", said.stderr);
+    assert!(
+        said.stdout.contains("Made for: partner."),
+        "{}",
+        said.stdout
+    );
+    let text = pdf_text(&std::fs::read(&file).unwrap());
+    assert!(text.contains("Shown Supplier"), "{text}");
+    assert!(!text.contains("Secret Supplier"), "{text}");
+    assert!(text.contains("Made for: partner."), "{text}");
+    std::fs::remove_file(&file).ok();
+    let refused = send(
+        &mut app,
+        &format!("make-outgoing questionnaire {forgotten} --for=outside"),
+    );
+    assert_eq!(refused.exit_code, 1);
+    assert!(
+        refused
+            .stderr
+            .contains("is classified not classified: it is not made for outside"),
+        "{}",
+        refused.stderr
+    );
+
+    // The latest classification holds; a classification is added, never corrected; only a
+    // record that is here is classified, and an AI does not do it.
+    run_ok(
+        &mut app,
+        &format!("add-record classification {secret} --level=external --reason=released"),
+    );
+    assert_eq!(names(&mut app, "partner"), ["Shown", "Secret"]);
+    let mark = first(&mut app, "classification");
+    assert!(
+        run_rejected(&mut app, &format!("set-record {mark} --level=public"))
+            .contains("enter a new one")
+    );
+    assert!(
+        run_rejected(&mut app, "add-record classification q-9999 --level=public")
+            .contains("not a record here")
+    );
+    assert!(
+        run_rejected(&mut app, &format!("add-record classification {shown}"))
+            .contains("--level is required")
+    );
+    let line = format!("add-record classification {forgotten} --level=public");
+    assert!(crate::session::ai_refusal(&app, &line).is_some());
+
+    // A classification goes with its record into another program, and names it there.
+    let (json, _) = app
+        .sending_to("partner", |app| app.export_container())
+        .unwrap();
+    let mut there = DemoApp::new();
+    run_ok(&mut there, "add-record supplier \"Already Here\"");
+    for command in crate::container_import::commands_of_text(&json).unwrap() {
+        let output = cli::run_command(&mut there, &command);
+        assert_eq!(output.exit_code, 0, "{command:?}: {}", output.stderr);
+    }
+    let (again, _) = there
+        .sending_to("partner", |app| app.export_container())
+        .unwrap();
+    assert!(again.contains("Shown Supplier") && again.contains("Secret Supplier"));
+    assert!(!again.contains("Already Here"), "{again}");
+}
+
+#[test]
+fn a_connected_ai_is_not_shown_what_is_classified_to_stay_with_few() {
+    let path = temp_journal_path("ai-classified");
+    let _ = std::fs::remove_file(&path);
+    let journal = journal::Journal::at(path.clone());
+    let mut app = DemoApp::new();
+    app.set_ai_lead(true);
+    let person = |app: &mut DemoApp, line: &str| {
+        let (said, ok) = session::run_line(app, &journal, line);
+        assert!(ok, "{line}: {said}");
+        said
+    };
+    let ai = |app: &mut DemoApp, line: &str| session::run_line_for_ai(app, &journal, line);
+    person(&mut app, "add-record supplier \"Shown Supplier\"");
+    person(&mut app, "add-record supplier \"Secret Supplier\"");
+    person(&mut app, "add-requirement \"Secret alloy recipe\"");
+    let ids = |app: &mut DemoApp, page: &str| {
+        app.page(page, None).unwrap().tables[0]
+            .rows
+            .iter()
+            .map(|row| row.id.clone())
+            .collect::<Vec<_>>()
+    };
+    let secret = ids(&mut app, "suppliers")[1].clone();
+    let recipe = ids(&mut app, "requirements")[0].clone();
+
+    // With nothing classified the AI reads everything, as before.
+    assert!(ai(&mut app, "page suppliers")
+        .told
+        .contains("Secret Supplier"));
+    for id in [&secret, &recipe] {
+        person(
+            &mut app,
+            &format!("add-record classification {id} --level=trade_secret"),
+        );
+    }
+    let read = ai(&mut app, "page suppliers");
+    assert!(read.ok, "{}", read.told);
+    assert!(read.told.contains("Shown Supplier"), "{}", read.told);
+    assert!(!read.told.contains("Secret Supplier"), "{}", read.told);
+    let brief = app.for_ai(|app| app.ai_brief()).unwrap();
+    assert!(!brief.contains("alloy recipe"), "{brief}");
+    // The person still reads all of it.
+    assert!(person(&mut app, "page suppliers").contains("Secret Supplier"));
+    assert!(app.ai_brief().unwrap().contains("alloy recipe"));
+
+    // It cannot name a hidden record, make a copy of everything, or learn one from a refusal.
+    let touch = ai(&mut app, &format!("set-record {secret} --country=Nowhere"));
+    assert!(
+        !touch.ok && touch.told.contains("is not shown to an AI"),
+        "{}",
+        touch.told
+    );
+    for line in ["export-database all.db", "export-html all.html --for=owner"] {
+        let run = ai(&mut app, line);
+        assert!(
+            !run.ok && run.told.contains("the person makes it"),
+            "{line}: {}",
+            run.told
+        );
+    }
+    let taken = ai(&mut app, "add-record supplier \"secret supplier\"");
+    assert!(!taken.ok, "{}", taken.told);
+    assert!(taken.shown.contains("already"), "{}", taken.shown);
+    assert!(taken.told.contains("lines left out"), "{}", taken.told);
+    assert!(!taken.told.contains("already"), "{}", taken.told);
+
+    // What it may record it records, on the whole of the records.
+    let before = app.history_last_position();
+    let added = ai(&mut app, "add-requirement \"Water below 30 C\"");
+    assert!(added.ok, "{}", added.told);
+    assert!(app.history_last_position() > before);
+    assert_eq!(ids(&mut app, "requirements").len(), 2);
+    let _ = std::fs::remove_file(&path);
+}
+
+/// The commands of a journal, without the entries that say when they were done.
+fn without_times(journal: &crate::journal::Journal) -> Vec<Vec<String>> {
+    let mut entries = journal.load().unwrap();
+    entries.retain(|entry| entry[0] != crate::journal::TIME_ENTRY);
+    entries
+}
+
+#[test]
+fn what_was_done_keeps_its_time_and_is_kept_beside_the_journal() {
+    let folder = std::env::temp_dir().join(format!("open-eqms-kept-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("records.journal");
+    let journal = crate::journal::Journal::at(path.clone());
+    let database = crate::kept::path_of(&path);
+
+    let mut app = DemoApp::new();
+    for line in [
+        "define-level System 1",
+        "add-record skill Ana --skill=Drying --level=3",
+    ] {
+        let (said, ok) = crate::session::run_line(&mut app, &journal, line);
+        assert!(ok, "{said}");
+    }
+    // Looking at a page in between must not move any clock that a replay does not move.
+    app.page("home", None).unwrap();
+    let (said, ok) = crate::session::run_line(
+        &mut app,
+        &journal,
+        "add-record skill Bo --skill=Drying --level=2",
+    );
+    assert!(ok, "{said}");
+    let marks = app.fact_marks();
+    assert!(marks.0 > 0 && marks.1 > 0, "{marks:?}");
+    let written = app.facts_after((0, 0)).unwrap();
+    assert!(database.is_file());
+    let year = &crate::clock::machine_time()[..4];
+    for record in &written.transactions {
+        assert!(record.edit_timestamp.as_str().starts_with(year));
+    }
+
+    // Opened again: the same times, the same records, nothing to tell.
+    let mut again = DemoApp::new();
+    crate::session::replay_journal(&mut again, &journal).unwrap();
+    assert_eq!(again.facts_after((0, 0)).unwrap(), written);
+    assert_eq!(
+        crate::kept::open(&mut again, &journal),
+        Vec::<String>::new()
+    );
+
+    // The database is gone: made again, and said.
+    std::fs::remove_file(&database).unwrap();
+    let told = crate::kept::open(&mut again, &journal);
+    assert!(
+        told.len() == 1 && told[0].contains("made from the journal"),
+        "{told:?}"
+    );
+
+    // Somebody changes the times in the journal (the first entry names the journal and is
+    // left): the kept records stand, and it is said.
+    let text = std::fs::read_to_string(&path).unwrap();
+    let changed: String = text
+        .lines()
+        .enumerate()
+        .map(|(at, line)| {
+            if at > 0 && line.starts_with("@time\t") {
+                "@time\t2030-01-01T00:00:00Z\n".to_owned()
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect();
+    assert!(changed.contains("2030-01-01"));
+    std::fs::write(&path, &changed).unwrap();
+    let mut other = DemoApp::new();
+    let journal = crate::journal::Journal::at(path.clone());
+    crate::session::replay_journal(&mut other, &journal).unwrap();
+    let told = crate::kept::open(&mut other, &journal);
+    assert!(
+        told.iter().any(|line| line.contains("the kept ones stand")),
+        "{told:?}"
+    );
+    assert_eq!(
+        other.facts_after((0, 0)).unwrap().transactions,
+        written.transactions
+    );
+
+    // Another journal under the same name: the database is set aside, not written over.
+    std::fs::write(&path, "define-level\tOther\t1\n").unwrap();
+    let journal = crate::journal::Journal::at(path);
+    let mut fresh = DemoApp::new();
+    crate::session::replay_journal(&mut fresh, &journal).unwrap();
+    let told = crate::kept::open(&mut fresh, &journal);
+    assert!(
+        told.iter().any(|line| line.contains("set aside as")),
+        "{told:?}"
+    );
+    assert!(folder.join("records.set-aside-1.db").is_file());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn what_is_past_its_date_is_listed_until_it_is_finished() {
+    let mut app = DemoApp::new();
+    for line in [
+        "add-record capa Seal --due=2026-03-01 --owner=Ana",
+        "add-record capa Cap --due=2026-05-20",
+        "add-record capa Far --due=2027-01-01",
+        "add-record supplier Acme --next=2026-01-15",
+        "add-record certification Welding --skill=Welding --result=passed --next=2026-02-01",
+        "add-record certification Welding --skill=Welding --result=passed --next=2027-02-01",
+    ] {
+        run_ok(&mut app, line);
+    }
+    app.set_today("2026-05-10");
+    let cell = |page: &crate::view_model::Page, table: usize| -> String {
+        format!("{:?}", page.tables[table].rows)
+    };
+    let page = app.page("duedates", None).unwrap();
+    let (late, soon) = (cell(&page, 0), cell(&page, 1));
+    for expected in ["Seal", "70 late", "Ana", "Acme", "115 late"] {
+        assert!(late.contains(expected), "{expected}: {late}");
+    }
+    assert!(soon.contains("Cap") && soon.contains("in 10"), "{soon}");
+    // The later certificate replaces the earlier one.
+    assert!(!late.contains("Welding") && !soon.contains("Welding"));
+    assert!(!late.contains("Far") && !soon.contains("Far"));
+    assert!(format!("{:?}", page.findings).contains("nobody named"));
+
+    // Finished: gone from the list.
+    let seal = page.tables[0]
+        .rows
+        .iter()
+        .find(|row| format!("{:?}", row.cells).contains("Seal"))
+        .unwrap()
+        .id
+        .clone();
+    let picked = app.page("duedates", Some(&seal)).unwrap();
+    assert!(picked
+        .detail
+        .is_some_and(|detail| detail.title.contains(&seal)));
+    run_ok(&mut app, &format!("set-record-status {seal} closed"));
+    let page = app.page("duedates", None).unwrap();
+    assert!(!cell(&page, 0).contains("Seal"));
+
+    // A day can be asked for, and a report names the day it was made on.
+    let ahead = app.page("duedates", Some("2027-01-15")).unwrap();
+    assert!(cell(&ahead, 0).contains("Far"));
+    let (_, report) = app.report("page", "duedates", None).unwrap();
+    let (source, _) = crate::pdf::trace_in(&report).unwrap();
+    assert!(source.contains("2026-05-10"), "{source}");
+    app.set_today("2026-09-01");
+    assert_eq!(app.report_of_source(&source).unwrap(), report);
+}
+
+#[test]
+fn a_business_case_is_put_together_from_the_records_in_five_cases() {
+    let folder = std::env::temp_dir().join(format!("open-eqms-case-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut app = DemoApp::new();
+    for line in [
+        "add-record project Housing --owner=Person-A",
+        "add-record cost-model Housing --material=2 --labour=1 --price=8 --fixed=1000 --volume=500",
+    ] {
+        run_ok(&mut app, line);
+    }
+    app.make_documents(&folder.to_string_lossy(), Some("business_case"))
+        .unwrap();
+    let file = folder
+        .join("00_Project_Management")
+        .join("Business_Case.md");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut from = 0;
+    for case in [
+        "## Strategic case",
+        "## Economic case",
+        "## Commercial case",
+        "## Financial case",
+        "## Management case",
+    ] {
+        let at = text[from..]
+            .find(case)
+            .unwrap_or_else(|| panic!("{case} is missing or out of order\n{text}"));
+        from += at;
+    }
+    // 1000 / (8 - 3) = 200 pieces, taken from the records; what is not entered is said.
+    for expected in [
+        "| 200 |",
+        "pays off",
+        "without machine, overheads",
+        "estimates",
+        "Nothing recorded yet.",
+    ] {
+        assert!(text.contains(expected), "{expected}\n{text}");
+    }
+    assert!(file.with_extension("pdf").is_file());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn documents_that_leave_the_company_hold_only_what_the_receiver_is_meant_to_read() {
+    let folder = std::env::temp_dir().join(format!("open-eqms-outgoing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let name = folder.to_string_lossy().replace('\\', "/");
+    let mut app = DemoApp::new();
+    let first_of =
+        |app: &mut DemoApp, page: &str| app.page(page, None).unwrap().tables[0].rows[0].id.clone();
+    run_ok(
+        &mut app,
+        "add-record supplier \"Supplier A\" --country=Nowhere --contact=\"Quality desk\" --rating=c --ppm=987",
+    );
+    let supplier = first_of(&mut app, "suppliers");
+
+    // With nothing to ask for, no request is made.
+    let said = run_rejected(
+        &mut app,
+        &format!("make-outgoing rfq {supplier} --folder={name}"),
+    );
+    assert!(said.contains("nothing to ask"), "{said}");
+    run_ok(
+        &mut app,
+        &format!("add-record sourcing \"Aluminium bar\" --supplier={supplier} --lead_time=41"),
+    );
+    run_ok(&mut app, "add-requirement \"Housing wall thickness 3 mm\"");
+    run_ok(&mut app, "add-requirement \"Lid snap force 20 N\"");
+    run_ok(&mut app, "add-ppap-part P-1 --name=Housing");
+
+    // A part with nothing linked would hand over everything, so it is refused.
+    let said = run_rejected(
+        &mut app,
+        &format!("make-outgoing rfq {supplier} --part=P-1 --folder={name}"),
+    );
+    assert!(said.contains("nothing is linked to part P-1"), "{said}");
+    let wall = first_of(&mut app, "requirements");
+    for command in app.link_commands("P-1", &[wall], None).unwrap() {
+        assert_eq!(cli::run_command(&mut app, &command).exit_code, 0);
+    }
+    run_ok(
+        &mut app,
+        &format!("make-outgoing rfq {supplier} --part=P-1 --quantity=500 --by=2027-02-01 --folder={name}"),
+    );
+    let request =
+        std::fs::read_to_string(folder.join(format!("{}_Request_for_Quotation_P-1.md", supplier)))
+            .unwrap();
+    for wanted in [
+        "| Form | FRM-EX-01 |",
+        "Supplier A",
+        "Aluminium bar",
+        "Housing wall thickness",
+        "500",
+        "2027-02-01",
+        "Price per piece",
+    ] {
+        assert!(request.contains(wanted), "{wanted}\n{request}");
+    }
+    // Not the rating of the supplier, its delivery quality, or the requirement of another part.
+    for internal in ["987", "Rating", "PPM", "Lid snap force", "| 41 |"] {
+        assert!(!request.contains(internal), "{internal}\n{request}");
+    }
+    assert!(folder
+        .join(format!("{}_Request_for_Quotation_P-1.pdf", supplier))
+        .is_file());
+
+    run_ok(
+        &mut app,
+        &format!("make-outgoing questionnaire {supplier} --folder={name}"),
+    );
+    let questions =
+        std::fs::read_to_string(folder.join(format!("{}_Supplier_Questionnaire.md", supplier)))
+            .unwrap();
+    assert!(questions.contains("| 1 | Legal name"), "{questions}");
+    assert!(questions.contains("FRM-EX-02"), "{questions}");
+    assert!(!questions.contains("987"), "{questions}");
+
+    // A form classified to stay inside is not made to be sent; a new classification is a
+    // recorded change.
+    run_ok(
+        &mut app,
+        "add-record document Questionnaire --code=FRM-EX-02 --kind=form --classification=confidential",
+    );
+    let line = format!("make-outgoing questionnaire {supplier} --folder={name}");
+    let said = run_rejected(&mut app, &line);
+    assert!(said.contains("classified confidential"), "{said}");
+    let form = first_of(&mut app, "documents");
+    run_ok(
+        &mut app,
+        &format!("set-record {form} --classification=nda_protected"),
+    );
+    run_ok(&mut app, &line);
+    let questions =
+        std::fs::read_to_string(folder.join(format!("{}_Supplier_Questionnaire.md", supplier)))
+            .unwrap();
+    assert!(
+        questions.contains("| Classification | nda protected |"),
+        "{questions}"
+    );
+
+    // A quotation is made from the request of a customer, and never says what the product costs.
+    run_ok(
+        &mut app,
+        "add-record cost-model Housing --material=3.17 --labour=2.29 --price=12.5",
+    );
+    run_ok(
+        &mut app,
+        "add-record quotation \"Housing for the pump\" --customer=\"Customer A\" --product=Housing --quantity=500",
+    );
+    let quotation = first_of(&mut app, "quotations");
+    let line = format!("make-outgoing quotation {quotation} --currency=EUR --folder={name}");
+    let said = run_rejected(&mut app, &line);
+    assert!(said.contains("no price"), "{said}");
+    run_ok(&mut app, &format!("set-record {quotation} --price=12.5"));
+    let said = run_ok(&mut app, &line);
+    assert!(said.contains("feasibility is not assessed"), "{said}");
+    let offer =
+        std::fs::read_to_string(folder.join(format!("{}_Quotation.md", quotation))).unwrap();
+    for wanted in [
+        "Customer A",
+        "Price per piece (EUR)",
+        "| Housing | 500 | 12.50 | 6250 |",
+    ] {
+        assert!(offer.contains(wanted), "{wanted}\n{offer}");
+    }
+    for internal in ["3.17", "2.29", "Material", "Margin"] {
+        assert!(!offer.contains(internal), "{internal}\n{offer}");
+    }
+    run_ok(
+        &mut app,
+        &format!("set-record {quotation} --feasibility=not_feasible"),
+    );
+    let said = run_rejected(&mut app, &line);
+    assert!(said.contains("not feasible"), "{said}");
+
+    // Wrong words are said, and the pages offer the commands.
+    for wrong in [
+        format!("make-outgoing quotation {supplier}"),
+        format!("make-outgoing rfq {supplier} --currency=EUR"),
+        format!("make-outgoing rfq {supplier} --by=tomorrow"),
+        "make-outgoing order q-0001".to_owned(),
+    ] {
+        run_rejected(&mut app, &wrong);
+    }
+    let actions = app.page("suppliers", None).unwrap().actions;
+    assert!(actions
+        .iter()
+        .any(|action| action.command == format!("make-outgoing rfq {supplier}")));
+    // In the window and the browser the button asks what goes into the document.
+    assert_eq!(
+        crate::actions::action_click(&format!("make-outgoing rfq {supplier}")),
+        crate::actions::ActionClick::Form("Request for quotation")
+    );
+    let form = app
+        .easy_form(Some(&supplier), "Request for quotation", false)
+        .unwrap();
+    let part = app
+        .page("ppap", None)
+        .unwrap()
+        .tables
+        .iter()
+        .find(|table| table.title == "Parts")
+        .unwrap()
+        .rows[0]
+        .id
+        .clone();
+    let line = form
+        .command_line(&[part, "20".to_owned(), String::new(), "owner".to_owned()])
+        .unwrap();
+    assert!(
+        run_ok(&mut app, &format!("{line} --folder={name}")).contains("FRM-EX-01"),
+        "{line}"
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn the_recipients_offered_are_the_ones_security_knows() {
+    let offered = crate::scenario::recipients().map(|(name, said)| {
+        assert!(said.starts_with(&format!("{name}: ")), "{said}");
+        name
+    });
+    assert_eq!(offered, open_eqms_security::Clearance::NAMES);
+}
+
+#[test]
+fn a_method_and_a_cleaning_are_judged_by_their_own_values_and_criteria() {
+    let mut app = DemoApp::new();
+    run_ok(
+        &mut app,
+        "add-record analytical-method Assay --r2=0.998 --recovery_low=98 --recovery_high=102 --rsd=2",
+    );
+    for (level, value) in [(1, "2.1"), (2, "3.9"), (3, "6.0"), (4, "8.1"), (5, "9.9")] {
+        run_ok(
+            &mut app,
+            &format!(
+                "add-record method-result assay --test=linearity --level={level} --value={value}"
+            ),
+        );
+    }
+    // Six determinations at one level are a repeatability; three are not an accuracy.
+    for value in ["99", "100", "101", "100", "99", "101"] {
+        run_ok(
+            &mut app,
+            &format!(
+                "add-record method-result Assay --test=repeatability --level=100 --value={value}"
+            ),
+        );
+    }
+    for level in [80, 100, 120] {
+        run_ok(
+            &mut app,
+            &format!(
+                "add-record method-result Assay --test=accuracy --level={level} --value={level}"
+            ),
+        );
+    }
+    let page = app.page("methodvalidation", None).unwrap();
+    let shown = page
+        .tables
+        .iter()
+        .find(|table| table.title == "What the results show")
+        .unwrap();
+    let row = |test: &str| {
+        let row = shown
+            .rows
+            .iter()
+            .find(|row| row.cells[2].plain() == test)
+            .unwrap();
+        (row.cells[3].plain(), row.cells[6].plain())
+    };
+    let (fit, verdict) = row("Linearity");
+    assert_eq!(verdict, "[met]");
+    assert!(
+        fit.contains("r² 0.99908, slope 1.98, intercept 0.06, LOD 0.1826, LOQ 0.5533"),
+        "{fit}"
+    );
+    assert_eq!(
+        row("Repeatability"),
+        ("RSD 0.89 %".to_owned(), "[met]".to_owned())
+    );
+    assert_eq!(row("Accuracy").1, "[too few values]");
+
+    // 0.5 mg a day, 10 mg dose, 100 kg, 2 g: the dose rule is the lowest, 500 mg.
+    run_ok(
+        &mut app,
+        "add-record cleaning-limit Mixer --cleaned=A --following=B --pde=0.5 --previous_dose=10 --batch=100 --dose=2 --surface=100000 --swab=25",
+    );
+    for (position, found) in [("Blade", 80), ("Valve", 120)] {
+        run_ok(
+            &mut app,
+            &format!("add-record cleaning-sample {position} --changeover=mixer --found={found}"),
+        );
+    }
+    let carry = |app: &mut DemoApp| {
+        let page = app.page("cleaningvalidation", None).unwrap();
+        let table = page
+            .tables
+            .iter()
+            .find(|table| table.title == "Carryover allowed")
+            .unwrap();
+        table.rows[0]
+            .cells
+            .iter()
+            .map(crate::view_model::Cell::plain)
+            .collect::<Vec<_>>()
+    };
+    let found = carry(&mut app);
+    assert_eq!(
+        &found[4..],
+        ["25000", "500", "1000", "500", "125", "2", "0", "[within]"]
+    );
+    // A swab that picks up 80 % of what is there: 120 found is 150 on the surface.
+    run_ok(
+        &mut app,
+        "add-record cleaning-sample Seal --changeover=Mixer --found=120 --recovery=80",
+    );
+    assert_eq!(&carry(&mut app)[9..], ["3", "1", "[over the limit]"]);
+    // A swab that is clicked shows the changeover it belongs to, not the first one.
+    run_ok(
+        &mut app,
+        "add-record cleaning-limit Tank --cleaned=C --following=D --batch=50 --dose=1 --surface=5000 --swab=25",
+    );
+    run_ok(
+        &mut app,
+        "add-record cleaning-sample Drain --changeover=Tank --found=1",
+    );
+    let tank = app.page("cleaningsamples", None).unwrap().tables[0]
+        .rows
+        .iter()
+        .find(|row| row.cells.iter().any(|cell| cell.plain() == "Drain"))
+        .unwrap()
+        .id
+        .clone();
+    let picked = app.page("cleaningvalidation", Some(&tank)).unwrap();
+    assert!(picked
+        .tables
+        .iter()
+        .any(|table| table.title == "Swabs: Tank"));
+}
+
+#[test]
+fn a_process_is_followed_through_design_qualification_and_verification() {
+    let mut app = DemoApp::new();
+    for line in QUALITY_SCENARIO.lines() {
+        run_ok(&mut app, line);
+    }
+    run_ok(&mut app, "add-record validated-process Quenching --cpk=1.0");
+    let process = app.page("processvalidation", None).unwrap().tables[0].rows[0]
+        .id
+        .clone();
+    let cells = |app: &mut DemoApp, title: &str| {
+        let page = app.page("processvalidation", None).unwrap();
+        page.tables
+            .iter()
+            .find(|table| table.title == title)
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| {
+                row.cells
+                    .iter()
+                    .map(crate::view_model::Cell::plain)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let state = |app: &mut DemoApp| cells(app, "Where each process stands")[0][6].clone();
+    assert_eq!(state(&mut app), "[design: name what is critical]");
+    run_ok(
+        &mut app,
+        &format!("add-record process-parameter \"Water temperature\" --process={process} --kind=process_parameter --characteristic=\"water temperature\""),
+    );
+    run_ok(
+        &mut app,
+        &format!(
+            "add-record process-parameter Hardness --process={process} --kind=quality_attribute"
+        ),
+    );
+    assert_eq!(state(&mut app), "[qualification: 0 of 3]");
+    let batch = |app: &mut DemoApp, name: &str, date: &str, outcome: &str| {
+        run_ok(
+            app,
+            &format!("add-record qualification-batch {name} --process={process} --date={date} --outcome={outcome}"),
+        );
+    };
+    batch(&mut app, "B1", "2026-03-01", "passed");
+    batch(&mut app, "B2", "2026-03-02", "failed");
+    batch(&mut app, "B3", "2026-03-03", "passed");
+    batch(&mut app, "B4", "2026-03-04", "passed");
+    // A batch before a failed one does not count; a pending one breaks nothing.
+    batch(&mut app, "B6", "2026-03-06", "pending");
+    assert_eq!(state(&mut app), "[qualification: 2 of 3]");
+    batch(&mut app, "B5", "2026-03-05", "passed");
+    assert_eq!(state(&mut app), "[no values to verify]");
+    let record = |app: &mut DemoApp, value: f64| {
+        run_ok(
+            app,
+            &format!("record-value q-0012 {value} --basis=measured --reference=thermocouple"),
+        );
+    };
+    let steady = |at: usize| 25.0 + [0.4, -0.3, 0.1, -0.2][at % 4];
+    for at in 0..30 {
+        record(&mut app, steady(at));
+    }
+    // As on the SPC pages, an index from few values is not yet a verdict.
+    assert_eq!(state(&mut app), "[more values needed]");
+    for at in 30..100 {
+        record(&mut app, steady(at));
+    }
+    assert_eq!(state(&mut app), "[verified]");
+    let critical = cells(&mut app, "Critical attributes and parameters");
+    assert_eq!(critical[0][4], "100");
+    assert_eq!(critical[0][8], "[in control]");
+    assert_eq!(critical[1][8], "[no values]");
+    record(&mut app, 31.0);
+    assert_eq!(state(&mut app), "[look at 1 of 1]");
+    assert_eq!(
+        cells(&mut app, "Critical attributes and parameters")[0][8],
+        "[outside limits]"
+    );
+    // Every row picks its process, so a click never leaves the page.
+    let page = app.page("processvalidation", None).unwrap();
+    for table in &page.tables {
+        for row in &table.rows {
+            assert!(app.page("processvalidation", Some(&row.id)).is_ok());
+        }
+    }
+}
+
+#[test]
+fn a_computerized_system_is_asked_for_what_its_risk_needs() {
+    let mut app = DemoApp::new();
+    run_ok(
+        &mut app,
+        "add-record computerized-system \"Label printer\" --risk=low --version=2.0 --next=2000-01-01",
+    );
+    let system = app.page("systemvalidation", None).unwrap().tables[0].rows[0]
+        .id
+        .clone();
+    let cells = |app: &mut DemoApp| {
+        let page = app.page("systemvalidation", None).unwrap();
+        page.tables
+            .iter()
+            .find(|table| table.title == "Evidence of each system")
+            .unwrap()
+            .rows[0]
+            .cells
+            .iter()
+            .map(crate::view_model::Cell::plain)
+            .collect::<Vec<_>>()
+    };
+    let done = |app: &mut DemoApp, activity: &str, date: &str, rest: &str| {
+        run_ok(
+            app,
+            &format!("add-record system-assurance Done --system={system} --activity={activity} --date={date} {rest}"),
+        );
+    };
+    assert_eq!(
+        cells(&mut app)[3],
+        "[to do: requirements, risk assessment, testing]"
+    );
+    done(&mut app, "requirements", "2026-01-10", "--outcome=passed");
+    done(
+        &mut app,
+        "risk_assessment",
+        "2026-01-11",
+        "--outcome=passed",
+    );
+    // For a low impact the supplier's assessment serves as the testing.
+    done(
+        &mut app,
+        "supplier_assessment",
+        "2026-01-12",
+        "--outcome=passed --version=2.0",
+    );
+    assert_eq!(cells(&mut app)[3], "[review overdue]");
+    run_ok(&mut app, &format!("set-record {system} --next=2999-01-01"));
+    assert_eq!(cells(&mut app)[3], "[evidence complete]");
+    // A change after the test is said, and so is a version no test was made of.
+    done(&mut app, "change", "2026-02-01", "");
+    assert_eq!(cells(&mut app)[3], "[changed since tested]");
+    assert!(cells(&mut app)[5].contains("change 2026-02-01"));
+    run_ok(&mut app, &format!("set-record {system} --version=3.0"));
+    assert_eq!(cells(&mut app)[3], "[to do: testing]");
+    assert!(cells(&mut app)[5].contains("version 3.0 is not tested"));
+    // A higher impact asks for scripted testing, an approval, and what records need.
+    run_ok(
+        &mut app,
+        &format!("set-record {system} --risk=high --electronic_records=yes"),
+    );
+    done(
+        &mut app,
+        "scripted_testing",
+        "2026-03-01",
+        "--outcome=failed --version=3.0",
+    );
+    assert_eq!(cells(&mut app)[3], "[failed: scripted testing]");
+    done(
+        &mut app,
+        "scripted_testing",
+        "2026-03-05",
+        "--outcome=passed --version=3.0",
+    );
+    assert_eq!(
+        cells(&mut app)[3],
+        "[to do: release approval, audit trail and access, restore test]"
+    );
+    for activity in ["release_approval", "audit_trail_and_access", "restore_test"] {
+        done(&mut app, activity, "2026-03-06", "--outcome=passed");
+    }
+    assert_eq!(cells(&mut app)[3], "[evidence complete]");
+    assert_eq!(cells(&mut app)[5], "");
+    run_ok(&mut app, &format!("set-record-status {system} retired"));
+    assert_eq!(cells(&mut app)[3], "[retired]");
+}
+
+#[test]
+fn oee_is_counted_from_shifts_stops_scrap_and_what_is_entered() {
+    let mut app = DemoApp::new();
+    run_ok(&mut app, "add-equipment \"Press 4\"");
+    let machine = app.page("objecttimeline", None).unwrap().tables[0].rows[0]
+        .id
+        .strip_prefix("machine~")
+        .unwrap()
+        .to_owned();
+    run_ok(
+        &mut app,
+        &format!("add-production-order \"Covers\" --product=Cover --quantity=50000 --due=2026-12-31 --machine={machine}"),
+    );
+    let order = app.page("production", None).unwrap().tables[0].rows[0]
+        .id
+        .clone();
+    run_ok(
+        &mut app,
+        &format!(
+            "report-shift {order} --date=2026-12-01 --shift=1 --outcome=realised --quantity=19271"
+        ),
+    );
+    run_ok(
+        &mut app,
+        &format!("report-scrap {order} 423 --reason=process --date=2026-12-01"),
+    );
+    for (minutes, reason) in [(30, "planned_stop"), (47, "breakdown")] {
+        run_ok(
+            &mut app,
+            &format!("report-downtime {machine} {minutes} --reason={reason} --date=2026-12-01"),
+        );
+    }
+    let cells = |app: &mut DemoApp, title: &str| {
+        let page = app.page("oee", None).unwrap();
+        page.tables
+            .iter()
+            .find(|table| table.title == title)
+            .map(|table| {
+                table
+                    .rows
+                    .iter()
+                    .map(|row| {
+                        row.cells
+                            .iter()
+                            .map(crate::view_model::Cell::plain)
+                            .collect::<Vec<_>>()
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    // Without a shift length there is no planned time, and so no figure.
+    let days = cells(&mut app, "Day by day");
+    assert_eq!(days[0][10], "");
+    assert!(
+        days[0][11].contains("no shift length is entered"),
+        "{days:?}"
+    );
+    run_ok(
+        &mut app,
+        "add-record oee-standard \"press 4\" --shift_minutes=480 --break_minutes=30 --cycle_seconds=1",
+    );
+    // 480 - 30 - 30 = 420 planned, 373 running.
+    assert_eq!(
+        cells(&mut app, "Each machine")[0],
+        ["Press 4", "1 of 1", "88.8%", "86.1%", "97.8%", "74.8%"]
+    );
+    let lost = cells(&mut app, "Where the planned time went");
+    assert_eq!(lost[0][1..3], ["slower than the ideal cycle", "52"]);
+    assert_eq!(lost[1][1..3], ["stopped: breakdown", "47"]);
+    assert_eq!(lost[2][1..3], ["scrapped pieces", "7"]);
+    // A shift without its pieces leaves its day out of the sum, and says why.
+    run_ok(
+        &mut app,
+        &format!("report-shift {order} --date=2026-12-02 --shift=1 --outcome=partial"),
+    );
+    run_ok(
+        &mut app,
+        &format!("report-downtime {machine} 20 --reason=other --date=2026-12-03"),
+    );
+    run_ok(&mut app, &format!("report-scrap {order} 5 --reason=other"));
+    assert_eq!(cells(&mut app, "Each machine")[0][1], "1 of 2");
+    let page = app.page("oee", None).unwrap();
+    let left = page
+        .findings
+        .iter()
+        .find(|finding| finding.title == "Not counted")
+        .unwrap()
+        .items
+        .join("\n");
+    assert!(left.contains("scrap reports without a date: 1"), "{left}");
+    assert!(left.contains("Press 4, 2026-12-03"), "{left}");
+    // Picking a row of a computed table stays on the page.
+    let row = page
+        .tables
+        .iter()
+        .find(|table| table.title == "Each machine")
+        .unwrap()
+        .rows[0]
+        .id
+        .clone();
+    assert!(app.page("oee", Some(&row)).is_ok());
+    assert!(app.page("oee", Some(&machine)).is_ok());
+    run_rejected(
+        &mut app,
+        &format!("report-scrap {order} 5 --reason=other --date=tomorrow"),
+    );
+}
+
+#[test]
+fn qualification_stands_stage_by_stage_and_says_what_happened_since() {
+    let mut app = DemoApp::new();
+    let stands = |app: &mut DemoApp| {
+        let page = app.page("qualification", None).unwrap();
+        page.tables
+            .iter()
+            .find(|table| table.title == "Where each subject stands")
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| {
+                row.cells
+                    .iter()
+                    .skip(1)
+                    .map(crate::view_model::Cell::plain)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let stage = |app: &mut DemoApp, stage: &str, date: &str, outcome: &str| {
+        run_ok(
+            app,
+            &format!("add-record qualification \"Press 4\" --kind=equipment --stage={stage} --date={date} --outcome={outcome}"),
+        );
+    };
+    stage(&mut app, "dq", "2026-01-10", "passed");
+    stage(&mut app, "iq", "2026-02-10", "passed");
+    stage(&mut app, "oq", "2026-03-10", "failed");
+    assert_eq!(stands(&mut app)[0][5], "[failed: OQ]");
+    stage(&mut app, "oq", "2026-03-20", "passed");
+    assert_eq!(stands(&mut app)[0][5], "[to do: PQ]");
+    stage(&mut app, "pq", "2026-04-10", "passed");
+    assert_eq!(
+        stands(&mut app)[0][..7],
+        [
+            "Press 4",
+            "2026-01-10",
+            "2026-02-10",
+            "2026-03-20",
+            "2026-04-10",
+            "[qualified]",
+            ""
+        ]
+    );
+    // A repair before the last stage asks for nothing; one after it does, and so do a failed
+    // calibration and an implemented change of the same name.
+    run_ok(&mut app, "add-equipment \"Press 4\"");
+    let machine = app.page("objecttimeline", None).unwrap().tables[0].rows[0]
+        .id
+        .strip_prefix("machine~")
+        .unwrap()
+        .to_owned();
+    for (date, kind) in [
+        ("2026-04-01", "corrective"),
+        ("2026-05-01", "corrective"),
+        ("2026-06-01", "preventive"),
+    ] {
+        run_ok(
+            &mut app,
+            &format!("add-maintenance Seal --machine={machine} --kind={kind} --planned={date}"),
+        );
+    }
+    run_ok(
+        &mut app,
+        "add-calibration \"press 4\" --date=2026-07-01 --next=2027-07-01 --result=fail",
+    );
+    run_ok(
+        &mut app,
+        "add-record engineering-change \"New platen\" --part=\"Press 4\" --due=2026-08-01",
+    );
+    let change = app.page("engineeringchanges", None).unwrap().tables[0].rows[0]
+        .id
+        .clone();
+    run_ok(&mut app, &format!("set-record-status {change} implemented"));
+    let since = stands(&mut app)[0][6].clone();
+    assert!(
+        since.contains("corrective maintenance 2026-05-01"),
+        "{since}"
+    );
+    assert!(
+        !since.contains("2026-04-01") && !since.contains("2026-06-01"),
+        "{since}"
+    );
+    assert!(since.contains("failed calibration 2026-07-01"), "{since}");
+    assert!(
+        since.contains("change due 2026-08-01 implemented"),
+        "{since}"
+    );
+    let page = app.page("qualification", None).unwrap();
+    assert!(page
+        .findings
+        .iter()
+        .any(|finding| finding.title == "Consider qualifying again"));
+    // Doing the last stage again answers it; an earlier stage redone alone is told.
+    stage(&mut app, "pq", "2026-09-01", "passed");
+    assert_eq!(stands(&mut app)[0][6], "");
+    stage(&mut app, "iq", "2026-10-01", "passed");
+    assert_eq!(stands(&mut app)[0][5], "[OQ is older than IQ]");
+    // A person's qualification does not go through these stages.
+    run_ok(
+        &mut app,
+        "add-record qualification \"Operator A\" --kind=person --stage=dq",
+    );
+    assert_eq!(stands(&mut app).len(), 1);
+}
+
+#[test]
+fn a_time_line_across_areas_follows_a_line_a_product_a_work_order_and_a_machine() {
+    let mut app = DemoApp::new();
+    let empty = app.page("objecttimeline", None).unwrap();
+    assert!(empty.findings[0].title.starts_with("Nothing to follow yet"));
+    run_ok(&mut app, "add-equipment \"Press 4\"");
+    let listed = app.page("objecttimeline", None).unwrap().tables[0].rows[0]
+        .id
+        .clone();
+    let machine = listed
+        .strip_prefix("machine~")
+        .expect("the machine")
+        .to_owned();
+    run_ok(
+        &mut app,
+        &format!("add-production-order \"Run A\" --product=Housing --quantity=100 --due=2026-12-20 --machine={machine} --work-order=WO-1 --line=\"Line 1\" --start=2026-11-02"),
+    );
+    run_ok(
+        &mut app,
+        &format!("add-maintenance \"Seal change\" --machine={machine} --kind=corrective --planned=2026-12-01"),
+    );
+    run_ok(
+        &mut app,
+        "add-claim \"Leak at the seam\" --customer=Customer-A --received=2026-12-10 --work-order=wo-1 --product=Lid",
+    );
+    let things = app.page("objecttimeline", None).unwrap().tables[0].clone();
+    let id = |kind: &str| {
+        things
+            .rows
+            .iter()
+            .find(|row| row.id.starts_with(&format!("{kind}~")))
+            .unwrap_or_else(|| panic!("no {kind}: {things:?}"))
+            .id
+            .clone()
+    };
+    let events = |app: &mut DemoApp, select: &str| {
+        let page = app.page("objecttimeline", Some(select)).unwrap();
+        let table = page
+            .tables
+            .iter()
+            .find(|table| table.title.starts_with("Events"))
+            .unwrap();
+        table
+            .rows
+            .iter()
+            .map(|row| (row.cells[2].plain(), row.cells[4].plain(), row.id.clone()))
+            .collect::<Vec<_>>()
+    };
+    let said = |found: &[(String, String, String)], what: &str| {
+        found
+            .iter()
+            .find(|(text, _, _)| text.contains(what))
+            .map(|(_, why, _)| why.clone())
+    };
+    // The machine: its order, its maintenance and the claim of its work order, newest first.
+    let of_machine = events(&mut app, &id("machine"));
+    assert_eq!(said(&of_machine, "Run A").as_deref(), Some("same machine"));
+    assert_eq!(
+        said(&of_machine, "Seal change").as_deref(),
+        Some("same machine")
+    );
+    assert_eq!(
+        said(&of_machine, "Leak").as_deref(),
+        Some("same work order")
+    );
+    assert!(of_machine[0].0.contains("Leak"), "{of_machine:?}");
+    // Every month from the first event to the last has its bar, also one with nothing in it.
+    let chart = app
+        .page("objecttimeline", Some(&id("machine")))
+        .unwrap()
+        .charts
+        .remove(0);
+    assert_eq!(chart.labels, ["2026-11", "2026-12"]);
+    // The line and the work order find the same order and the machine it ran on.
+    for kind in ["line", "workorder"] {
+        let found = events(&mut app, &id(kind));
+        assert!(said(&found, "Run A").is_some(), "{kind}: {found:?}");
+        assert!(said(&found, "Seal change").is_some(), "{kind}: {found:?}");
+    }
+    // A lane alone, and one event with its day.
+    let lane = events(&mut app, &format!("{}~maintenance", id("machine")));
+    assert_eq!(lane.len(), 1, "{lane:?}");
+    assert_eq!(
+        events(&mut app, &format!("{}~all", id("machine"))),
+        of_machine
+    );
+    let picked = app
+        .page("objecttimeline", Some(&of_machine[0].2))
+        .unwrap()
+        .detail
+        .expect("the event");
+    assert!(picked.title.contains("Leak"), "{}", picked.title);
+    assert!(app.page("objecttimeline", Some("line~q-9999")).is_err());
+    assert!(app
+        .page("objecttimeline", Some(&format!("{}~weather", id("line"))))
+        .is_err());
 }

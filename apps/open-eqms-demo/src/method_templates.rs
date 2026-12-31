@@ -44,7 +44,7 @@ pub const METHODS: [Method; 10] = [
         id: "effects",
         title: "Main effects (two-level experiment)",
         group: "Engineering",
-        use_for: "For each factor with two levels, how far the mean result moves from its low to its high level, largest first.",
+        use_for: "For each factor with two levels, how far the mean result moves from its low to its high level, largest first, with its p; and the interaction of every pair of factors (does the effect of one depend on the level of the other).",
         needs: "a numeric result and columns with two values each",
     },
     Method {
@@ -740,6 +740,8 @@ fn effects(
                 figure(mean(&low)),
                 figure(mean(&high)),
                 figure(mean(&high) - mean(&low)),
+                welch(&low, &high).map_or("-".to_owned(), |(t, df)| p_text(p_of_t(t, df))),
+                interval(&low, &high),
             ],
         ));
     }
@@ -768,13 +770,16 @@ fn effects(
             "Mean at low",
             "Mean at high",
             "Effect",
+            "p",
+            "95 % interval",
         ],
         lines.into_iter().map(|(_, line)| line).collect(),
     ));
     done.notes.push(
-        "The effect is the mean result at the second value of the factor less the mean at the first (in alphabetical order)."
+        "The effect is the mean result at the second value of the factor less the mean at the first (in alphabetical order). p is the chance of a gap this large between the two levels if the factor did nothing (Welch's t); with the other factors moving as well, it is a cautious reading."
             .to_owned(),
     );
+    interactions(data, rows, result, &factors, done);
     if !unbalanced.is_empty() {
         done.notes.push(format!(
             "Not balanced for {}: the levels have different numbers of records, so the effect is mixed with the other factors.",
@@ -783,6 +788,129 @@ fn effects(
     }
     behind(rows, done);
     Ok(())
+}
+
+/// The gap of the means of two samples in units of its error (Welch's t) and the degrees of
+/// freedom; none when a sample has fewer than two values or both have no spread.
+fn welch(a: &[f64], b: &[f64]) -> Option<(f64, f64)> {
+    let (sa, sb) = (deviation(a)?, deviation(b)?);
+    let (va, vb) = (sa * sa / a.len() as f64, sb * sb / b.len() as f64);
+    if va + vb <= 0.0 {
+        return None;
+    }
+    let t = (mean(b) - mean(a)) / (va + vb).sqrt();
+    let df =
+        (va + vb).powi(2) / (va * va / (a.len() as f64 - 1.0) + vb * vb / (b.len() as f64 - 1.0));
+    Some((t, df))
+}
+
+/// The t that leaves 5 % of the chance outside -t and t (two-sided), for these degrees of
+/// freedom, found by halving.
+fn t_critical(df: f64) -> f64 {
+    let (mut low, mut high) = (0.0_f64, 1000.0_f64);
+    for _ in 0..60 {
+        let middle = (low + high) / 2.0;
+        if p_of_t(middle, df) > 0.05 {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    (low + high) / 2.0
+}
+
+/// The 95 % interval of the gap of the means (second less first) as text, "-" when the
+/// samples are too small or have no spread.
+fn interval(a: &[f64], b: &[f64]) -> String {
+    let Some((t, df)) = welch(a, b) else {
+        return "-".to_owned();
+    };
+    let gap = mean(b) - mean(a);
+    // The error of the gap is the gap over t (t is not 0 unless the gap is).
+    let error = if t.abs() > 1e-12 {
+        (gap / t).abs()
+    } else {
+        let (sa, sb) = (deviation(a).unwrap_or(0.0), deviation(b).unwrap_or(0.0));
+        (sa * sa / a.len() as f64 + sb * sb / b.len() as f64).sqrt()
+    };
+    let half = t_critical(df) * error;
+    format!("{} to {}", figure(gap - half), figure(gap + half))
+}
+
+/// The interaction of every pair of factors: the factors are read as -1 (first value) and +1
+/// (second); the interaction effect is the mean result where the product is +1 less the mean
+/// where it is -1. A large one says the effect of one factor depends on the level of the other.
+fn interactions(
+    data: &Table,
+    rows: &[&TableRow],
+    result: usize,
+    factors: &[usize],
+    done: &mut Done,
+) {
+    // The pairs of the first eight factors only, so the table stays readable.
+    let factors = &factors[..factors.len().min(8)];
+    let levels: Vec<Vec<String>> = factors.iter().map(|&f| distinct(rows, f)).collect();
+    let mut lines: Vec<(f64, Vec<String>)> = Vec::new();
+    for first in 0..factors.len() {
+        for second in first + 1..factors.len() {
+            let (mut minus, mut plus) = (Vec::new(), Vec::new());
+            for row in rows {
+                let Some(value) = number(&cell_at(row, result)) else {
+                    continue;
+                };
+                let a = cell_at(row, factors[first]) == levels[first][1];
+                let b = cell_at(row, factors[second]) == levels[second][1];
+                if a == b {
+                    plus.push(value);
+                } else {
+                    minus.push(value);
+                }
+            }
+            if minus.is_empty() || plus.is_empty() {
+                continue;
+            }
+            let effect = mean(&plus) - mean(&minus);
+            lines.push((
+                effect,
+                vec![
+                    format!(
+                        "{} x {}",
+                        data.columns[factors[first]], data.columns[factors[second]]
+                    ),
+                    figure(mean(&minus)),
+                    figure(mean(&plus)),
+                    figure(effect),
+                    welch(&minus, &plus).map_or("-".to_owned(), |(t, df)| p_text(p_of_t(t, df))),
+                    interval(&minus, &plus),
+                ],
+            ));
+        }
+    }
+    if lines.is_empty() {
+        return;
+    }
+    lines.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+    done.kpis.push(kpi(
+        "Largest interaction",
+        figure(lines[0].0),
+        &lines[0].1[0].clone(),
+    ));
+    done.tables.push(result_table(
+        format!("Interactions on {}", data.columns[result]),
+        &[
+            "Factors",
+            "Mean where unlike",
+            "Mean where alike",
+            "Interaction",
+            "p",
+            "95 % interval",
+        ],
+        lines.into_iter().take(15).map(|(_, line)| line).collect(),
+    ));
+    done.notes.push(
+        "An interaction is read with the factors as -1 (first value) and +1 (second): alike means both at the same level, unlike means one at each. A large one says the effect of one factor depends on the level of the other, so the two main effects alone mislead. The records should be a full factorial (every combination, the same number of each) for this to be sound."
+            .to_owned(),
+    );
 }
 
 /// The criteria and their weights: those asked for (`Cost:-2, Quality:3`), else every numeric
@@ -1070,7 +1198,18 @@ fn totals(
 /// The records a result is worked out from, to be named in it.
 fn behind(rows: &[&TableRow], done: &mut Done) {
     for row in rows {
-        done.records.push((row.id.clone(), name_of(row)));
+        // A row of a lane or an event is no record itself: the record it links to is.
+        let record = if row.id.contains('~') || row.id.contains('@') {
+            row.cells.iter().find_map(|cell| match cell {
+                Cell::Link(id) => Some(id.clone()),
+                _ => None,
+            })
+        } else {
+            Some(row.id.clone())
+        };
+        if let Some(record) = record {
+            done.records.push((record, name_of(row)));
+        }
     }
 }
 
@@ -1667,6 +1806,45 @@ mod tests {
             effects.tables[0].rows[1].cells[5],
             Cell::Text("2".to_owned())
         );
+        // The two factors of the four records have an interaction table too (0 here: the
+        // effects add up), and a p for each effect.
+        assert_eq!(effects.tables[0].rows[0].cells.len(), 8);
+        let crossed = table(
+            &["ID", "Line", "Shift", "Scrap"],
+            &[
+                &["q", "A", "day", "1"],
+                &["q", "A", "day", "3"],
+                &["q", "A", "night", "2"],
+                &["q", "A", "night", "2"],
+                &["q", "B", "day", "2"],
+                &["q", "B", "day", "2"],
+                &["q", "B", "night", "9"],
+                &["q", "B", "night", "11"],
+            ],
+        );
+        let with = run("effects", &crossed, &choice).unwrap();
+        let inter = with
+            .tables
+            .iter()
+            .find(|one| one.title.starts_with("Interactions"))
+            .expect("interaction table");
+        assert_eq!(
+            inter.rows[0].cells[0],
+            Cell::Text("Line x Shift".to_owned())
+        );
+        // Alike (A day, B night): (2 + 10) / 2 = 6; unlike (A night, B day): 2; the gap is 4.
+        assert_eq!(inter.rows[0].cells[3], Cell::Text("4".to_owned()));
+        // The 95 % interval of the gap holds the gap, and t of 2 degrees of freedom is 4.303.
+        assert!(
+            (t_critical(2.0) - 4.303).abs() < 0.001,
+            "{}",
+            t_critical(2.0)
+        );
+        assert!((t_critical(30.0) - 2.042).abs() < 0.001);
+        let Cell::Text(range) = &with.tables[0].rows[0].cells[7] else {
+            panic!("no interval");
+        };
+        assert!(range.contains(" to "), "{range}");
         let compared = run(
             "compare",
             &data,

@@ -8,11 +8,15 @@
 use super::form_control::{all_forms, form_of, Form};
 use super::*;
 use crate::pdf::Document;
+use crate::registers_model::RegisterKind;
 use crate::view_model::{Cell, DetailPanel, Kpi, Page, PageAction, Table, TableRow, Tone};
 use std::path::{Path, PathBuf};
 
 /// The folder the documents go to when none is named, beside the project file.
 pub const DEFAULT_FOLDER: &str = "project-documents";
+
+/// The register that says where the project keeps its files.
+pub(super) const PROJECT_FOLDER_TYPE: &str = "registry.project_folder";
 
 /// The list of the documents of a whole set, in the folder itself.
 const INDEX_FILE: &str = "Document_Index.csv";
@@ -51,7 +55,7 @@ impl Template {
     }
 }
 
-pub const TEMPLATES: [Template; 16] = [
+pub const TEMPLATES: [Template; 17] = [
     Template {
         id: "charter",
         phase: "00_Project_Management",
@@ -214,7 +218,42 @@ pub const TEMPLATES: [Template; 16] = [
             ("actions", Some(0)),
         ],
     },
+    // Last, so that the form codes of the others stay what they were.
+    Template {
+        id: "business_case",
+        phase: "00_Project_Management",
+        file: "Business_Case",
+        title: "Business case",
+        purpose: "Why the project, which options, whether it sells, whether it can be paid for and delivered (the five cases). Cost and break-even figures are estimates from what was entered, not verified costs: break-even pieces are the fixed costs divided by the price less the cost of a piece.",
+        csv: false,
+        sources: &[
+            ("projects", Some(0)),
+            ("swot", None),
+            ("concepts", Some(0)),
+            ("prospects", Some(0)),
+            ("quotations", Some(0)),
+            ("contracts", Some(0)),
+            ("suppliers", Some(0)),
+            ("costmodels", None),
+            ("budgets", Some(0)),
+            ("investments", Some(0)),
+            ("projectplanning", Some(0)),
+            ("projectteam", Some(0)),
+            ("projectrisks", Some(0)),
+        ],
+    },
 ];
+
+/// The case of a business case that a page of its sources answers.
+fn case_of(page: &str) -> &'static str {
+    match page {
+        "projects" | "swot" => "Strategic case",
+        "concepts" => "Economic case",
+        "prospects" | "quotations" | "contracts" | "suppliers" => "Commercial case",
+        "costmodels" | "budgets" | "investments" => "Financial case",
+        _ => "Management case",
+    }
+}
 
 /// The documents of a PPAP submission that are made from the records, by the key of the PPAP
 /// element they answer. They are no part of the set of the project documents.
@@ -460,6 +499,13 @@ pub const MEDICAL_DOCUMENTS: [Template; 12] = [
 /// The tables a document takes: the title of the page, its description and the table.
 pub(super) type Part = (String, String, Table);
 
+/// What the records of a register table hold beyond its columns.
+struct LeftOut {
+    table: Table,
+    heads: Vec<String>,
+    values: Vec<Vec<String>>,
+}
+
 /// What a cell says in a document: a pill is its word, without the brackets of the screen.
 pub(super) fn cell_text(cell: &Cell) -> String {
     match cell {
@@ -491,10 +537,15 @@ fn markdown(template: &Template, parts: &[Part], header: &[(String, String)]) ->
         "\nMade by Open-EQMS from the records of the project. Read from: {}.\n",
         template.pages().join(", ")
     ));
+    let mut headed = "";
     for (page, description, table) in parts {
-        text.push_str(&format!("\n## {page}\n"));
-        if !description.is_empty() {
-            text.push_str(&format!("\n{description}\n"));
+        // A business case names each page once, however many tables it has.
+        if !page.is_empty() && (template.id != "business_case" || page != headed) {
+            text.push_str(&format!("\n## {page}\n"));
+            if !description.is_empty() {
+                text.push_str(&format!("\n{description}\n"));
+            }
+            headed = page;
         }
         if table.title != *page {
             text.push_str(&format!("\n### {}\n", table.title));
@@ -549,31 +600,50 @@ fn paper(template: &Template, parts: &[Part], header: &[(String, String)]) -> Ve
     doc.title(template.title);
     doc.pairs(header);
     doc.paragraph(template.purpose);
-    draw_tables(&mut doc, parts);
+    if template.id == "business_case" {
+        let mut headed = "";
+        for part in parts {
+            if part.0.is_empty() || part.0 == headed {
+                doc.heading(&part.2.title);
+                draw_table(&mut doc, &part.2);
+            } else {
+                draw_tables(&mut doc, std::slice::from_ref(part));
+                headed = &part.0;
+            }
+        }
+    } else {
+        draw_tables(&mut doc, parts);
+    }
     doc.finish()
 }
 
 /// The pages and tables of a document, drawn in a PDF.
 pub(super) fn draw_tables(doc: &mut Document, parts: &[Part]) {
     for (page, description, table) in parts {
-        doc.heading(page);
+        if !page.is_empty() {
+            doc.heading(page);
+        }
         if !description.is_empty() {
             doc.paragraph(description);
         }
         if table.title != *page {
             doc.heading(&table.title);
         }
-        if table.rows.is_empty() {
-            doc.note("Nothing recorded yet.");
-            continue;
-        }
-        let rows = table
-            .rows
-            .iter()
-            .map(|row| row.cells.iter().map(cell_text).collect::<Vec<_>>())
-            .collect::<Vec<_>>();
-        doc.table(&table.columns, &rows);
+        draw_table(doc, table);
     }
+}
+
+fn draw_table(doc: &mut Document, table: &Table) {
+    if table.rows.is_empty() {
+        doc.note("Nothing recorded yet.");
+        return;
+    }
+    let rows = table
+        .rows
+        .iter()
+        .map(|row| row.cells.iter().map(cell_text).collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    doc.table(&table.columns, &rows);
 }
 
 /// The main file of a document as it would be written now, and the PDF of it.
@@ -620,7 +690,10 @@ impl DemoApp {
     pub(super) fn document_parts(&mut self, template: &Template) -> Result<Vec<Part>, String> {
         let mut parts = Vec::new();
         for (id, which) in template.sources {
-            let page = self.page(id, None)?;
+            let mut page = self.page(id, None)?;
+            if template.id == "business_case" {
+                page.title = format!("{}: {}", case_of(id), page.title);
+            }
             let before = parts.len();
             for (at, table) in page.tables.iter().enumerate() {
                 if which.is_none_or(|wanted| wanted == at) {
@@ -679,26 +752,156 @@ impl DemoApp {
         let on_disk = std::fs::read(path_of(Path::new(folder), template, "pdf")).ok();
         match on_disk.as_deref().and_then(crate::pdf::trace_in) {
             Some((source, position)) => {
-                crate::pdf::traced(&source, position, || self.document_made(template))
+                let again = |app: &mut Self| {
+                    crate::pdf::traced(&source, position, || app.document_made(template))
+                };
+                // A file made for a recipient is compared with what that one gets now.
+                match source
+                    .split(" :: ")
+                    .find_map(|word| word.strip_prefix("--for="))
+                {
+                    Some(to) if self.sent().is_none() => self.sending_to(to, again),
+                    _ => again(self),
+                }
             }
             None => self.document_made(template),
         }
     }
 
+    /// What the records of a register table say beyond its columns: a table of those entries,
+    /// the heads of the fields and what each row says in them. `None` when the table is not the
+    /// list of a register on one of `pages`, or nothing is left out.
+    fn left_out(&mut self, table: &Table, pages: &[&str]) -> Result<Option<LeftOut>, String> {
+        let Some(register) = crate::registers_model::all_registers()
+            .find(|register| register.title == table.title && pages.contains(&register.page))
+        else {
+            return Ok(None);
+        };
+        let head = |label: &'static str| label.trim_end_matches(" (YYYY-MM-DD)");
+        let fields: Vec<_> = register
+            .fields
+            .iter()
+            .filter(|field| {
+                !table
+                    .columns
+                    .iter()
+                    .any(|column| column == head(field.label))
+            })
+            .collect();
+        let records = rows(&self.query_quality(register.type_name, None, None)?);
+        let mut entries = Vec::new();
+        let mut values = Vec::new();
+        for row in &table.rows {
+            let record = records.iter().find(|record| record.id == row.id);
+            let said: Vec<String> = fields
+                .iter()
+                .map(|field| {
+                    let Some(record) = record else {
+                        return String::new();
+                    };
+                    let text = record.number(field.name).map_or_else(
+                        || record.text(field.name).unwrap_or_default(),
+                        |number| number.to_string(),
+                    );
+                    match field.kind {
+                        RegisterKind::Choice(_) => text.replace('_', " "),
+                        _ => text,
+                    }
+                })
+                .collect();
+            for (field, text) in fields.iter().zip(&said) {
+                if !text.is_empty() {
+                    entries.push(TableRow {
+                        id: row.id.clone(),
+                        cells: vec![
+                            Cell::text(row.id.clone()),
+                            Cell::text(head(field.label)),
+                            Cell::text(text.clone()),
+                        ],
+                    });
+                }
+            }
+            values.push(said);
+        }
+        if entries.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(LeftOut {
+            table: Table {
+                title: format!("{}: the rest of each record", register.title),
+                columns: ["ID", "Field", "Entry"].map(str::to_owned).to_vec(),
+                rows: entries,
+            },
+            heads: fields
+                .iter()
+                .map(|field| head(field.label).to_owned())
+                .collect(),
+            values,
+        }))
+    }
+
+    /// A page as a report or an export holds it: under the list of a register, the rest of
+    /// each of its records.
+    pub(super) fn with_whole_records(&mut self, page: &mut Page) -> Result<(), String> {
+        let id = page.id.clone();
+        let mut at = 0;
+        while at < page.tables.len() {
+            if let Some(rest) = self.left_out(&page.tables[at], &[&id])? {
+                page.tables.insert(at + 1, rest.table);
+                at += 1;
+            }
+            at += 1;
+        }
+        Ok(())
+    }
+
+    /// The parts of a document with the rest of the records after each register table, and the
+    /// first part widened by those fields, as a spreadsheet takes it.
+    fn with_the_rest(
+        &mut self,
+        template: &Template,
+        parts: &[Part],
+    ) -> Result<(Vec<Part>, Option<Part>), String> {
+        let pages = template.pages();
+        let mut full = Vec::new();
+        let mut wide = parts.first().cloned();
+        for (at, part) in parts.iter().enumerate() {
+            full.push(part.clone());
+            let Some(rest) = self.left_out(&part.2, &pages)? else {
+                continue;
+            };
+            if at == 0 {
+                if let Some(first) = wide.as_mut() {
+                    first.2.columns.extend(rest.heads);
+                    for (row, said) in first.2.rows.iter_mut().zip(rest.values) {
+                        row.cells.extend(said.into_iter().map(Cell::text));
+                    }
+                }
+            }
+            // A part with no page name stands under the heading of the part before it.
+            full.push((String::new(), String::new(), rest.table));
+        }
+        Ok((full, wide))
+    }
+
     pub(super) fn document_made(&mut self, template: &Template) -> Result<Made, String> {
         let parts = self.document_parts(template)?;
+        let (full, wide) = self.with_the_rest(template, &parts)?;
         let form = form_of(template);
         let controls = self.document_controls()?;
-        let header = controls.block(&form);
+        let mut header = controls.block(&form);
+        if let Some(sent) = self.sent() {
+            header.push(("Made for".to_owned(), sent.note()));
+        }
         let text = if template.csv {
-            register(&parts)
+            register(wide.as_slice())
         } else {
-            markdown(template, &parts, &header)
+            markdown(template, &full, &header)
         };
         Ok(Made {
             text,
-            pdf: paper(template, &parts, &header),
-            parts: parts.clone(),
+            pdf: paper(template, &full, &header),
+            parts: full,
             revision: controls.revision_of(&form),
             status: controls.status_of(&form),
             header,
@@ -716,10 +919,33 @@ impl DemoApp {
         })
     }
 
-    /// The folder the documents were last made in, else the usual one.
+    /// The folder the project keeps its files in, as the newest record of the register
+    /// `project-folder` says.
+    pub fn project_folder(&self) -> Option<String> {
+        let mut all = rows(&self.query_quality(PROJECT_FOLDER_TYPE, None, None).ok()?);
+        all.sort_by(|a, b| crate::ids::in_order(&a.id, &b.id));
+        all.iter()
+            .rev()
+            .map(|row| row.text("path").unwrap_or_default())
+            .find(|path| !path.trim().is_empty())
+    }
+
+    /// The folder of the files of a kind of program (`CAD`, `Spreadsheets`, ...) in the project
+    /// folder.
+    pub fn program_folder(&self, kind: &str) -> Option<PathBuf> {
+        self.project_folder()
+            .map(|folder| Path::new(&folder).join(crate::programs::subfolder(kind)))
+    }
+
+    /// The project folder when one is chosen, else the folder the documents were last made in,
+    /// else the usual one.
     pub fn documents_folder(&self) -> String {
-        self.documents_folder
-            .clone()
+        // What is made for a narrower recipient never goes among the owner's files.
+        if let Some(sent) = self.sent().filter(|sent| sent.to != "owner") {
+            return sent.folder.clone();
+        }
+        self.project_folder()
+            .or_else(|| self.documents_folder.clone())
             .unwrap_or_else(|| DEFAULT_FOLDER.to_owned())
     }
 
@@ -802,6 +1028,7 @@ impl DemoApp {
                 files += 1;
             }
         }
+        self.write_made_for(folder_path)?;
         self.documents_folder = Some(folder.to_owned());
         Ok(format!(
             "made {documents} documents ({files} files, a PDF beside each document) in {folder}\n{}",

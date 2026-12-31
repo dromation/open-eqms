@@ -31,10 +31,27 @@ pub fn demo_query_security_engine(
     )
 }
 
+/// The policy asked when something is sent out: the demo operator may send each of these
+/// records, and Security then holds that against the classification of the record.
+pub fn demo_export_security_engine(
+    source_namespace: &str,
+    records: impl IntoIterator<Item = (String, String)>,
+) -> Result<SecurityEngine, String> {
+    engine_for(source_namespace, open_eqms_security::EXPORT_ACTION, records)
+}
+
 /// Same policy as `demo_query_security_engine`, for sources whose records carry
 /// differing record types. Each item is `(record_type, record_id)`.
 pub fn demo_query_security_engine_for_records(
     source_namespace: &str,
+    records: impl IntoIterator<Item = (String, String)>,
+) -> Result<SecurityEngine, String> {
+    engine_for(source_namespace, DEMO_QUERY_READ_ACTION, records)
+}
+
+fn engine_for(
+    source_namespace: &str,
+    action: &str,
     records: impl IntoIterator<Item = (String, String)>,
 ) -> Result<SecurityEngine, String> {
     let mut policy = SecurityPolicy::new(
@@ -48,7 +65,7 @@ pub fn demo_query_security_engine_for_records(
     for (record_type, record_id) in records {
         let request = AuthorizationRequest::new(
             CallerPermissionContext::new(DEMO_CALLER_CONTEXT),
-            PermissionAction::new(DEMO_QUERY_READ_ACTION),
+            PermissionAction::new(action),
             AuthorizationTarget::new(source_namespace, record_type, record_id),
         );
         let rule = ExactAuthorizationRule::new(request, AuthorizationEffect::Allow)

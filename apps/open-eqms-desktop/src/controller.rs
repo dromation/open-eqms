@@ -17,7 +17,7 @@ use fltk::{app, prelude::*};
 use open_eqms_demo::connections;
 use open_eqms_demo::gage_session::GageSession;
 use open_eqms_demo::journal::Journal;
-use open_eqms_demo::scenario::DemoApp;
+use open_eqms_demo::scenario::{recipient_form, DemoApp};
 use open_eqms_demo::view_model::ActionForm;
 use open_eqms_demo::view_model::{starts_a_study, FormArg, MeasureSheet, Tone, MEASURE_VERB};
 
@@ -90,9 +90,6 @@ fn choose_container_file(pick: Pick) -> Option<std::path::PathBuf> {
     let path = chooser.filename();
     (!path.as_os_str().is_empty()).then_some(path)
 }
-
-/// Names the file of the HTML version of Open-EQMS (the mockup), when it is not beside the program.
-pub const HTML_VERSION_VARIABLE: &str = "OPEN_EQMS_HTML";
 
 /// An HTML file of the user's (not part of this repository): the file the variable names, or
 /// else `file` (also inside an `open-eqms-html` folder) found by looking in the working
@@ -331,7 +328,9 @@ impl Controller {
         };
         let path = self.journal.path();
         let copied = if path.is_file() {
-            std::fs::copy(path, &target).map(|_| ())
+            std::fs::copy(path, &target).and_then(|_| {
+                open_eqms_demo::kept::copy(path, &target).map_err(std::io::Error::other)
+            })
         } else {
             // Nothing recorded yet: the container is empty.
             std::fs::write(&target, "")
@@ -344,11 +343,21 @@ impl Controller {
 
     /// Writes everything as the JSON of the shared container, the file Open FMEA and Open PPAP
     /// read too; the text says what happened.
+    /// Who something is to be sent to, asked before it is made (ADR-0016); `None` when the
+    /// dialog is closed.
+    fn ask_recipient(&mut self, what: &str) -> Option<String> {
+        let form = recipient_form(what, "export", &[], "owner");
+        (self.ask)(&form, None)?.values.into_iter().next()
+    }
+
     fn export_container(&mut self) -> String {
+        let Some(to) = self.ask_recipient("Export the shared container") else {
+            return "Export cancelled.".to_owned();
+        };
         let Some(target) = (self.choose_file)(Pick::Save) else {
             return "Export cancelled.".to_owned();
         };
-        match self.demo.export_container() {
+        match self.demo.sending_to(&to, |demo| demo.export_container()) {
             Ok((json, count)) => match std::fs::write(&target, json) {
                 Ok(()) => format!(
                     "Exported {count} objects to the shared container {}",
@@ -362,10 +371,13 @@ impl Controller {
 
     /// Writes every page and the container as one HTML file; the text says what happened.
     fn export_html(&mut self) -> String {
+        let Some(to) = self.ask_recipient("Everything as one HTML file") else {
+            return "Export cancelled.".to_owned();
+        };
         let Some(target) = (self.choose_file)(Pick::Save) else {
             return "Export cancelled.".to_owned();
         };
-        match self.demo.export_html() {
+        match self.demo.sending_to(&to, |demo| demo.export_html()) {
             Ok((html, count)) => match std::fs::write(&target, html) {
                 Ok(()) => format!(
                     "Wrote all pages and the container ({count} objects) to {}",
@@ -393,7 +405,10 @@ impl Controller {
         let answer = (self.ask)(form, None)?;
         let words = open_eqms_demo::cli::split_command_line(&answer.line).unwrap_or_default();
         Some(match words.as_slice() {
-            [_, kind, of] => self.write_report(kind, of, None),
+            [_, kind, of, recipient] => {
+                let to = recipient.strip_prefix("--for=").unwrap_or_default();
+                self.write_report(kind, of, None, to)
+            }
             _ => "No report was made.".to_owned(),
         })
     }
@@ -445,12 +460,18 @@ impl Controller {
                 None => return "No decision of the claims team is recorded yet.".to_owned(),
             },
         };
-        self.write_report(kind, &arg, select.as_deref())
+        match self.ask_recipient("Report as PDF") {
+            Some(to) => self.write_report(kind, &arg, select.as_deref(), &to),
+            None => "No report was made.".to_owned(),
+        }
     }
 
     /// Makes the report, writes it into the folder `reports` and opens it.
-    fn write_report(&mut self, kind: &str, arg: &str, select: Option<&str>) -> String {
-        let (name, bytes) = match self.demo.report(kind, arg, select) {
+    fn write_report(&mut self, kind: &str, arg: &str, select: Option<&str>, to: &str) -> String {
+        let made = self
+            .demo
+            .sending_to(to, |demo| demo.report(kind, arg, select));
+        let (name, bytes) = match made {
             Ok(report) => report,
             Err(error) => return format!("No report was made: {error}"),
         };
@@ -634,6 +655,7 @@ impl Controller {
         if let Err(problem) = open_eqms_demo::session::replay_journal(&mut demo, &journal) {
             return format!("Could not open the container: {problem}");
         }
+        let told = open_eqms_demo::kept::open(&mut demo, &journal);
         self.demo = demo;
         self.journal = journal;
         self.state = ViewState {
@@ -647,7 +669,12 @@ impl Controller {
             context_wide: self.state.context_wide,
             ..ViewState::default()
         };
-        format!("Opened the container {}", source.display())
+        let mut text = format!("Opened the container {}", source.display());
+        for line in told {
+            text.push('\n');
+            text.push_str(&line);
+        }
+        text
     }
 
     /// Whether the HTML view is being served, so the event loop must wake up to answer it.
@@ -709,8 +736,7 @@ impl Controller {
             Asked::Fetch => Some(self.start_fetch()),
             Asked::NextCartoon => self.handle(Msg::NextCartoon),
             Asked::AiLead(on) => self.handle(Msg::AiLead(on)),
-            Asked::Tool(index) if index < menu::TOOLS.len() => self.handle(Msg::OpenTool(index)),
-            Asked::Tool(_) => self.handle(Msg::OpenHtmlVersion),
+            Asked::Tool(index) => self.handle(Msg::OpenTool(index)),
         }
     }
 
@@ -1001,7 +1027,12 @@ impl Controller {
                 if let Some(result) = self.ask_and_run(&form) {
                     self.state.filter.clear();
                     outcome.redraw = true;
-                    outcome.status = Some(format!("Saved. {result}"));
+                    // A document made for someone outside is a file: nothing is recorded.
+                    outcome.status = Some(if form.verb.starts_with("make-") {
+                        result
+                    } else {
+                        format!("Saved. {result}")
+                    });
                 }
             }
             Err(reason) => outcome.status = Some(reason),
@@ -1380,13 +1411,6 @@ impl Controller {
             }
             Msg::HideCartoon => self.state.cartoons = false,
             Msg::OpenTool(index) => outcome.status = Some(self.open_tool(index)),
-            Msg::OpenHtmlVersion => {
-                outcome.status = Some(self.open_html_file(
-                    "the EQMS browser",
-                    HTML_VERSION_VARIABLE,
-                    "open_eqms.html",
-                ));
-            }
             Msg::AiLead(on) => {
                 self.demo.set_ai_lead(on);
                 outcome.status = Some(if on {
@@ -1526,7 +1550,9 @@ mod tests {
         let root = std::env::temp_dir().join(format!("open-eqms-html-find-{}", std::process::id()));
         let deep = root.join("apps").join("tool");
         let folder = root.join("open-eqms-html");
+        let _ = std::fs::remove_dir_all(&deep);
         std::fs::create_dir_all(&deep).unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("open_eqms.html");
         let find = |named: Option<std::path::PathBuf>| {
@@ -2174,7 +2200,7 @@ mod tests {
             .expect("the study");
         typed
             .borrow_mut()
-            .push(vec![Box::leak(study.clone().into_boxed_str())]);
+            .push(vec![Box::leak(study.clone().into_boxed_str()), "owner"]);
         let made = std::env::temp_dir()
             .join("reports")
             .join(format!("study-{study}.pdf"));
@@ -2252,6 +2278,7 @@ mod tests {
         assert_eq!(hand.controller.state.level, friendliness::DEFAULT);
 
         // Reports: the page shown becomes a PDF in the folder `reports` beside the container.
+        typed.borrow_mut().push(vec!["owner"]);
         sender.send(Msg::ReportPage);
         hand.pump();
         assert!(
@@ -2268,6 +2295,7 @@ mod tests {
         sender.send(Msg::ReportMinutes);
         hand.pump();
         assert!(hand.status().starts_with("No decision of the claims team"));
+        typed.borrow_mut().push(vec!["owner"]);
         sender.send(Msg::ReportManagement);
         hand.pump();
         assert!(
@@ -2280,6 +2308,7 @@ mod tests {
             .join("management-report.pdf");
         assert!(std::fs::read(&management).unwrap().starts_with(b"%PDF-1.4"));
         let _ = std::fs::remove_file(&management);
+        typed.borrow_mut().push(vec!["owner"]);
         sender.send(Msg::ReportSlides);
         hand.pump();
         assert!(
@@ -2294,6 +2323,7 @@ mod tests {
             assert_eq!(sections.len(), 11);
             Some(("management", "kpi,claims".to_owned()))
         });
+        typed.borrow_mut().push(vec!["owner"]);
         sender.send(Msg::ReportChoose);
         hand.pump();
         assert!(
@@ -2306,6 +2336,7 @@ mod tests {
         // The Connections window: a shared folder is entered and fetched; the fetch runs
         // beside the window and is taken in when it is done.
         let shared = std::env::temp_dir().join(format!("oeqms-hand-shared-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&shared);
         std::fs::create_dir_all(&shared).unwrap();
         std::fs::write(shared.join("plan.txt"), "A plan.").unwrap();
         let links_file = shared.with_extension("connections");

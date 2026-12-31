@@ -671,7 +671,9 @@ impl DemoApp {
         self.ensure_metadata_registered()?;
         let all = self.read_operations()?;
         if let Some(id) = select {
-            if !all.maintenance.iter().any(|record| record.id == id) {
+            // A machine of the reliability table can be picked as well.
+            if !all.maintenance.iter().any(|record| record.id == id) && all.machine_of(id).is_none()
+            {
                 return Err(format!("{id} is not a maintenance record"));
             }
         }
@@ -751,6 +753,7 @@ impl DemoApp {
                 "set-record maintenance",
             ));
         }
+        self.reliability(&mut page)?;
         Ok(page)
     }
 

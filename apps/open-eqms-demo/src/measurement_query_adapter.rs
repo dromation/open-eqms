@@ -57,6 +57,8 @@ pub struct Measurement {
     pub date: Option<String>,
     /// The part, batch or order it was measured on, when that was said.
     pub sample: Option<String>,
+    /// For a count: the number of units it was counted in.
+    pub of: Option<u32>,
 }
 
 /// The values that count at `through`: every one recorded until then, without those marked
@@ -72,7 +74,7 @@ pub fn recorded_values(history: &History, through: u64) -> Vec<Measurement> {
     let wrong = history
         .entries()
         .iter()
-        .take(through as usize)
+        .take_while(|entry| entry.position <= through)
         .filter(|entry| entry.record.object_type.name == WRONG_VALUE_TYPE)
         .filter_map(|entry| {
             let properties = &entry.record.properties;
@@ -89,7 +91,7 @@ pub fn recorded_values(history: &History, through: u64) -> Vec<Measurement> {
     history
         .entries()
         .iter()
-        .take(through as usize)
+        .take_while(|entry| entry.position <= through)
         .filter(|entry| {
             entry.cause == RECORD_VALUE_CAUSE && entry.record.object_type.name == ASSIGNMENT_TYPE
         })
@@ -128,6 +130,10 @@ pub fn recorded_values(history: &History, through: u64) -> Vec<Measurement> {
                 gauge_state: properties.get("value_gauge_state").and_then(text),
                 date: properties.get("value_date").and_then(text),
                 sample: properties.get("value_sample").and_then(text),
+                of: match properties.get("value_of") {
+                    Some(PropertyValue::Number(of)) => Some(*of as u32),
+                    _ => None,
+                },
                 assignment,
                 characteristic,
                 subject: properties.get("subject").and_then(text),
@@ -194,6 +200,9 @@ impl QuerySourceProvider for MeasurementQuerySource {
                 ("value".to_owned(), PropertyValueKind::Text),
                 ("basis".to_owned(), PropertyValueKind::EnumValue),
                 ("numeric".to_owned(), PropertyValueKind::Number),
+                ("of".to_owned(), PropertyValueKind::Number),
+                ("sample".to_owned(), PropertyValueKind::Text),
+                ("date".to_owned(), PropertyValueKind::Text),
             ]),
         })
     }
@@ -242,6 +251,15 @@ fn measurement_to_query_record(source: &QuerySourceRef, measurement: &Measuremen
             PropertyValue::EnumValue(measurement.basis.clone()),
         ),
     ]);
+    if let Some(of) = measurement.of {
+        fields.insert("of".to_owned(), PropertyValue::Number(f64::from(of)));
+    }
+    if let Some(sample) = &measurement.sample {
+        fields.insert("sample".to_owned(), plain_text(sample));
+    }
+    if let Some(date) = &measurement.date {
+        fields.insert("date".to_owned(), plain_text(date));
+    }
     if let Some(id) = &measurement.characteristic {
         fields.insert("characteristic".to_owned(), reference(id));
     }

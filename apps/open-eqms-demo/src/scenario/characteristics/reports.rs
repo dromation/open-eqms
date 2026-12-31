@@ -336,7 +336,20 @@ impl DemoApp {
         select: Option<&str>,
     ) -> Result<(String, Vec<u8>), String> {
         let position = self.history_last_position();
-        let source = report_source(kind, arg, select);
+        // The list of dates depends on the day: the trace names it, so it can be made again.
+        let today;
+        let select = if kind == "page" && arg == "duedates" {
+            today = select
+                .filter(|text| crate::calendar::parts(text).is_some())
+                .map_or_else(|| self.today(), str::to_owned);
+            Some(today.as_str())
+        } else {
+            select
+        };
+        let mut source = report_source(kind, arg, select);
+        if let Some(sent) = self.sent() {
+            source.push_str(&format!(" :: --for={}", sent.to));
+        }
         crate::pdf::traced(&source, position, || {
             self.report_untraced(kind, arg, select)
         })
@@ -344,6 +357,9 @@ impl DemoApp {
 
     /// The report a trace names, made from the records as they are now.
     pub fn report_of_source(&mut self, source: &str) -> Result<Vec<u8>, String> {
+        if let Some((rest, to)) = source.rsplit_once(" :: --for=") {
+            return self.sending_to(to, |app| app.report_of_source(rest));
+        }
         let mut parts = source.splitn(3, " :: ");
         let (Some(first), Some(arg), Some(select)) = (parts.next(), parts.next(), parts.next())
         else {
@@ -399,7 +415,8 @@ impl DemoApp {
         page: &str,
         select: Option<&str>,
     ) -> Result<(String, Vec<u8>), String> {
-        let built = self.page(page, select)?;
+        let mut built = self.page(page, select)?;
+        self.with_whole_records(&mut built)?;
         // A table with many columns is read with the paper on its side, as an FMEA form is.
         let widest = built.tables.iter().map(|table| table.columns.len()).max();
         let mut doc = if widest.unwrap_or(0) >= WIDE_TABLE {

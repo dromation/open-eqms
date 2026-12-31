@@ -385,13 +385,26 @@ impl NavSection {
 }
 
 /// Page identities the demo can build: every entry of the menu, in its order.
-pub const AVAILABLE_PAGES: [&str; 209] = [
+pub const AVAILABLE_PAGES: [&str; 251] = [
+    "processvalidation",
+    "processparameters",
+    "qualificationbatches",
+    "systemvalidation",
+    "systemassurance",
+    "oee",
+    "methodvalidation",
+    "methodresults",
+    "cleaningvalidation",
+    "cleaningsamples",
+    "objecttimeline",
     "home",
     "guidelines",
     "projectdocs",
     "partscope",
     "layouts",
     "analyses",
+    "software",
+    "projectfolder",
     "graph",
     "predictions",
     "charts",
@@ -407,6 +420,7 @@ pub const AVAILABLE_PAGES: [&str; 209] = [
     "development",
     "requirements",
     "concepts",
+    "stagegates",
     "dfmea",
     "dfma",
     "dfa",
@@ -457,6 +471,23 @@ pub const AVAILABLE_PAGES: [&str; 209] = [
     "msa",
     "productcontrols",
     "calibration",
+    "uncertainty",
+    "acceptancesampling",
+    "kano",
+    "conceptselection",
+    "makebuy",
+    "linebalancing",
+    "markets",
+    "classification",
+    "voc",
+    "valueanalysis",
+    "dvpr",
+    "standardprofiles",
+    "profilecutting",
+    "kanban",
+    "criticality",
+    "rcm",
+    "guides",
     "ppap",
     "audits",
     "nonconformities",
@@ -483,6 +514,16 @@ pub const AVAILABLE_PAGES: [&str; 209] = [
     "fmeateam",
     "fmeaprojects",
     "aar",
+    "lessons",
+    "claimtimeline",
+    "problemsolving",
+    "problementries",
+    "problemhypotheses",
+    "problemevidence",
+    "resilience",
+    "duedates",
+    "knowhow",
+    "knowhowreuse",
     "failurecatalog",
     "failurecatalogproduction",
     "failurecatalogmaintenance",
@@ -556,6 +597,7 @@ pub const AVAILABLE_PAGES: [&str; 209] = [
     "quotations",
     "contracts",
     "service",
+    "productlife",
     "suppliers",
     "customers",
     "supplychain",
@@ -606,9 +648,10 @@ pub fn menu_group(page: &str) -> Option<&'static str> {
         | "detection" | "actions" => "Failure analysis",
         "claims" | "eightd" | "why" | "ishikawa" | "pokayoke" => "Problem solving",
         "evidence" | "validation" | "instructions" | "toolvalidation" => "Evidence & instructions",
-        "learningcases" | "reviewschedules" | "fmeateam" | "fmeaprojects" | "aar" => {
-            "Knowledge & reviews"
-        }
+        "learningcases" | "reviewschedules" | "fmeateam" | "fmeaprojects" | "aar" | "lessons"
+        | "knowhow" | "knowhowreuse" => "Knowledge & reviews",
+        "claimtimeline" | "problemsolving" | "problementries" | "problemhypotheses"
+        | "problemevidence" | "objecttimeline" => "Investigation",
         _ => return None,
     })
 }
@@ -623,6 +666,7 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
         &[
             ("Home", &[("home", "Command center")]),
             ("Guidelines", &[("guidelines", "Guidelines")]),
+            ("Due and overdue", &[("duedates", "Due and overdue")]),
             ("Project documents", &[("projectdocs", "Project documents")]),
             ("Part scope", &[("partscope", "Part scope")]),
             ("Relationship graph", &[("graph", "Relationship graph")]),
@@ -630,6 +674,13 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
             ("Charts & diagrams", &[("charts", "Charts & diagrams")]),
             ("Layouts & views", &[("layouts", "Layouts & views")]),
             ("Analyses", &[("analyses", "Analyses")]),
+            (
+                "Project folder",
+                &[
+                    ("projectfolder", "Project folder"),
+                    ("software", "Software"),
+                ],
+            ),
             (
                 "Projects & tasks",
                 &[
@@ -640,6 +691,10 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
                     ("projectresources", "Resources, budget & capacity"),
                     ("projectrisks", "RAID & project changes"),
                 ],
+            ),
+            (
+                "Work instruction guides",
+                &[("guides", "Work instruction guides")],
             ),
         ],
     ),
@@ -677,6 +732,14 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
                     ("tolerances", "Tolerance tables"),
                     ("developmentcontrols", "Verification & validation"),
                     ("apqp", "APQP & launch"),
+                    ("stagegates", "Stage gates"),
+                    ("conceptselection", "Concept selection (Pugh)"),
+                    ("kano", "Kano analysis"),
+                    ("voc", "Voice of the customer"),
+                    ("valueanalysis", "Value analysis"),
+                    ("dvpr", "Design verification plan (DVP&R)"),
+                    ("standardprofiles", "Standard material profiles"),
+                    ("profilecutting", "Profile parts & cutting"),
                 ],
             ),
             (
@@ -720,6 +783,9 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
                     ("materialbom", "Materials & recipes"),
                     ("productionresources", "Resource requirements"),
                     ("meetings", "Daily & quality meetings"),
+                    ("linebalancing", "Line balancing"),
+                    ("kanban", "Kanban & CONWIP"),
+                    ("oee", "OEE"),
                 ],
             ),
             (
@@ -732,6 +798,8 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
                         "Production maintenance & autonomous care",
                     ),
                     ("servicebom", "Service BOM & spares"),
+                    ("criticality", "Equipment criticality"),
+                    ("rcm", "Reliability-centred maintenance"),
                 ],
             ),
             ("Activity", &[("activity", "Activity Graph")]),
@@ -790,6 +858,17 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
                     ("fmeateam", "FMEA team"),
                     ("fmeaprojects", "FMEA projects"),
                     ("aar", "After action reviews"),
+                    ("lessons", "Lessons learned"),
+                    ("knowhow", "Know-how"),
+                    ("knowhowreuse", "Reuse of know-how"),
+                    ("claimtimeline", "Before the claim"),
+                    ("problemsolving", "Problem solving"),
+                    ("problementries", "Problem steps"),
+                    ("problemhypotheses", "Possible causes"),
+                    ("problemevidence", "Problem evidence"),
+                    ("objecttimeline", "Timeline across areas"),
+                    ("uncertainty", "Measurement uncertainty"),
+                    ("acceptancesampling", "Acceptance sampling"),
                 ],
             ),
             (
@@ -818,6 +897,15 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
                     ("testplans", "Test plans, methods & acceptance criteria"),
                     ("verificationplans", "Verification plans & records"),
                     ("testresults", "Test results & deviations"),
+                    ("methodvalidation", "Analytical method validation"),
+                    ("methodresults", "Method validation results"),
+                    ("cleaningvalidation", "Cleaning validation"),
+                    ("cleaningsamples", "Cleaning swabs"),
+                    ("systemvalidation", "System validation"),
+                    ("systemassurance", "System assurance records"),
+                    ("processvalidation", "Process validation"),
+                    ("processparameters", "Critical parameters"),
+                    ("qualificationbatches", "Qualification batches"),
                 ],
             ),
             ("Documents", &[("documents", "Documents")]),
@@ -840,6 +928,8 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
                     ("compliance", "Requirements & compliance evidence"),
                     ("qualification", "Qualification & validation planning"),
                     ("managementreview", "Management review"),
+                    ("markets", "Markets & what applies there"),
+                    ("classification", "Information classification"),
                 ],
             ),
         ],
@@ -866,6 +956,7 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
                     ("coveragematrix", "Shift, substitution & coverage matrix"),
                     ("trainingneeds", "Training needs & effectiveness"),
                     ("knowledgetransfer", "Knowledge transfer & succession"),
+                    ("resilience", "Resilience"),
                 ],
             ),
             (
@@ -970,6 +1061,7 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
                     ("service", "After-sales, warranty & service"),
                     ("prospects", "Prospects (potential customers)"),
                     ("salesoverview", "Sales overview"),
+                    ("productlife", "Product lifecycle"),
                 ],
             ),
             ("Suppliers", &[("suppliers", "Suppliers")]),
@@ -981,6 +1073,7 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
                     ("demandplanning", "Demand, S&OP & supply planning"),
                     ("procurement", "Procurement & supplier development"),
                     ("supplyrisk", "Supply continuity & risk"),
+                    ("makebuy", "Make or buy"),
                 ],
             ),
             (
@@ -1443,6 +1536,19 @@ impl FormField {
     pub fn is_date(&self) -> bool {
         matches!(self.kind, FieldKind::Text) && self.label.contains("YYYY-MM-DD")
     }
+
+    /// A field that takes the path of a file on this computer: the window offers a button to
+    /// choose it; the browser (no scripts) takes the path typed.
+    pub fn is_file(&self) -> bool {
+        matches!(self.kind, FieldKind::Text)
+            && self.label.contains("full path")
+            && !self.is_folder()
+    }
+
+    /// A field that takes the path of a folder: the window offers a button to choose it.
+    pub fn is_folder(&self) -> bool {
+        matches!(self.kind, FieldKind::Text) && self.label.contains("full path of the folder")
+    }
 }
 
 /// One part of a form's command line: a value already known (such as the centre object) or
@@ -1476,8 +1582,12 @@ impl ActionForm {
     /// The command line for these field values (one per field, in order).
     /// What the button that confirms the form says: measuring is started, not saved.
     pub fn confirm_label(&self) -> &'static str {
-        if self.verb == "report" {
-            return "Make the PDF";
+        match self.verb.as_str() {
+            "report" => return "Make the PDF",
+            // Only asks who a thing is for, before it is made.
+            "export" => return "Continue",
+            verb if verb.starts_with("make-") => return "Make",
+            _ => {}
         }
         if self.verb == MEASURE_VERB || starts_a_study(&self.verb) {
             "Start"
@@ -1999,9 +2109,19 @@ fn html_table(table: &Table, href: HtmlHref, row_href: &dyn Fn(&str) -> String) 
     output.push_str("</tr>");
     for row in &table.rows {
         output.push_str("<tr>");
+        // A row that stands for a part of something (`thing~lane`, `thing@event`) is picked in
+        // the window by clicking it; here its first words are the link that does the same.
+        let pick = (row.id.contains('~') || row.id.contains('@'))
+            .then(|| {
+                row.cells
+                    .iter()
+                    .position(|cell| matches!(cell, Cell::Text(text) if !text.is_empty()))
+            })
+            .flatten();
         for (index, cell) in row.cells.iter().enumerate() {
             // The link that names the row itself does what picking the row does.
             let text = match cell {
+                Cell::Text(text) if pick == Some(index) => html_link(&row_href(&row.id), text),
                 Cell::Link(id) if index == 0 || *id == row.id => html_link(&row_href(id), id),
                 _ => html_cell(cell, href),
             };
@@ -3030,11 +3150,29 @@ pub fn render_report_choice_html(url: &str, sections: &[(&str, &str)], home: &st
             html_escape(name)
         );
     }
+    body.push_str("<p><label>Who it is for <select name=\"for\">");
+    for name in open_eqms_security::Clearance::NAMES {
+        let _ = write!(body, "<option value=\"{name}\">{name}</option>");
+    }
     body.push_str(
-        "<p><button name=\"kind\" value=\"management\">Report (PDF)</button> \
+        "</select></label></p><p><button name=\"kind\" value=\"management\">Report (PDF)</button> \
          <button name=\"kind\" value=\"slides\">Slides (PDF)</button></p></form>",
     );
     html_document("Report", home, &body)
+}
+
+/// The page that asks who something is for before it is made: one link for each recipient.
+pub fn render_recipient_html(links: &[(String, String)], home: &str) -> String {
+    let mut body = "<h1>Who is it for?</h1><p>What the recipient may not be sent is left out. A record that is not classified counts as internal.</p>".to_owned();
+    for (said, url) in links {
+        let _ = write!(
+            body,
+            "<p><a class=\"btn\" href=\"{}\">{}</a></p>",
+            html_escape(url),
+            html_escape(said)
+        );
+    }
+    html_document("Who is it for?", home, &body)
 }
 
 /// The addresses of the container's menu in a browser: downloads and file uploads.

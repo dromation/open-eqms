@@ -6,6 +6,8 @@ use std::collections::VecDeque;
 pub struct DeterministicClock {
     scripted: VecDeque<String>,
     fallback_offset_seconds: u64,
+    /// When the command being run was done, as the journal recorded it (ADR-0015).
+    recorded: Option<String>,
 }
 
 impl DeterministicClock {
@@ -16,6 +18,7 @@ impl DeterministicClock {
                 .map(|timestamp| (*timestamp).to_owned())
                 .collect(),
             fallback_offset_seconds: 0,
+            recorded: None,
         }
     }
 
@@ -34,7 +37,15 @@ impl DeterministicClock {
         ])
     }
 
+    /// Every time asked for from now on is this one; `None` goes back to the demo clock.
+    pub fn record_time(&mut self, time: Option<String>) {
+        self.recorded = time;
+    }
+
     pub fn next_timestamp(&mut self) -> String {
+        if let Some(time) = &self.recorded {
+            return time.clone();
+        }
         if let Some(timestamp) = self.scripted.pop_front() {
             return timestamp;
         }
@@ -56,12 +67,26 @@ impl DeterministicClock {
 /// The time `seconds` after the demo clock starts (2026-07-15 10:00:00 UTC): seconds carry
 /// into minutes, hours, days, months and years, so the clock never runs out.
 fn after_start(seconds: u64) -> String {
-    let total = 10 * 3600 + seconds;
-    let (mut year, mut month, mut day) = (2026_u64, 7_u64, 15 + total / 86_400);
+    calendar_time(2026, 7, 15, 10 * 3600 + seconds)
+}
+
+/// The time of this machine in UTC, for what a person does now.
+pub fn machine_time() -> String {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    calendar_time(1970, 1, 1, since.map_or(0, |since| since.as_secs()))
+}
+
+/// The time `total` seconds after midnight of the given day.
+fn calendar_time(mut year: u64, mut month: u64, first_day: u64, total: u64) -> String {
+    let mut day = first_day + total / 86_400;
     loop {
         let days = match month {
             4 | 6 | 9 | 11 => 30,
-            2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+            2 if year.is_multiple_of(4)
+                && (!year.is_multiple_of(100) || year.is_multiple_of(400)) =>
+            {
+                29
+            }
             2 => 28,
             _ => 31,
         };

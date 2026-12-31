@@ -19,6 +19,7 @@ open-eqms-process-engine = { path = "../../runtime/process-engine" }
 open-eqms-query-engine = { path = "../../runtime/query-engine" }
 open-eqms-runtime-contracts = { path = "../../runtime/runtime-contracts" }
 open-eqms-security = { path = "../../runtime/security" }
+open-eqms-storage-sqlite = { path = "../../runtime/storage-sqlite" }
 open-eqms-transaction-engine = { path = "../../runtime/transaction-engine" }
 
 [dev-dependencies]

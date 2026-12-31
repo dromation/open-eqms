@@ -214,6 +214,8 @@ pub fn operations_object_type_definitions() -> Vec<ObjectTypeDefinition> {
                 prop("quantity", PropertyValueKind::Number, true),
                 choice("reason", &SCRAP_REASONS),
                 text("note", false),
+                // The day the pieces were scrapped; without it they count in no day.
+                text("date", false),
             ],
         ),
         definition(

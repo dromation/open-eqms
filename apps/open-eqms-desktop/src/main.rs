@@ -82,7 +82,6 @@ enum Msg {
     OpenForm(usize),
     OpenInBrowser,
     AiLead(bool),
-    OpenHtmlVersion,
     /// One of the owner's tools (`menu::TOOLS`).
     OpenTool(usize),
     OpenContainer,
@@ -161,7 +160,7 @@ pub struct ViewState {
     pub at: Option<u64>,
     /// The object shown in the context panel; the centre when `None`.
     pub inspect: Option<String>,
-    /// Exact-match search text; the objects list shows its results while set.
+    /// Search text (identity or words); the objects list shows its results while set.
     pub search: Option<String>,
     /// The menu page shown instead of the object workspace.
     pub page: Option<String>,
@@ -630,7 +629,7 @@ fn build_ui(sender: app::Sender<Msg>) -> Ui {
     guide.emit(sender, Msg::Guide);
     top.fixed(&guide, 56);
     let mut search = Input::default();
-    search.set_tooltip("Identity (q-0012) or exact name; Enter to search");
+    search.set_tooltip("Identity (q-0012) or words in any text; Enter to search");
     search.set_trigger(fltk::enums::CallbackTrigger::EnterKeyAlways);
     search.emit(sender, Msg::Search);
     top.fixed(&search, 62);
@@ -670,13 +669,6 @@ fn build_ui(sender: app::Sender<Msg>) -> Ui {
         MenuFlag::Normal,
         sender,
         Msg::OpenInBrowser,
-    );
-    browser.add_emit(
-        "EQMS browser (HTML version)",
-        fltk::enums::Shortcut::None,
-        MenuFlag::Normal,
-        sender,
-        Msg::OpenHtmlVersion,
     );
     for (index, tool) in menu::TOOLS.iter().enumerate() {
         browser.add_emit(
@@ -1114,7 +1106,7 @@ fn fill_objects(ui: &mut Ui, page: &Result<Page, String>, state: &ViewState, sho
             }
             if shown.objects.is_empty() {
                 ui.objects.add(if state.search.is_some() {
-                    "@.Nothing has exactly this identity or name."
+                    "@.Nothing has this identity or these words."
                 } else {
                     "@.No objects yet: use the Actions on the right."
                 });
@@ -1998,9 +1990,14 @@ fn main() {
     let mut demo = DemoApp::new();
     let journal = Journal::from_env();
     // Said at once, not only when the first thing is entered.
-    let problem = session::replay_journal(&mut demo, &journal)
-        .and_then(|()| journal.check_writable())
-        .err();
+    let problem = match session::replay_journal(&mut demo, &journal) {
+        Err(problem) => Some(problem),
+        Ok(()) => {
+            let mut told = open_eqms_demo::kept::open(&mut demo, &journal);
+            told.extend(journal.check_writable().err());
+            (!told.is_empty()).then(|| told.join("; "))
+        }
+    };
 
     let mut controller = controller::Controller::new(
         sender,

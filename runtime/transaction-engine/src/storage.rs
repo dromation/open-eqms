@@ -114,8 +114,12 @@ pub trait TransactionIdGenerator {
     fn next_id(&mut self) -> TransactionId;
 }
 
-#[allow(dead_code)]
-pub(crate) fn finalize_prepared_transaction<C: CryptographicProvider>(
+/// Makes the finalized record of a prepared Transaction: the given numbering, and for
+/// Level 2+ the hash of SPEC-003 Canonical Transaction Content.
+///
+/// A [`TransactionStore`] outside this crate calls it inside the atomic operation that
+/// allocates the numbers and stores the record, so that every store hashes the same bytes.
+pub fn finalize_prepared_transaction<C: CryptographicProvider>(
     prepared: PreparedTransaction,
     append_index: AppendIndex,
     transaction_sequence: Option<TransactionSequence>,

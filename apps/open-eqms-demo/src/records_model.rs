@@ -33,6 +33,9 @@ pub fn records_object_type_definitions() -> Vec<ObjectTypeDefinition> {
                 choice("result", &RECEIVING_RESULTS),
                 text("findings", false),
                 text("inspector", false),
+                // The sampling plan the pieces were taken by, and how many were defective.
+                text("plan", false),
+                prop("defective", PropertyValueKind::Number, false),
             ],
         ),
         definition(

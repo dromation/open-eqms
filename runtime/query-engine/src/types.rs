@@ -1178,6 +1178,14 @@ pub enum Predicate {
         /// Optional upper bound value.
         upper: Option<PropertyValue>,
     },
+    /// Containment: a text field holds `text` somewhere, upper and lower case taken as one
+    /// (SPEC-004 Section 7; ADR-0014). A field that is not text never matches.
+    Contains {
+        /// Field reference.
+        field: String,
+        /// The text looked for; not empty.
+        text: String,
+    },
     /// All child predicates must match.
     And(Vec<Predicate>),
     /// At least one child predicate must match.

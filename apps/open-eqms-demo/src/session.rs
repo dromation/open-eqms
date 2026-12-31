@@ -1,7 +1,7 @@
 use std::io::{BufRead, Write};
 
 use crate::cli::{self, CommandOutput};
-use crate::journal::Journal;
+use crate::journal::{Journal, TIME_ENTRY};
 use crate::scenario::DemoApp;
 
 pub const JOURNAL_FAILURE_EXIT_CODE: i32 = 3;
@@ -10,10 +10,22 @@ const PROMPT: &str = "open-eqms> ";
 
 /// Rebuilds state by replaying every journaled command, discarding their output.
 pub fn replay_journal(app: &mut DemoApp, journal: &Journal) -> Result<(), String> {
-    for command in journal.load()? {
-        cli::run_command(app, &command);
+    for entry in journal.load()? {
+        replay_entry(app, &entry);
     }
     Ok(())
+}
+
+/// One entry of a journal, as a replay runs it: a time entry says when the command after it
+/// was done.
+pub fn replay_entry(app: &mut DemoApp, entry: &[String]) {
+    match entry {
+        [mark, time] if mark == TIME_ENTRY => app.record_time(Some(time.clone())),
+        _ => {
+            cli::run_command(app, entry);
+            app.record_time(None);
+        }
+    }
 }
 
 /// Reads the records again when another program has added to them; true when it did.
@@ -23,6 +35,7 @@ pub fn reload_if_grown(app: &mut DemoApp, journal: &Journal) -> Result<bool, Str
     }
     let mut fresh = DemoApp::new();
     replay_journal(&mut fresh, journal)?;
+    crate::kept::open(&mut fresh, journal);
     // Not a record: the person at this program ticked it.
     fresh.set_ai_lead(app.ai_lead());
     *app = fresh;
@@ -39,10 +52,20 @@ pub struct RecordedCommand {
 pub fn run_recorded(app: &mut DemoApp, journal: &Journal, args: &[String]) -> RecordedCommand {
     // An import of a file stands for many commands, saved to the disk together.
     if (args[0].starts_with("import-") && args[0] != "import-object")
-        || matches!(args[0].as_str(), "register-forms" | "link-part")
+        || matches!(
+            args[0].as_str(),
+            "register-forms" | "link-part" | "software-use-found"
+        )
     {
+        let before = app.fact_marks();
         let (mut recorded, saved) = journal.gathered(|| run_one(app, journal, args));
         recorded.journal_error = recorded.journal_error.or(saved.err());
+        if !journal.is_gathering() && app.fact_marks() != before {
+            tell(
+                &mut recorded.output,
+                crate::kept::keep(app, journal, before),
+            );
+        }
         return recorded;
     }
     run_one(app, journal, args)
@@ -87,6 +110,12 @@ fn run_one(app: &mut DemoApp, journal: &Journal, args: &[String]) -> RecordedCom
     }
     if args[0] == "verify-report" {
         return verify_report(journal, args);
+    }
+    if args[0] == "software-open" {
+        return program_open(app, args);
+    }
+    if args[0] == "software-use-found" {
+        return program_use_found(app, journal);
     }
     // A state-changing command must not run against state that another process has
     // already moved past: its identities would collide with the journal.
@@ -147,16 +176,30 @@ fn run_one(app: &mut DemoApp, journal: &Journal, args: &[String]) -> RecordedCom
             };
         }
     }
-    let output = cli::run_command(app, args);
+    let before = app.fact_marks();
+    let time = cli::is_mutating(&args[0]).then(crate::clock::machine_time);
+    app.record_time(time.clone());
+    let mut output = cli::run_command(app, args);
+    app.record_time(None);
     let reached_app = output.exit_code != cli::USAGE_EXIT_CODE;
-    let journal_error = if cli::is_mutating(&args[0]) && reached_app {
-        journal.append(args).err()
-    } else {
-        None
+    let journal_error = match time {
+        Some(time) if reached_app => journal.append_timed(&time, args).err(),
+        _ => None,
     };
+    // Only what is in the journal is kept; a gathering keeps once, when it is done.
+    if journal_error.is_none() && !journal.is_gathering() && app.fact_marks() != before {
+        tell(&mut output, crate::kept::keep(app, journal, before));
+    }
     RecordedCommand {
         output,
         journal_error,
+    }
+}
+
+fn tell(output: &mut CommandOutput, told: Vec<String>) {
+    for line in told {
+        output.stderr.push_str(&line);
+        output.stderr.push('\n');
     }
 }
 
@@ -374,6 +417,270 @@ fn find_file(folder: &std::path::Path, name: &std::ffi::OsStr) -> Option<std::pa
 /// is that report: the footer of a report names what was asked for and the position of the
 /// records; the journal is replayed up to that position, the report made again and compared
 /// with the file byte for byte.
+fn said(exit_code: i32, text: String) -> RecordedCommand {
+    let fine = exit_code == 0;
+    RecordedCommand {
+        output: CommandOutput {
+            exit_code,
+            stdout: if fine {
+                format!("{text}\n")
+            } else {
+                String::new()
+            },
+            stderr: if fine {
+                String::new()
+            } else {
+                format!("{text}\n")
+            },
+        },
+        journal_error: None,
+    }
+}
+
+/// Starts a program of the register `program` (by record or by name), with a file when one is
+/// named, else with the default file of the record. Starting a program changes no record.
+fn program_open(app: &mut DemoApp, args: &[String]) -> RecordedCommand {
+    let Some(which) = args.get(1) else {
+        return said(
+            cli::USAGE_EXIT_CODE,
+            "software-open requires <program-record-or-name> [<file>]".to_owned(),
+        );
+    };
+    let programs = match app.program_records() {
+        Ok(programs) => programs,
+        Err(message) => return said(1, message),
+    };
+    let Some(program) = programs
+        .iter()
+        .find(|program| &program.id == which || program.name.eq_ignore_ascii_case(which))
+    else {
+        return said(
+            1,
+            format!(
+                "{which} is not a software program of the register; the page Software lists them"
+            ),
+        );
+    };
+    let folder = app.program_folder(program.kind);
+    // A file name alone is looked for in the subfolder of the kind of program first.
+    let named = args.get(2).map(|file| {
+        let beside = folder.as_ref().map(|folder| folder.join(file));
+        match beside {
+            Some(beside) if !std::path::Path::new(file).exists() && beside.is_file() => {
+                beside.display().to_string()
+            }
+            _ => file.clone(),
+        }
+    });
+    let file = named
+        .as_deref()
+        .or(Some(program.opens.as_str()).filter(|file| !file.is_empty()));
+    match crate::programs::launch(
+        &program.name,
+        &program.path,
+        file,
+        folder.as_deref(),
+        program.dock,
+    ) {
+        Ok(text) => said(0, text),
+        Err(message) => said(1, message),
+    }
+}
+
+/// Records the programs found on this computer that no record names yet.
+fn program_use_found(app: &mut DemoApp, journal: &Journal) -> RecordedCommand {
+    let new = match app.program_found_new() {
+        Ok(new) => new,
+        Err(message) => return said(1, message),
+    };
+    let mut done = 0;
+    for one in &new {
+        let line = vec![
+            "add-record".to_owned(),
+            "software".to_owned(),
+            one.name.clone(),
+            format!("--kind={}", one.kind),
+            format!("--path={}", one.path),
+        ];
+        let recorded = run_recorded(app, journal, &line);
+        if recorded.journal_error.is_some() {
+            return recorded;
+        }
+        if recorded.output.exit_code == 0 {
+            done += 1;
+        }
+    }
+    said(0, format!("took in {done} programs found on this computer"))
+}
+
+/// What came of a line an AI sent: what the AI is told, what the person is shown, and
+/// whether it worked.
+pub struct AiRun {
+    pub told: String,
+    pub shown: String,
+    pub ok: bool,
+}
+
+/// Runs a line an AI sent. What it reads leaves the program, so it reads what `inside` is
+/// sent (ADR-0016): a command that only reads does not have the other records. One that
+/// changes something runs on everything, so that what is recorded is right, and the lines of
+/// its answer that name a hidden record are not passed on.
+pub fn run_line_for_ai(app: &mut DemoApp, journal: &Journal, line: &str) -> AiRun {
+    let refused = |why: String| AiRun {
+        told: why.clone(),
+        shown: why,
+        ok: false,
+    };
+    let as_it_is = |(text, ok): (String, bool)| AiRun {
+        told: text.clone(),
+        shown: text,
+        ok,
+    };
+    if let Some(why) = ai_refusal(app, line) {
+        return refused(why);
+    }
+    // Without knowing what to hide nothing is run.
+    let hidden = match app.hidden_from_ai() {
+        Ok(hidden) => hidden,
+        Err(error) => return refused(error),
+    };
+    let args = cli::split_command_line(line).unwrap_or_default();
+    let Some(verb) = args.first().map(String::as_str) else {
+        return as_it_is(run_line(app, journal, line));
+    };
+    if hidden.is_empty() {
+        return as_it_is(run_line(app, journal, line));
+    }
+    if let Some(record) = hidden.iter().find(|record| {
+        args.iter()
+            .any(|arg| words(arg).any(|word| word == record.id))
+    }) {
+        return refused(format!("{} is not shown to an AI", record.id));
+    }
+    if verb == "export-database" || args.iter().any(|arg| arg == "--for=owner") {
+        return refused(
+            "this would hold records an AI is not shown: the person makes it, or make it --for=inside, partner or outside"
+                .to_owned(),
+        );
+    }
+    // What makes a file says itself for whom, and filters for that one.
+    if cli::is_sent_out(&args) {
+        return as_it_is(run_line(app, journal, line));
+    }
+    let changes = cli::is_mutating(verb)
+        || verb.starts_with("import-")
+        || matches!(verb, "register-forms" | "link-part" | "software-use-found");
+    if changes {
+        let (shown, ok) = run_line(app, journal, line);
+        return AiRun {
+            told: without_hidden(&shown, &hidden),
+            shown,
+            ok,
+        };
+    }
+    match app.sending_to(crate::scenario::AI_CLEARANCE, |app| {
+        Ok(run_line(app, journal, line))
+    }) {
+        Ok(said) => as_it_is(said),
+        Err(error) => refused(error),
+    }
+}
+
+/// The words of a text as identities are written.
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+}
+
+/// The text without the lines that name a hidden record; the line that was sent stays.
+fn without_hidden(text: &str, hidden: &[crate::scenario::Hidden]) -> String {
+    let mut told = Vec::new();
+    let mut left = 0;
+    for (at, line) in text.lines().enumerate() {
+        let lower = line.to_lowercase();
+        let names = hidden.iter().any(|record| {
+            words(line).any(|word| word == record.id)
+                || record
+                    .called
+                    .iter()
+                    .any(|called| lower.contains(&called.to_lowercase()))
+        });
+        if names && !(at == 0 && line.starts_with("> ")) {
+            left += 1;
+        } else {
+            told.push(line);
+        }
+    }
+    let mut told = told.join("\n");
+    told.push('\n');
+    if left > 0 {
+        told.push_str(&format!(
+            "(lines left out because they name a record an AI is not shown: {left})\n"
+        ));
+    }
+    told
+}
+
+/// Why an AI connected to the program may not run this line, if it may not. The person chooses
+/// which programs are started from here; the AI starts one of those and cannot name another.
+pub fn ai_refusal(app: &DemoApp, line: &str) -> Option<String> {
+    let args = cli::split_command_line(line).ok()?;
+    let first = args.first()?.as_str();
+    let names_a_program = match first {
+        "software-use-found" | "import-object" | "import-container" => true,
+        "add-record" => args.get(1).is_some_and(|register| register == "software"),
+        "set-record" | "set-record-status" => args.get(1).is_some_and(|id| {
+            app.program_records()
+                .is_ok_and(|all| all.iter().any(|program| &program.id == id))
+        }),
+        _ => false,
+    };
+    if first == "add-record"
+        && args
+            .get(1)
+            .is_some_and(|register| register == "classification")
+    {
+        return Some(
+            "what may be sent to whom is decided by a person: an AI cannot classify a record"
+                .to_owned(),
+        );
+    }
+    if let Some(why) = ai_knowledge_refusal(app, &args) {
+        return Some(why);
+    }
+    names_a_program.then(|| {
+        "the software programs are chosen by the person on the page Software; an AI can start one of them (software-open) but cannot add or change one"
+            .to_owned()
+    })
+}
+
+/// What an AI may write of what an organization knows: a lesson, a know-how record, a possible
+/// cause or a step entry of a problem, each marked as its suggestion. A person approves, changes,
+/// closes, records reuse and accepts evidence (PRS-000 Section 16 and Appendix B: what an AI says
+/// stays visibly apart from what a person approved).
+fn ai_knowledge_refusal(app: &DemoApp, args: &[String]) -> Option<String> {
+    let first = args.first()?.as_str();
+    let register = args.get(1).map(String::as_str);
+    let suggestion = args.iter().any(|arg| arg == "--source=ai-suggestion");
+    let refused = match (first, register) {
+        ("add-record", Some("lesson" | "know-how" | "problem-hypothesis" | "problem-entry")) => {
+            !suggestion
+        }
+        ("add-record", Some("know-how-reuse" | "problem-evidence"))
+        | ("accept-evidence" | "link-fmea", _) => true,
+        ("set-record" | "set-record-status", Some(id)) => {
+            let named = |ids: Result<Vec<String>, String>| {
+                ids.is_ok_and(|all| all.iter().any(|one| one == id))
+            };
+            named(app.lesson_ids()) || named(app.know_how_ids()) || named(app.problem_ids())
+        }
+        _ => false,
+    };
+    refused.then(|| {
+        "an AI may add a lesson, know-how, possible cause or step entry only as a suggestion (--source=ai-suggestion); a person approves, changes, closes, records reuse and accepts evidence"
+            .to_owned()
+    })
+}
+
 fn verify_report(journal: &Journal, args: &[String]) -> RecordedCommand {
     let said = |exit_code: i32, text: String| RecordedCommand {
         output: CommandOutput {
@@ -419,7 +726,7 @@ fn verify_report(journal: &Journal, args: &[String]) -> RecordedCommand {
     let mut walk = DemoApp::new();
     let mut stood = Vec::with_capacity(commands.len());
     for command in &commands {
-        cli::run_command(&mut walk, command);
+        replay_entry(&mut walk, command);
         stood.push(walk.history_last_position());
     }
     let now = walk.history_last_position();
@@ -441,7 +748,7 @@ fn verify_report(journal: &Journal, args: &[String]) -> RecordedCommand {
     };
     let mut then = DemoApp::new();
     for command in &commands[..upto] {
-        cli::run_command(&mut then, command);
+        replay_entry(&mut then, command);
     }
     let again = if let Some(words) = source.strip_prefix("make :: ") {
         match made_again(&mut then, words, file) {

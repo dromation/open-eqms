@@ -8,6 +8,7 @@ members = [
     "runtime/query-engine",
     "runtime/runtime-contracts",
     "runtime/security",
+    "runtime/storage-sqlite",
     "runtime/transaction-engine",
 ]
 resolver = "2"

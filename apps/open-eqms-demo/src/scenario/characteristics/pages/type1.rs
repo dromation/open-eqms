@@ -33,7 +33,7 @@ fn tone(found: &GaugeCapability) -> Tone {
     }
 }
 
-fn study_of(row: &Row) -> Result<Type1, String> {
+pub(super) fn study_of(row: &Row) -> Result<Type1, String> {
     Type1::new(
         row.number("reference").unwrap_or(f64::NAN),
         row.number("tolerance").unwrap_or(0.0),

@@ -12,10 +12,14 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod classification;
 pub mod errors;
 pub mod policy;
 pub mod types;
 
+pub use crate::classification::{
+    ClassificationLevel, ClassificationLookup, ClassifiedSecurity, Clearance, EXPORT_ACTION,
+};
 pub use crate::errors::{SecurityError, SecurityResult, SecurityValidationError};
 pub use crate::policy::SecurityEngine;
 pub use crate::types::{

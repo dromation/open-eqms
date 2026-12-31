@@ -308,6 +308,12 @@ fn validate_predicate_shape(predicate: &Predicate) -> QueryEngineResult<()> {
         | Predicate::Equals { .. }
         | Predicate::Exists { .. }
         | Predicate::Range { .. } => Ok(()),
+        Predicate::Contains { text, .. } => {
+            if text.is_empty() {
+                return Err(malformed_query(ValidationError::EmptyContainsText));
+            }
+            Ok(())
+        }
         Predicate::And(children) | Predicate::Or(children) => {
             if children.is_empty() {
                 return Err(malformed_query(ValidationError::EmptyPredicateBranch));
@@ -371,7 +377,8 @@ fn validate_predicate_fields(predicate: &Predicate, schema: &QuerySchema) -> Que
         Predicate::AlwaysTrue => Ok(()),
         Predicate::Equals { field, .. }
         | Predicate::Exists { field }
-        | Predicate::Range { field, .. } => validate_field(schema, field),
+        | Predicate::Range { field, .. }
+        | Predicate::Contains { field, .. } => validate_field(schema, field),
         Predicate::And(children) | Predicate::Or(children) => {
             for child in children {
                 validate_predicate_fields(child, schema)?;

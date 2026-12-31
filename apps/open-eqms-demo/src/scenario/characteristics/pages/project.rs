@@ -227,7 +227,10 @@ impl DemoApp {
             "OPEN-EQMS AI BRIEF\n\
              You lead this quality project through commands, one per line. Every command is journaled;\n\
              a person can refuse or undo any step. Do not invent identities: use the ids shown here.\n\
-             Replace every <placeholder> with a real value before you run a command.\n\n",
+             Replace every <placeholder> with a real value before you run a command.\n\
+             What you read is what the organization's inside recipient gets: records classified as trade secret,\n\
+             restricted IP or personal data are not shown. A command that makes a file needs --for=inside, partner\n\
+             or outside.\n\n",
         );
         text.push_str(&format!(
             "STATE\n  documents: {}\n  requirements: {} ({} covered)\n  proposals: {}\n\n",

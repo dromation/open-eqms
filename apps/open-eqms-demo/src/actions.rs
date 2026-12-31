@@ -126,6 +126,14 @@ pub fn easy_button(verb: &str) -> Option<&'static str> {
         "assign-characteristic" => "Assign to subject",
         "add-dependency" => "New dependency",
         "add-subject" => "New subject",
+        "make-outgoing-rfq" => "Request for quotation",
+        "make-outgoing-questionnaire" => "Questionnaire",
+        "make-outgoing-quotation" => "Make quotation",
+        "make-documents" => "Make all documents",
+        "make-document" => "Make this document",
+        "make-medical-file" => "Make medical device file",
+        "make-ppap" => "Make PPAP documents",
+        "make-supplier-package" => "Make supplier package",
         _ => return None,
     })
 }
@@ -140,6 +148,12 @@ pub fn form_key(command: &str) -> String {
         Some(kind @ ("record" | "batch")) if verb == "report" && words.clone().next().is_none() => {
             format!("report-{kind}")
         }
+        // One command makes three documents, each with a form of its own.
+        Some(kind @ ("rfq" | "questionnaire" | "quotation")) if verb == "make-outgoing" => {
+            format!("{verb}-{kind}")
+        }
+        // One document picked has a button of its own beside the one for the whole set.
+        Some(_) if verb == "make-documents" => "make-document".to_owned(),
         // A gauge is equipment too, but it has a button of its own.
         Some("--class=measuring_equipment") if verb == "add-equipment" => "add-gauge".to_owned(),
         Some(slug) if crate::registers_model::button_of_command(command).is_some() => {

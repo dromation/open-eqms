@@ -1236,6 +1236,11 @@ impl DemoApp {
                         text_opt("Reference", "reference", true),
                         text_opt("Assessor", "assessor", false),
                         text_opt("Rationale", "rationale", false),
+                        text_opt(
+                            "Out of (sample size, when the value is a count)",
+                            "of",
+                            false,
+                        ),
                     ],
                 ),
                 form(
@@ -1690,14 +1695,15 @@ impl DemoApp {
         })
     }
 
-    /// Objects whose identity or name is exactly `text`, read through the Query Engine.
-    /// The Query Engine has no text-contains predicate yet (it would need a SPEC-004
-    /// amendment), so this is an exact match, case and spaces included.
+    /// Objects whose identity is `text`, or whose texts hold every word of it (upper and lower
+    /// case taken as one), read through the Query Engine. A word may be in any of the text
+    /// properties of the object.
     pub fn workspace_search(&mut self, text: &str, at: Option<&str>) -> Result<Page, String> {
         let text = text.trim().to_owned();
         if text.is_empty() {
-            return Err("type an identity or an exact name to search".to_owned());
+            return Err("type an identity or words to search for".to_owned());
         }
+        let words: Vec<String> = text.split_whitespace().map(str::to_owned).collect();
         self.with_view(at, |app| {
             app.ensure_metadata_registered()?;
             let mut titles = BTreeMap::new();
@@ -1707,20 +1713,67 @@ impl DemoApp {
             let registers = crate::registers_model::all_registers()
                 .map(|register| (register.type_name, register.primary))
                 .filter(|(type_name, _)| SEARCH_FIELDS.iter().all(|(known, _)| known != type_name));
+            let definitions = crate::scenario::all_quality_definitions()
+                .into_iter()
+                .chain([crate::asset_model::asset_object_type_definition()])
+                .map(|definition| {
+                    let texts: Vec<String> = definition
+                        .properties
+                        .values()
+                        .filter(|property| {
+                            property.kind == open_eqms_runtime_contracts::PropertyValueKind::Text
+                        })
+                        .map(|property| property.name.clone())
+                        .collect();
+                    (definition.type_ref.name.clone(), texts)
+                })
+                .collect::<BTreeMap<_, _>>();
             for (type_name, title_field) in SEARCH_FIELDS.into_iter().chain(registers) {
-                let predicate =
-                    Predicate::Or(vec![by_id(&text), equals(title_field, text_value(&text))]);
+                let texts = definitions
+                    .get(type_name)
+                    .filter(|texts| !texts.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| vec![title_field.to_owned()]);
+                let every_word = words
+                    .iter()
+                    .map(|word| {
+                        Predicate::Or(
+                            texts
+                                .iter()
+                                .map(|field| Predicate::Contains {
+                                    field: field.clone(),
+                                    text: word.clone(),
+                                })
+                                .collect(),
+                        )
+                    })
+                    .collect();
+                let predicate = Predicate::Or(vec![by_id(&text), Predicate::And(every_word)]);
                 for row in rows(&app.query_typed(type_name, Some(predicate))?) {
                     if !seen.insert(row.id.clone()) {
                         continue;
                     }
                     let title = app.title(type_name, &row, &mut titles)?;
+                    let found_in = texts
+                        .iter()
+                        .filter(|field| {
+                            row.text(field).is_some_and(|value| {
+                                let value = value.to_lowercase();
+                                words
+                                    .iter()
+                                    .any(|word| value.contains(&word.to_lowercase()))
+                            })
+                        })
+                        .map(|field| field.replace('_', " "))
+                        .collect::<Vec<_>>()
+                        .join(", ");
                     table_rows.push(TableRow {
                         id: row.id.clone(),
                         cells: vec![
                             Cell::Link(row.id.clone()),
                             Cell::text(type_label(type_name)),
                             Cell::text(title),
+                            Cell::text(found_in),
                         ],
                     });
                 }
@@ -1729,13 +1782,16 @@ impl DemoApp {
                 charts: Vec::new(),
                 id: "search".to_owned(),
                 title: format!("Search: {text}"),
-                description: "Objects whose identity or name is exactly this (exact match only)"
-                    .to_owned(),
+                description:
+                    "The object with this identity, and those whose texts hold every word typed"
+                        .to_owned(),
                 actions: Vec::new(),
                 kpis: Vec::new(),
                 tables: vec![Table {
                     title: "Found".to_owned(),
-                    columns: vec!["Object".to_owned(), "Type".to_owned(), "Name".to_owned()],
+                    columns: ["Object", "Type", "Name", "Found in"]
+                        .map(str::to_owned)
+                        .to_vec(),
                     rows: table_rows,
                 }],
                 detail: None,
@@ -1771,7 +1827,7 @@ impl DemoApp {
     }
 
     /// The type of an object the workspace can show: a quality object or a registered asset.
-    fn object_type_of(&self, id: &str) -> Option<String> {
+    pub(super) fn object_type_of(&self, id: &str) -> Option<String> {
         if self.is_asset(id) {
             return Some(ASSET_OBJECT_TYPE_NAME.to_owned());
         }

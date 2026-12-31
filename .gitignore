@@ -1,5 +1,8 @@
 /target/
 *.journal
+*.db
+*.db-wal
+*.db-shm
 open-eqms-ai-connection.txt
 open-eqms-desktop.settings
 *.crash.txt

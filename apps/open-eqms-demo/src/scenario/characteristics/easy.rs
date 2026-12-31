@@ -1076,6 +1076,14 @@ impl DemoApp {
         if let Some(form) = self.fmea_extra_form(select, button)? {
             return Ok(form);
         }
+        // Whatever makes documents asks who they are for.
+        if let Some(form) = self.sending_form(select, button)? {
+            return Ok(form);
+        }
+        // The documents that leave the company ask what goes into them.
+        if let Some(form) = self.outgoing_form(select, button)? {
+            return Ok(form);
+        }
         // The registers (design elements, interfaces, ...) ask for their own forms.
         if let Some(form) = self.registers_form(select, button)? {
             return Ok(form);

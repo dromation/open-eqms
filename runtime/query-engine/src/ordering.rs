@@ -128,6 +128,11 @@ fn encode_predicate(encoder: &mut CanonicalEncoder, predicate: &Predicate) {
             encoder.label("exists");
             encoder.token(field);
         }
+        Predicate::Contains { field, text } => {
+            encoder.label("contains");
+            encoder.token(field);
+            encoder.token(text);
+        }
         Predicate::Range {
             field,
             lower,

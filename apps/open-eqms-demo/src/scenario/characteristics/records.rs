@@ -77,18 +77,74 @@ impl DemoApp {
                 "result",
                 "findings",
                 "inspector",
+                "plan",
+                "defective",
             ],
         )?;
         let supplier = options.get("supplier").ok_or("--supplier is required")?;
         let date = date(&options, "date")?;
         let delivered = whole(&options, "delivered")?;
-        let checked = whole(&options, "checked")?;
+        // With a sampling plan the plan says how many pieces are checked and how many of them
+        // may be defective.
+        let plan = options.get("plan").map(|plan| plan.trim().to_owned());
+        let plan = match plan.filter(|plan| !plan.is_empty()) {
+            Some(id) => {
+                let row = self
+                    .fetch_quality("registry.sampling_plan", &id)
+                    .map_err(|_| format!("{id} is not a sampling plan"))?;
+                let takes = (row.number("sample").unwrap_or(0.0) as u64).min(delivered);
+                let accept = row.number("accept").unwrap_or(0.0) as u64;
+                Some((id, takes, accept))
+            }
+            None => None,
+        };
+        let checked = match &plan {
+            Some((_, takes, _)) if !options.contains_key("checked") => *takes,
+            _ => whole(&options, "checked")?,
+        };
         if checked > delivered {
             return Err(format!(
                 "{checked} checked is more than the {delivered} delivered"
             ));
         }
-        let result = required_choice(&options, "result", &RECEIVING_RESULTS)?;
+        let defective = match (&plan, options.contains_key("defective")) {
+            (None, false) => None,
+            // None defective is the common answer.
+            _ => Some(
+                options
+                    .get("defective")
+                    .and_then(|value| value.trim().parse::<u64>().ok())
+                    .ok_or("--defective must be a whole number, 0 or more")?,
+            ),
+        };
+        if let Some(defective) = defective.filter(|defective| *defective > checked) {
+            return Err(format!(
+                "{defective} defective is more than the {checked} checked"
+            ));
+        }
+        let by_plan = match (&plan, defective) {
+            (Some((id, takes, accept)), Some(defective)) => {
+                if checked != *takes {
+                    return Err(format!(
+                        "plan {id} takes {takes} of these pieces, {checked} checked"
+                    ));
+                }
+                Some(defective > *accept)
+            }
+            _ => None,
+        };
+        let result = match by_plan {
+            Some(over) if !options.contains_key("result") => {
+                RECEIVING_RESULTS[if over { 2 } else { 0 }].to_owned()
+            }
+            _ => required_choice(&options, "result", &RECEIVING_RESULTS)?,
+        };
+        if by_plan == Some(true) && result == "accepted" {
+            return Err(
+                "the plan does not accept this delivery: rejected, or accepted_with_deviation"
+                    .to_owned(),
+            );
+        }
         if result != "accepted" && !options.contains_key("findings") {
             return Err(
                 "--findings says what was wrong, when the delivery is not accepted".to_owned(),
@@ -117,6 +173,15 @@ impl DemoApp {
                 ("inspector", "inspector"),
             ],
         );
+        if let Some((id, _, _)) = &plan {
+            properties.insert("plan".to_owned(), text_value(id));
+        }
+        if let Some(defective) = defective {
+            properties.insert(
+                "defective".to_owned(),
+                PropertyValue::Number(defective as f64),
+            );
+        }
         let id = self.create_quality_object(
             RECEIVING_TYPE,
             properties,
@@ -418,6 +483,23 @@ impl DemoApp {
             )
         };
         let opt = |label: &str, name: &'static str, required: bool| text_opt(label, name, required);
+        // The sampling plans a delivery can be checked by.
+        let mut plans = vec![(String::new(), "(none)".to_owned())];
+        if button == "Receiving inspection" {
+            self.ensure_metadata_registered()?;
+            let mut all = rows(&self.query_quality("registry.sampling_plan", None, None)?);
+            all.sort_by(|a, b| crate::ids::in_order(&a.id, &b.id));
+            plans.extend(all.iter().map(|row| {
+                let name = row.text("name").unwrap_or_default();
+                (row.id.clone(), format!("{} {name}", row.id))
+            }));
+        }
+        let mut results = vec![(String::new(), "(by the plan)".to_owned())];
+        results.extend(
+            RECEIVING_RESULTS
+                .iter()
+                .map(|v| ((*v).to_owned(), v.replace('_', " "))),
+        );
         Ok(Some(match button {
             "Receiving inspection" => form(
                 "Receiving inspection",
@@ -428,13 +510,21 @@ impl DemoApp {
                     opt("Delivery note", "delivery-note", false),
                     opt("Date (YYYY-MM-DD)", "date", true),
                     opt("Pieces delivered", "delivered", true),
-                    opt("Pieces checked", "checked", true),
+                    field(
+                        "Sampling plan",
+                        FieldArg::Option("plan"),
+                        FieldKind::Choice(plans),
+                        "",
+                        false,
+                    ),
+                    opt("Pieces checked (or by the plan)", "checked", false),
+                    opt("Defective pieces found", "defective", false),
                     field(
                         "Result",
                         FieldArg::Option("result"),
-                        choice(&RECEIVING_RESULTS),
+                        FieldKind::Choice(results),
                         "",
-                        true,
+                        false,
                     ),
                     opt("Findings (if not accepted)", "findings", false),
                     opt("Inspector", "inspector", false),

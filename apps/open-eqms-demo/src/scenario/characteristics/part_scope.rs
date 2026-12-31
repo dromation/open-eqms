@@ -111,11 +111,16 @@ impl DemoApp {
         &mut self,
         target: &PackageTarget,
     ) -> Result<Option<BTreeSet<String>>, String> {
-        let mut scope = self.linked_records(&target.part)?;
+        self.scope_of_part(&target.part)
+    }
+
+    /// The same for a part by its id.
+    pub(super) fn scope_of_part(&mut self, part: &str) -> Result<Option<BTreeSet<String>>, String> {
+        let mut scope = self.linked_records(part)?;
         if scope.is_empty() {
             return Ok(None);
         }
-        scope.insert(target.part.clone());
+        scope.insert(part.to_owned());
         let mut pages = BTreeSet::new();
         for template in TEMPLATES.iter().chain(PPAP_ELEMENT_DOCUMENTS.iter()) {
             pages.extend(template.pages());

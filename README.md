@@ -22,6 +22,11 @@ The prototype is not the active implementation and must not be used as the archi
 
 The repository is in architecture and governance transition. The new Runtime is not yet implemented, certified, compliant, or production-ready.
 
+## Building
+
+Rust with a C and C++ compiler and CMake (MSVC on Windows, gcc or clang on Linux and macOS):
+the desktop window compiles FLTK and the storage provider compiles SQLite from source.
+
 ## Pre-Alpha Demo
 
 `apps/open-eqms-demo` is a local, single-process reference application for the VS-001 traceable asset registration slice. It is user-facing demo code built on top of the Runtime crates, not an `examples/` API snippet.

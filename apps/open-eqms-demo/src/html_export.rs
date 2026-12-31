@@ -89,7 +89,7 @@ details{margin-top:8px}summary{cursor:pointer;color:var(--accent)}\
 
 /// One file with the pages `pages` (id and page, in the order given), the container text
 /// `container` and the number of objects in it.
-pub fn render(pages: &[(String, Page)], container: &str, objects: usize) -> String {
+pub fn render(pages: &[(String, Page)], container: &str, objects: usize, note: &str) -> String {
     let logo = logo_data_uri();
     let mut nav = String::new();
     for section in navigation() {
@@ -142,6 +142,7 @@ pub fn render(pages: &[(String, Page)], container: &str, objects: usize) -> Stri
         );
     }
     let data = base64(container.as_bytes());
+    let note = html_escape_text(note);
     format!(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
@@ -150,7 +151,7 @@ pub fn render(pages: &[(String, Page)], container: &str, objects: usize) -> Stri
          <input type=\"checkbox\" class=\"sw\" id=\"t-wide\">\
          <div class=\"app\"><div class=\"top\"><label for=\"t-menu\" class=\"tb m-menu\">Menu</label>\
          <img src=\"{logo}\" alt=\"Open-EQMS logo\"><b>Open-EQMS</b>\
-         <span class=\"scope\">{objects} objects in this file</span>\
+         <span class=\"scope\">{objects} objects in this file. {note}</span>\
          <div class=\"right\"><label for=\"t-wide\" class=\"tb m-wide\">Wider</label>\
          <label for=\"t-ctx\" class=\"tb m-ctx\">Context</label></div></div>\
          <nav class=\"nav\"><a href=\"#p-home\">Home</a>{nav}</nav>\

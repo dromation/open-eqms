@@ -1,4 +1,4 @@
-use open_eqms_demo::{cli, journal, scenario, session};
+use open_eqms_demo::{cli, journal, kept, scenario, session};
 use std::io::{IsTerminal, Write};
 
 fn main() {
@@ -19,6 +19,9 @@ fn main() {
         if let Err(message) = session::replay_journal(&mut app, &journal) {
             eprintln!("{message}");
             std::process::exit(session::JOURNAL_FAILURE_EXIT_CODE);
+        }
+        for told in kept::open(&mut app, &journal) {
+            eprintln!("{told}");
         }
     }
 

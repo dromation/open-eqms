@@ -10,13 +10,15 @@ use open_eqms_object_runtime::types::{
 };
 use open_eqms_process_engine::{ProcessEngineError, ProcessEngineResult, SharedTransitionStore};
 use open_eqms_runtime_contracts::{PropertyValue, UnitOfWork};
+use open_eqms_storage_sqlite::{Snapshot, SqliteStore};
 use open_eqms_transaction_engine::crypto::CryptographicProvider;
 use open_eqms_transaction_engine::errors::{TransactionEngineError, TransactionEngineResult};
-use open_eqms_transaction_engine::storage::{PreparedTransaction, TransactionStore};
-use open_eqms_transaction_engine::types::{
-    AppendIndex, TransactionRecord, TransactionSequence, TransactionTimestamp,
+use open_eqms_transaction_engine::storage::{
+    finalize_prepared_transaction, PreparedTransaction, TransactionStore,
 };
+use open_eqms_transaction_engine::types::{AppendIndex, TransactionRecord, TransactionSequence};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// A text, in small letters of ASCII, to the Objects that hold it.
@@ -167,6 +169,30 @@ impl DemoObjectAndTransactionStore {
             .flatten()
             .filter_map(|id| objects.get(id).cloned())
             .collect()
+    }
+
+    /// The highest Append Index, 0 when there is no Transaction.
+    pub fn last_append_index(&self) -> u64 {
+        let inner = self.inner.lock().expect("demo object store lock poisoned");
+        inner
+            .transaction_order
+            .keys()
+            .next_back()
+            .map_or(0, |last| last.value())
+    }
+
+    /// Puts the kept form of a Transaction in place of the one computed again (ADR-0015).
+    pub fn take_kept(&self, record: TransactionRecord) {
+        let mut inner = self.inner.lock().expect("demo object store lock poisoned");
+        if let Some(held) = inner.transactions.get_mut(&record.id) {
+            *held = record;
+        }
+    }
+
+    /// The registered Object Types, for a copy of the whole state.
+    pub fn object_type_definitions(&self) -> Vec<ObjectTypeDefinition> {
+        let inner = self.inner.lock().expect("demo store lock poisoned");
+        inner.object_types.values().cloned().collect()
     }
 
     /// The Objects written since this was last asked, as they are now, in identity order.
@@ -387,45 +413,14 @@ impl DemoObjectAndTransactionState {
             None
         };
 
-        let mut record = TransactionRecord::new(
-            prepared.id,
-            prepared.schema_version,
-            prepared.level,
-            prepared.object_id,
-            prepared.operation,
-            prepared.old_value,
-            prepared.new_value,
-            prepared.actor,
-            prepared.device,
-            prepared.site,
-            prepared.edit_timestamp,
-            prepared.base_version,
-            prepared.resulting_version,
+        // The Transaction Engine finalizes, so that this store hashes the same bytes as
+        // every other (SPEC-003 Canonical Transaction Content).
+        let record = finalize_prepared_transaction(
+            prepared,
             append_index,
             transaction_sequence,
-            prepared.server_receipt_time,
-            prepared.prior_reference,
-            prepared.prior_transaction_hash,
-            None,
-            prepared.rule_evaluation,
-            prepared.signer,
-            prepared.signer_role,
-            prepared.signature_meaning,
-            prepared.authentication_evidence,
-            prepared.signed_revision,
-            prepared.reason,
-            prepared.signing_timestamp,
-            prepared.signature,
-        );
-
-        if record.level.requires_level2_fields() {
-            let hash = cryptographic_provider
-                .hash(demo_canonical_transaction_bytes(&record).as_bytes())
-                .map_err(
-                    |message| TransactionEngineError::CryptographicProviderFailure { message },
-                )?;
-            record.transaction_hash = Some(hash);
-        }
+            cryptographic_provider,
+        )?;
 
         self.transaction_order
             .insert(record.append_index, record.id.clone());
@@ -682,6 +677,30 @@ impl DemoEventStore {
             .len()
     }
 
+    /// The highest Append Sequence, 0 when there is no Event.
+    pub fn last_sequence(&self) -> u64 {
+        let inner = self.inner.lock().expect("demo event store lock poisoned");
+        inner
+            .sequence_order
+            .keys()
+            .next_back()
+            .map_or(0, |last| last.value())
+    }
+
+    /// Puts the kept form of an Event in place of the one computed again (ADR-0015).
+    pub fn take_kept(&self, record: EventRecord) {
+        let mut inner = self.inner.lock().expect("demo event store lock poisoned");
+        if let Some(held) = inner.events.get_mut(&record.id) {
+            *held = record;
+        }
+    }
+
+    /// The registered Event Types, for a copy of the whole state.
+    pub fn event_type_definitions(&self) -> Vec<EventTypeDefinition> {
+        let inner = self.inner.lock().expect("demo event store lock poisoned");
+        inner.types.values().cloned().collect()
+    }
+
     fn lock_event(&self) -> EventEngineResult<MutexGuard<'_, DemoEventState>> {
         self.inner
             .lock()
@@ -782,17 +801,140 @@ fn replace_committed_object(
     Ok(())
 }
 
-fn demo_canonical_transaction_bytes(record: &TransactionRecord) -> String {
-    format!(
-        "{:?}|append={}|sequence={:?}|server_receipt={:?}",
-        record,
-        record.append_index.value(),
-        record.transaction_sequence.map(TransactionSequence::value),
-        record
-            .server_receipt_time
-            .as_ref()
-            .map(TransactionTimestamp::as_str)
-    )
+fn said(error: impl ToString) -> String {
+    error.to_string()
+}
+
+/// Reads back everything a database holds through the engines' storage traits, for the
+/// types named in `like`, and says what differs from it.
+fn differences(store: &SqliteStore, like: &Snapshot) -> Result<Option<&'static str>, String> {
+    for definition in &like.object_types {
+        let found = ObjectStorageProvider::get_type(store, &definition.type_ref).map_err(said)?;
+        if found.as_ref() != Some(definition) {
+            return Ok(Some("an Object Type"));
+        }
+    }
+    for definition in &like.event_types {
+        let found =
+            open_eqms_event_engine::storage::StorageProvider::get_type(store, &definition.type_ref)
+                .map_err(said)?;
+        if found.as_ref() != Some(definition) {
+            return Ok(Some("an Event Type"));
+        }
+    }
+    let mut objects = Vec::new();
+    store
+        .visit_objects(&mut |record| {
+            objects.push(record.clone());
+            Ok(())
+        })
+        .map_err(said)?;
+    if objects != like.objects {
+        return Ok(Some("the Objects"));
+    }
+    let events = store
+        .read_sequence_range(AppendSequence::first(), usize::MAX)
+        .map_err(said)?;
+    if events != like.events {
+        return Ok(Some("the Events"));
+    }
+    let transactions = store
+        .read_append_index_range(AppendIndex::first(), usize::MAX)
+        .map_err(said)?;
+    if transactions != like.transactions {
+        return Ok(Some("the Transactions"));
+    }
+    Ok(None)
+}
+
+/// Writes what the two stores hold into a new database file (SPEC-009), reads it back and
+/// compares. A file that is there is left alone; one that does not come out right is
+/// removed. Returns the numbers of Objects, Events and Transactions written.
+pub fn write_database(
+    objects_and_transactions: &DemoObjectAndTransactionStore,
+    events: &DemoEventStore,
+    path: &str,
+) -> Result<(usize, usize, usize), String> {
+    if Path::new(path).exists() {
+        return Err(format!(
+            "{path} is there already; name a file that does not exist"
+        ));
+    }
+    let mut objects = Vec::new();
+    objects_and_transactions
+        .visit_objects(&mut |record| {
+            objects.push(record.clone());
+            Ok(())
+        })
+        .map_err(said)?;
+    let snapshot = Snapshot {
+        object_types: objects_and_transactions.object_type_definitions(),
+        objects,
+        event_types: events.event_type_definitions(),
+        events: events
+            .read_sequence_range(AppendSequence::first(), usize::MAX)
+            .map_err(said)?,
+        transactions: objects_and_transactions
+            .read_append_index_range(AppendIndex::first(), usize::MAX)
+            .map_err(said)?,
+    };
+    let written = (|| {
+        let store = SqliteStore::open(path, "").map_err(said)?;
+        store.load(&snapshot).map_err(said)?;
+        drop(store);
+        let again = SqliteStore::open(path, "").map_err(said)?;
+        match differences(&again, &snapshot)? {
+            Some(what) => Err(format!("{what} did not come back as written")),
+            None => Ok(()),
+        }
+    })();
+    if let Err(error) = written {
+        // The file was made by this call, a moment ago.
+        let _ = std::fs::remove_file(path);
+        return Err(format!("cannot write {path}: {error}"));
+    }
+    Ok((
+        snapshot.objects.len(),
+        snapshot.events.len(),
+        snapshot.transactions.len(),
+    ))
+}
+
+/// The Business Events and Transactions numbered after the two given numbers.
+pub fn facts_after(
+    objects_and_transactions: &DemoObjectAndTransactionStore,
+    events: &DemoEventStore,
+    after: (u64, u64),
+) -> Result<Snapshot, String> {
+    Ok(Snapshot {
+        event_types: events.event_type_definitions(),
+        events: events
+            .read_sequence_range(AppendSequence::new(after.0 + 1), usize::MAX)
+            .map_err(said)?,
+        transactions: objects_and_transactions
+            .read_append_index_range(AppendIndex::new(after.1 + 1), usize::MAX)
+            .map_err(said)?,
+        ..Snapshot::default()
+    })
+}
+
+/// The same from the database.
+pub fn kept_after(store: &SqliteStore, after: (u64, u64)) -> Result<Snapshot, String> {
+    Ok(Snapshot {
+        events: EventStorageProvider::read_sequence_range(
+            store,
+            AppendSequence::new(after.0 + 1),
+            i64::MAX as usize,
+        )
+        .map_err(said)?,
+        transactions: TransactionStore::read_append_index_range(
+            store,
+            AppendIndex::new(after.1 + 1),
+            i64::MAX as usize,
+        )
+        .map_err(said)?,
+        ..Snapshot::default()
+    })
 }
 
 fn object_storage_failure(message: impl Into<String>) -> ObjectRuntimeError {

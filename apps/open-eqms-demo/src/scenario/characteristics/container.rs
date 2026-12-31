@@ -68,13 +68,24 @@ impl DemoApp {
     pub fn export_html(&mut self) -> Result<(String, usize), String> {
         let (container, objects) = self.export_container()?;
         let mut pages = Vec::new();
+        let narrower = self.sent().is_some_and(|sent| sent.to != "owner");
         for id in crate::view_model::AVAILABLE_PAGES {
-            if let Ok(page) = self.page(id, None) {
+            // These list files on this computer, which no classification covers.
+            if narrower && ["projectfolder", "software"].contains(&id) {
+                continue;
+            }
+            if let Ok(mut page) = self.page(id, None) {
+                self.with_whole_records(&mut page)?;
                 pages.push((id.to_owned(), page));
             }
         }
         Ok((
-            crate::html_export::render(&pages, &container, objects),
+            crate::html_export::render(
+                &pages,
+                &container,
+                objects,
+                &self.sent().map_or_else(String::new, |sent| sent.note()),
+            ),
             objects,
         ))
     }
@@ -126,8 +137,16 @@ impl DemoApp {
             }
         }
         let count = objects.len();
+        // A container made for someone says so, and how much of the records it does not hold.
+        let made_for = self.sent().map_or_else(String::new, |sent| {
+            format!(
+                ", \"madeFor\": {}, \"leftOut\": {}",
+                json_string(sent.to),
+                sent.left_out
+            )
+        });
         let json = format!(
-            "{{\n  \"format\": \"open-eqms-container\",\n  \"formatVersion\": 1,\n  \"manifest\": {{\"name\": \"Open-EQMS desktop\", \"source\": \"open-eqms-desktop\", \"schemaVersion\": 1, \"objectCount\": {}}},\n  \"world\": {{\n    \"objects\": [\n{}\n    ]\n  }}\n}}\n",
+            "{{\n  \"format\": \"open-eqms-container\",\n  \"formatVersion\": 1,\n  \"manifest\": {{\"name\": \"Open-EQMS desktop\", \"source\": \"open-eqms-desktop\", \"schemaVersion\": 1, \"objectCount\": {}{made_for}}},\n  \"world\": {{\n    \"objects\": [\n{}\n    ]\n  }}\n}}\n",
             count,
             objects.join(",\n")
         );
@@ -161,6 +180,16 @@ impl DemoApp {
                 dropped.push(name.to_owned());
                 continue;
             };
+            // A classification names its record by id: it goes with the record it was taken
+            // in as, never with whatever happens to have that id here.
+            if type_name == super::MARK_TYPE && name == "name" {
+                let target = self
+                    .imported_ids
+                    .get(raw)
+                    .ok_or_else(|| format!("{old_id} classifies {raw}, which is not here"))?;
+                properties.insert(name.to_owned(), text_value(target.as_str()));
+                continue;
+            }
             let value = match property.kind {
                 PropertyValueKind::Text => text_value(raw),
                 PropertyValueKind::Number => PropertyValue::Number(

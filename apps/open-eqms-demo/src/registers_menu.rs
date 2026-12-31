@@ -13,6 +13,14 @@ use crate::registers_model::{field, Register, RegisterField, RegisterKind};
 const TEXT: RegisterKind = RegisterKind::Text;
 const AMOUNT: RegisterKind = RegisterKind::Number(0.0, 1_000_000_000_000.0);
 
+/// The answers of a Kano question; `neutral` is taken when nothing is said.
+const KANO: &[&str] = &["neutral", "like", "expect", "tolerate", "dislike"];
+
+/// How much a failure matters; what is not said counts as high.
+const STAKE: &[&str] = &["high", "medium", "low"];
+/// `no` is taken when nothing is said.
+const YES_NO: &[&str] = &["no", "yes"];
+
 /// An optional text.
 const fn t(name: &'static str, label: &'static str) -> RegisterField {
     field(name, label, TEXT, false)
@@ -53,6 +61,20 @@ const REVISION: &[&str] = &["draft", "in_review", "released", "obsolete"];
 const VERDICT: &[&str] = &["accepted", "accepted_with_conditions", "rejected"];
 const PASS: &[&str] = &["passed", "failed"];
 const OUTCOME: &[&str] = &["pending", "passed", "failed"];
+const GATE: &[&str] = &["go", "go_with_conditions", "no_go"];
+/// How far a document may travel (PRS-000 Section 53.4); nothing is classified until a person
+/// says so.
+const CLASSIFICATION: &[&str] = &[
+    "not_classified",
+    "public",
+    "external",
+    "nda_protected",
+    "internal",
+    "confidential",
+    "trade_secret",
+    "restricted_ip",
+    "personal_data",
+];
 
 macro_rules! register {
     ($slug:literal, $kind:literal, $page:literal, $title:literal, $singular:literal,
@@ -102,6 +124,239 @@ pub const MENU_REGISTERS: &[Register] =
                     RegisterKind::Number(1.0, 20.0),
                     false
                 )
+            ]
+        ),
+        // The folder the project keeps all its files in: the newest record is the one in use.
+        register!(
+            "project-folder",
+            "project_folder",
+            "projectfolder",
+            "Project folder",
+            "project folder",
+            "Name",
+            false,
+            &[],
+            "The folder of this computer where everything the project makes is saved: the documents, the PPAP files, the reports and the files of the programs (CAD, spreadsheets and others, each in a subfolder of its kind). The newest record is the one in use; an older one stays as the history of where the project was kept.",
+            [
+                t("path", "Project folder (full path of the folder)"),
+                t("note", "Note (optional)")
+            ]
+        ),
+        // What was learned from a claim (`lessons`): the parts of a lesson the claim does not
+        // hold (PRS-000, Appendix B.4).
+        register!(
+            "lesson",
+            "lesson",
+            "lessons",
+            "Lessons learned",
+            "lesson",
+            "Title",
+            false,
+            &["draft", "actions_in_progress", "verified", "closed", "obsolete"],
+            "What was learned from a claim: the escape point, the containment, the horizontal deployment, the updated documents and the check that it worked. The causes and actions are taken from the claim.",
+            [
+                t("claim", "Claim it comes from (its id)"),
+                ch("source", "Written by", &["person", "ai-suggestion"]),
+                t("escape", "Escape point (why it was not detected)"),
+                t("containment", "Containment and its removal"),
+                t("horizontal", "Horizontal deployment (lines and products checked)"),
+                t("documents", "Updated documents (PFMEA, control plan, instructions)"),
+                t("effectiveness", "Effectiveness check (result and date)"),
+                t("applicability", "Where the lesson applies")
+            ]
+        ),
+        // What the organization knows (`knowhow`, PRS-000 Sections 16 to 18).
+        register!(
+            "know-how",
+            "know_how",
+            "knowhow",
+            "Know-how",
+            "know-how record",
+            "Know-how",
+            false,
+            &[
+                "observation",
+                "hypothesis",
+                "evidence",
+                "confirmed_cause",
+                "verified_action",
+                "lesson_learned",
+                "reusable",
+                "under_review",
+                "superseded"
+            ],
+            "What the organization knows: the problem, its cause, the action, the evidence, where it applies, who is responsible and the skill it takes.",
+            [
+                t("problem", "Problem"),
+                t("cause", "Cause and mechanism"),
+                t("action", "Action"),
+                t("evidence", "Evidence"),
+                t("applicability", "Where it applies"),
+                t("source_record", "Came from (id of a lesson or claim)"),
+                t("skill", "Skill it takes (as in the skills matrix)"),
+                t("authority", "Responsible"),
+                t("confirmed", "Confirmed on (YYYY-MM-DD)"),
+                t("review", "Review by (YYYY-MM-DD)"),
+                t("impact", "Business effect (savings, scrap avoided)"),
+                ch("source", "Written by", &["person", "ai-suggestion"]),
+                n("replacement_hours", "Hours it would take to work out again"),
+                ch(
+                    "ip",
+                    "Intellectual property",
+                    &["not_assessed", "not_relevant", "to_protect"]
+                )
+            ]
+        ),
+        register!(
+            "know-how-reuse",
+            "know_how_reuse",
+            "knowhowreuse",
+            "Reuse of know-how",
+            "reuse of know-how",
+            "Where it was used again",
+            false,
+            &[],
+            "Each time a know-how was used again, and whether it worked.",
+            [
+                of("knowhow", "Know-how", "know-how"),
+                DATE,
+                ch(
+                    "outcome",
+                    "Outcome",
+                    &["not_checked", "worked", "did_not_work"]
+                ),
+                n("saving", "Saving shown by this use (your currency)"),
+                t("saving_evidence", "Evidence of the saving")
+            ]
+        ),
+        // Investigating a problem (`problemsolving`, PRS-000 Section 20, Appendix B.5).
+        register!(
+            "problem",
+            "problem",
+            "problemsolving",
+            "Problem solving",
+            "problem",
+            "Problem",
+            false,
+            &[
+                "open",
+                "contained",
+                "analysing",
+                "cause_confirmed",
+                "action",
+                "verification",
+                "closed"
+            ],
+            "A problem worked through a method: its steps, the possible causes, the evidence for and against them and what has to be reviewed afterwards.",
+            [
+                ch(
+                    "method",
+                    "Method",
+                    &[
+                        "8d",
+                        "pdca",
+                        "dmaic",
+                        "a3",
+                        "five_why",
+                        "ishikawa",
+                        "is_is_not",
+                        "5w2h",
+                        "capa",
+                        "incident",
+                        "supplier",
+                        "maintenance"
+                    ]
+                ),
+                t("symptom", "What is seen"),
+                t("product", "Product"),
+                t("line", "Line"),
+                t("work_order", "Work order"),
+                t("date", "Seen on (YYYY-MM-DD)"),
+                OWNER,
+                t("failure_mode", "FMEA failure mode (id)"),
+                t("failure_cause", "FMEA cause (id)"),
+                ch("effective", "Action effective", &["not_checked", "yes", "no"]),
+                t("checked_on", "Effectiveness checked on (YYYY-MM-DD)"),
+                ch("fmea_review", "FMEA reviewed", &["open", "done", "not_needed"]),
+                ch(
+                    "control_plan_review",
+                    "Control plan reviewed",
+                    &["open", "done", "not_needed"]
+                ),
+                ch(
+                    "instruction_review",
+                    "Instructions and maintenance reviewed",
+                    &["open", "done", "not_needed"]
+                )
+            ]
+        ),
+        register!(
+            "problem-entry",
+            "problem_entry",
+            "problementries",
+            "Problem steps",
+            "step entry",
+            "Step (as named on the problem)",
+            false,
+            &[],
+            "What was found or done in a step of a problem.",
+            [
+                of("problem", "Problem", "problem"),
+                t("content", "What was found or done"),
+                DATE,
+                ch("source", "Written by", &["person", "ai-suggestion"])
+            ]
+        ),
+        register!(
+            "problem-hypothesis",
+            "problem_hypothesis",
+            "problemhypotheses",
+            "Possible causes",
+            "possible cause",
+            "Possible cause",
+            false,
+            &["open", "supported", "refuted", "confirmed"],
+            "A possible cause of a problem and how it is tested.",
+            [
+                of("problem", "Problem", "problem"),
+                t("test", "How it is tested"),
+                ch("source", "Written by", &["person", "ai-suggestion"])
+            ]
+        ),
+        register!(
+            "problem-evidence",
+            "problem_evidence",
+            "problemevidence",
+            "Problem evidence",
+            "piece of evidence",
+            "Evidence",
+            false,
+            &[],
+            "What a person accepted as evidence of a problem, and for or against which cause.",
+            [
+                of("problem", "Problem", "problem"),
+                t("record", "Record (id)"),
+                ch("bearing", "Bearing", &["supports", "refutes", "context"]),
+                t("hypothesis", "Possible cause (id)"),
+                DATE
+            ]
+        ),
+        // Programs of this computer (CAD, spreadsheet, ...), started from the page `software`.
+        register!(
+            "software",
+            "software",
+            "software",
+            "Software",
+            "software program",
+            "Name",
+            false,
+            &[],
+            "A program you already have (CAD, a spreadsheet, a calculation, electronics or any other), started from here with a shortcut; on Windows its window is placed beside this one, so that the documentation and the program are open side by side. Open-EQMS only starts it; the paths are those of this computer.",
+            [
+                ch("kind", "Kind (decides the subfolder of the project folder)", &crate::programs::KINDS),
+                t("path", "Program file (the full path of the program)"),
+                t("opens", "Opens a file by default (optional full path)"),
+                ch("dock", "Place beside this window (Windows)", &["yes", "no"])
             ]
         ),
         // Saved runs of the methods on the table of a page (`method_templates`).
@@ -379,6 +634,44 @@ pub const MENU_REGISTERS: &[Register] =
                 t("participants", "Participants"),
                 t("findings", "Findings"),
                 t("follow_up", "Next step")
+            ]
+        ),
+        // What was decided at a stage gate, with the break-even of that day (PRS-000 Section
+        // 49.2).
+        register!(
+            "gate-review",
+            "gate_review",
+            "stagegates",
+            "Stage gates",
+            "gate review",
+            "Product",
+            false,
+            &[],
+            "What was decided at each gate of a product, and what the cost model said on that day.",
+            [
+                ch(
+                    "gate",
+                    "Gate",
+                    &[
+                        "concept",
+                        "design",
+                        "prototype",
+                        "verification",
+                        "validation",
+                        "production"
+                    ]
+                ),
+                DATE,
+                field("result", "Decision", RegisterKind::Choice(GATE), true),
+                t("participants", "Participants"),
+                t("conditions", "Conditions and next step"),
+                field(
+                    "costmodel",
+                    "Cost model the decision was taken on",
+                    RegisterKind::Record("cost-model"),
+                    false
+                ),
+                t("at_gate", "Break-even at the gate")
             ]
         ),
         register!(
@@ -934,6 +1227,587 @@ pub const MENU_REGISTERS: &[Register] =
             ]
         ),
         // Documents and the quality management system.
+        // The uncertainty of a measurement, one component a record (PRS-000 Section 44.4).
+        register!(
+            "uncertainty-component",
+            "uncertainty_component",
+            "uncertainty",
+            "Measurement uncertainty",
+            "uncertainty component",
+            "Component",
+            false,
+            &[],
+            "The components of the uncertainty of a measurement and what they make together.",
+            [
+                tr("budget", "Measurement (what is measured and with what)"),
+                ch(
+                    "given",
+                    "Value is given as",
+                    &[
+                        "standard",
+                        "certificate",
+                        "rectangular",
+                        "triangular",
+                        "u_shaped",
+                        "resolution",
+                        "repeatability",
+                        "reproducibility"
+                    ]
+                ),
+                n("value", "Value (empty when a study gives it)"),
+                t("study", "Study it comes from (MSA page)"),
+                n("k", "Coverage factor on the certificate"),
+                n("readings", "Readings averaged in a result"),
+                n("sensitivity", "Sensitivity coefficient"),
+                t("unit", "Unit"),
+                n("tolerance", "Tolerance width of what is measured"),
+                t("source", "Source (certificate, study, date)")
+            ]
+        ),
+        // A single sampling plan and what it lets through (PRS-000 Section 44.4).
+        register!(
+            "sampling-plan",
+            "sampling_plan",
+            "acceptancesampling",
+            "Acceptance sampling",
+            "sampling plan",
+            "Inspected",
+            false,
+            &[],
+            "How many pieces are inspected and how many may be defective, and what that lets through.",
+            [
+                n("lot", "Lot size (empty for a running process)"),
+                field("sample", "Pieces taken", AMOUNT, true),
+                n("accept", "Accept with at most this many defective (empty: none)"),
+                n("aql", "Good quality, % defective"),
+                n("ltpd", "Poor quality, % defective"),
+                t("source", "Agreed with, or reference")
+            ]
+        ),
+        // Process validation in its three stages (PRS-000 Section 40.5).
+        register!(
+            "validated-process",
+            "validated_process",
+            "processvalidation",
+            "Process validation",
+            "process",
+            "Process",
+            false,
+            &["design", "qualification", "verification", "retired"],
+            "Each process being validated, from what is critical in it to what its values say in routine production.",
+            [
+                t("product", "Product"),
+                t("protocol", "Protocol or reference"),
+                n("batches", "Qualification batches in a row (empty: 3)"),
+                n("cpk", "Least Cpk (empty: 1.33)"),
+                OWNER
+            ]
+        ),
+        register!(
+            "process-parameter",
+            "process_parameter",
+            "processparameters",
+            "Critical attributes & parameters",
+            "critical item",
+            "Attribute or parameter",
+            false,
+            &[],
+            "What is critical in a process, and the characteristic whose recorded values show it.",
+            [
+                of("process", "Process", "validated-process"),
+                ch("kind", "Kind", &["quality_attribute", "process_parameter"]),
+                t("characteristic", "Characteristic measured (name or id)"),
+                t("why", "Why it is critical")
+            ]
+        ),
+        register!(
+            "qualification-batch",
+            "qualification_batch",
+            "qualificationbatches",
+            "Qualification batches",
+            "qualification batch",
+            "Batch or lot",
+            false,
+            &[],
+            "The batches run to qualify a process, and how each came out.",
+            [
+                of("process", "Process", "validated-process"),
+                DATE,
+                ch("outcome", "Outcome", OUTCOME),
+                t("report", "Report")
+            ]
+        ),
+        // Computerized systems and the evidence of their assurance (PRS-000 Section 40.1).
+        register!(
+            "computerized-system",
+            "computerized_system",
+            "systemvalidation",
+            "Computerized system validation",
+            "system",
+            "System",
+            false,
+            &["concept", "project", "operation", "retired"],
+            "Each digital system that touches a regulated process, its risk, and the evidence it has.",
+            [
+                ch(
+                    "kind",
+                    "Kind",
+                    &[
+                        "application",
+                        "spreadsheet",
+                        "data_capture",
+                        "laboratory_system",
+                        "infrastructure",
+                        "cloud_service"
+                    ]
+                ),
+                t("version", "Version in use"),
+                t("purpose", "What it is used for"),
+                ch("risk", "Impact on product quality and safety", LEVEL),
+                ch("electronic_records", "Holds electronic records", &["no", "yes"]),
+                ch("electronic_signatures", "Electronic signatures", &["no", "yes"]),
+                ch("ai", "AI inside", &["none", "static_model", "generative_or_learning"]),
+                OWNER,
+                t("next", "Next periodic review (YYYY-MM-DD)")
+            ]
+        ),
+        register!(
+            "system-assurance",
+            "system_assurance",
+            "systemassurance",
+            "System assurance records",
+            "assurance record",
+            "What was done or changed",
+            false,
+            &[],
+            "What was tested or checked on a computerized system, with what result and evidence, and its changes.",
+            [
+                of("system", "System", "computerized-system"),
+                ch(
+                    "activity",
+                    "Activity",
+                    &[
+                        "requirements",
+                        "risk_assessment",
+                        "supplier_assessment",
+                        "scripted_testing",
+                        "unscripted_testing",
+                        "audit_trail_and_access",
+                        "restore_test",
+                        "signature_check",
+                        "release_approval",
+                        "periodic_review",
+                        "change"
+                    ]
+                ),
+                DATE,
+                ch("outcome", "Outcome", OUTCOME),
+                t("version", "Version tested"),
+                t("evidence", "Evidence (file, report, ticket)"),
+                t("by", "Done by")
+            ]
+        ),
+        // What OEE is counted against; the stops, shifts and scrap are the shop floor's own.
+        register!(
+            "oee-standard",
+            "oee_standard",
+            "oee",
+            "OEE (equipment effectiveness)",
+            "shift time and cycle time",
+            "Machine",
+            false,
+            &[],
+            "Shift length, breaks and ideal cycle time of each machine, and what the shop floor records make of them.",
+            [
+                n("shift_minutes", "Shift length, minutes"),
+                n("break_minutes", "Breaks in a shift, minutes"),
+                t("product", "Product (empty: every product)"),
+                n("cycle_seconds", "Ideal cycle time, seconds per piece")
+            ]
+        ),
+        // Validation of an analytical method and of cleaning (PRS-000 Sections 40.3, 40.4).
+        register!(
+            "analytical-method",
+            "analytical_method",
+            "methodvalidation",
+            "Analytical method validation",
+            "analytical method",
+            "Method",
+            false,
+            &[],
+            "What each analytical method has to meet, and what its results show of it.",
+            [
+                t("unit", "Unit of the amounts"),
+                n("r2", "Linearity: least r²"),
+                n("recovery_low", "Accuracy: recovery at least, %"),
+                n("recovery_high", "Accuracy: recovery at most, %"),
+                n("rsd", "Repeatability: RSD at most, %"),
+                n("irsd", "Intermediate precision: RSD at most, %"),
+                t("source", "Protocol or reference")
+            ]
+        ),
+        register!(
+            "method-result",
+            "method_result",
+            "methodresults",
+            "Method validation results",
+            "method result",
+            "Method (id or name)",
+            false,
+            &[],
+            "The values measured to validate analytical methods, one a record.",
+            [
+                ch(
+                    "test",
+                    "Test",
+                    &["linearity", "accuracy", "repeatability", "intermediate"]
+                ),
+                field("level", "Amount taken or added", AMOUNT, true),
+                field("value", "Response (linearity) or amount found", AMOUNT, true),
+                DATE,
+                t("run", "Run, analyst or instrument")
+            ]
+        ),
+        register!(
+            "cleaning-limit",
+            "cleaning_limit",
+            "cleaningvalidation",
+            "Cleaning validation",
+            "cleaning limit",
+            "Equipment and changeover",
+            false,
+            &[],
+            "How much of one product may be left for the next on the same equipment, and what the swabs found.",
+            [
+                tr("cleaned", "Product cleaned away"),
+                tr("following", "Next product"),
+                n("pde", "Permitted daily exposure to the one cleaned away, mg"),
+                n("previous_dose", "Smallest daily dose of the one cleaned away, mg"),
+                field("batch", "Smallest batch of the next, kg", AMOUNT, true),
+                field("dose", "Largest daily dose of the next, g", AMOUNT, true),
+                n("surface", "Shared product-contact surface, cm²"),
+                n("swab", "Area of one swab, cm²"),
+                t("source", "Assessment or reference")
+            ]
+        ),
+        register!(
+            "cleaning-sample",
+            "cleaning_sample",
+            "cleaningsamples",
+            "Cleaning swabs",
+            "cleaning swab",
+            "Sampling position",
+            false,
+            &[],
+            "What each swab found after cleaning.",
+            [
+                tr("changeover", "Changeover (id or name of the cleaning limit)"),
+                field("found", "Found on the swab, µg", AMOUNT, true),
+                n("recovery", "Swab recovery, % (empty: 100)"),
+                DATE
+            ]
+        ),
+        // Methods of development and production (PRS-000 Section 43).
+        register!(
+            "kano-answer",
+            "kano_answer",
+            "kano",
+            "Kano analysis",
+            "Kano answer",
+            "Feature",
+            false,
+            &[],
+            "One respondent's two answers about a feature, and what all the answers make of it.",
+            [
+                t("product", "Product or group of features"),
+                ch("functional", "If the product has it", KANO),
+                ch("dysfunctional", "If the product lacks it", KANO)
+            ]
+        ),
+        register!(
+            "pugh-score",
+            "pugh_score",
+            "conceptselection",
+            "Concept selection (Pugh)",
+            "concept score",
+            "Criterion",
+            false,
+            &[],
+            "Each concept against the datum, criterion by criterion: better, the same or worse.",
+            [
+                tr("decision", "What is being chosen"),
+                tr("concept", "Concept"),
+                ch("score", "Against the datum", &["same", "better", "worse"]),
+                n("weight", "Weight of the criterion (empty: 1)")
+            ]
+        ),
+        register!(
+            "make-buy",
+            "make_buy",
+            "makebuy",
+            "Make or buy",
+            "make-or-buy case",
+            "Part or service",
+            false,
+            &[],
+            "The cost of making against the cost of buying, and the number of pieces where they meet.",
+            [
+                field("make_each", "Make: cost per piece", AMOUNT, true),
+                n("make_fixed", "Make: fixed cost (tooling, equipment)"),
+                field("buy_each", "Buy: price per piece", AMOUNT, true),
+                n("buy_fixed", "Buy: fixed cost"),
+                n("pieces", "Pieces expected"),
+                t("source", "Quote or basis")
+            ]
+        ),
+        register!(
+            "line-task",
+            "line_task",
+            "linebalancing",
+            "Line balancing",
+            "work element",
+            "Work element",
+            false,
+            &[],
+            "The work elements of a line, the station that does each, and how even the stations are.",
+            [
+                tr("line", "Line"),
+                tr("station", "Station"),
+                field("seconds", "Seconds", AMOUNT, true),
+                n("takt", "Takt time of the line, seconds (on one element)")
+            ]
+        ),
+        register!(
+            "customer-need",
+            "customer_need",
+            "voc",
+            "Voice of the customer",
+            "customer need",
+            "Need, in the customer's words",
+            false,
+            &[],
+            "What customers need, how much it matters, and the requirement and measure it becomes.",
+            [
+                field(
+                    "importance",
+                    "Importance, 1 to 5",
+                    RegisterKind::Number(1.0, 5.0),
+                    true
+                ),
+                t("product", "Product"),
+                t("segment", "Customer group"),
+                t("requirement", "Requirement it is turned into"),
+                t("measure", "How it is measured")
+            ]
+        ),
+        register!(
+            "dvp-item",
+            "dvp_item",
+            "dvpr",
+            "Design verification plan (DVP&R)",
+            "verification test",
+            "Test",
+            false,
+            &["planned", "running", "passed", "failed", "cancelled"],
+            "Each requirement of a design, the test that shows it is met, and what came of it.",
+            [
+                tr("product", "Product"),
+                tr("requirement", "Requirement"),
+                t("acceptance", "Acceptance criterion"),
+                n("sample", "Samples"),
+                DUE,
+                t("method", "Method or standard"),
+                t("report", "Report or evidence"),
+                OWNER
+            ]
+        ),
+        register!(
+            "value-function",
+            "value_function",
+            "valueanalysis",
+            "Value analysis",
+            "function and its cost",
+            "Function",
+            false,
+            &[],
+            "What each function of a product matters against what it costs.",
+            [
+                tr("product", "Product or system"),
+                field("importance", "Importance (one scale per product)", AMOUNT, true),
+                field("cost", "Cost of providing it", AMOUNT, true)
+            ]
+        ),
+        register!(
+            "standard-profile",
+            "standard_profile",
+            "standardprofiles",
+            "Standard material profiles",
+            "standard profile",
+            "Designation",
+            true,
+            &[],
+            "Profiles that can be bought as they are, to design from before asking for a special section.",
+            [
+                ch(
+                    "shape",
+                    "Shape",
+                    &[
+                        "angle", "channel", "i_beam", "flat", "round_bar", "square_bar", "tube",
+                        "extrusion", "other"
+                    ]
+                ),
+                t("standard", "Standard or catalog"),
+                t("size", "Cross-section dimensions"),
+                n("stock_length", "Stock length, mm"),
+                n("mass", "Mass, kg per metre"),
+                n("price", "Price per metre"),
+                n("lead_days", "Lead time, days"),
+                t("supplier", "Supplier"),
+                t("source", "Source and date of the figures")
+            ]
+        ),
+        register!(
+            "profile-use",
+            "profile_use",
+            "profilecutting",
+            "Profile parts & cutting",
+            "part cut from a profile",
+            "Part",
+            false,
+            &[],
+            "Parts cut from standard profiles, and what has to be bought for them.",
+            [
+                of("profile", "Profile", "standard-profile"),
+                field("length", "Length of one piece, mm", AMOUNT, true),
+                n("quantity", "Pieces (empty: 1)"),
+                t("product", "Product"),
+                n("kerf", "Cut width, mm")
+            ]
+        ),
+        register!(
+            "kanban-loop",
+            "kanban_loop",
+            "kanban",
+            "Kanban & CONWIP",
+            "kanban loop",
+            "Item",
+            false,
+            &[],
+            "How many cards a pull loop needs, from the demand and the time to replenish.",
+            [
+                field("demand", "Demand, pieces per day", AMOUNT, true),
+                field("lead", "Replenishment time, days", AMOUNT, true),
+                field("container", "Pieces per container", AMOUNT, true),
+                n("safety", "Safety, %"),
+                n("cards", "Cards in use")
+            ]
+        ),
+        register!(
+            "criticality",
+            "criticality",
+            "criticality",
+            "Equipment criticality",
+            "criticality rating",
+            "Equipment",
+            true,
+            &[],
+            "What a failure of each piece of equipment would do, and the class that follows.",
+            [
+                ch("safety", "Safety and environment", STAKE),
+                ch("quality", "Product quality", STAKE),
+                ch("delivery", "Delivery", STAKE),
+                ch("backup", "Something else can take over", YES_NO),
+                t("note", "Why")
+            ]
+        ),
+        register!(
+            "rcm-item",
+            "rcm_item",
+            "rcm",
+            "Reliability-centred maintenance",
+            "RCM item",
+            "Failure mode",
+            false,
+            &[],
+            "How each way a machine fails is noticed and prevented, and the task that follows.",
+            [
+                tr("equipment", "Equipment"),
+                ch(
+                    "consequence",
+                    "What the failure does",
+                    &["safety_environment", "operational", "non_operational"]
+                ),
+                ch("hidden", "Goes unnoticed in normal work", YES_NO),
+                ch("monitorable", "A watched condition warns in time", YES_NO),
+                ch("age_related", "Restoring or replacing by age prevents it", YES_NO),
+                ch("findable", "A periodic test finds the hidden failure", YES_NO),
+                t("function", "Function lost"),
+                t("task", "Task chosen"),
+                t("interval", "Interval")
+            ]
+        ),
+        // The work instructions of the business functions, step by step (PRS-000 Section 50).
+        register!(
+            "guide-step",
+            "guide_step",
+            "guides",
+            "Work instruction guides",
+            "instruction step",
+            "Program or project",
+            false,
+            &[],
+            "The steps of the work instruction of each function, the evidence of each and the loops it took.",
+            [
+                ch("guide", "Work instruction", &crate::guides_model::GUIDE_IDS),
+                field(
+                    "step",
+                    "Step number (see the instruction)",
+                    RegisterKind::Number(1.0, 12.0),
+                    true
+                ),
+                ch("verdict", "This attempt", &["open", "passed", "failed"]),
+                t("evidence", "Evidence (report, record id)"),
+                t("found", "What was found and changed"),
+                DATE,
+                OWNER
+            ]
+        ),
+        // Who may be sent a record (ADR-0016): the latest classification of a record holds.
+        register!(
+            "classification",
+            "classification",
+            "classification",
+            "Information classification",
+            "classification",
+            "Record id",
+            false,
+            &[],
+            "How a record is classified, and so who it may be sent to. The latest entry of a record holds; earlier ones stay. A record that is not classified counts as internal.",
+            [
+                field(
+                    "level",
+                    "Classification",
+                    RegisterKind::Choice(CLASSIFICATION),
+                    true
+                ),
+                t("reason", "Reason"),
+                DATE,
+                OWNER
+            ]
+        ),
+        // The markets the organization is in or wants to enter (PRS-000 Section 42.7).
+        register!(
+            "market",
+            "market",
+            "markets",
+            "Markets & what applies there",
+            "market",
+            "Market or jurisdiction",
+            true,
+            &["target", "operating", "withdrawn"],
+            "Where the organization sells or wants to, and the requirements not yet shown to be met.",
+            [t("reference", "Decided in, or reference"), OWNER]
+        ),
         register!(
             "document",
             "document",
@@ -963,7 +1837,8 @@ pub const MENU_REGISTERS: &[Register] =
                 t("revision", "Revision"),
                 OWNER,
                 t("location", "Location"),
-                t("process", "QMS process")
+                t("process", "QMS process"),
+                ch("classification", "Classification", CLASSIFICATION)
             ]
         ),
         register!(
@@ -1073,7 +1948,14 @@ pub const MENU_REGISTERS: &[Register] =
                 t("reference", "Reference"),
                 t("evidence", "Evidence"),
                 OWNER,
-                DUE
+                DUE,
+                field(
+                    "market",
+                    "Market it applies to",
+                    RegisterKind::Record("market"),
+                    false
+                ),
+                t("product", "Product it applies to")
             ]
         ),
         register!(
@@ -1844,6 +2726,39 @@ pub const MENU_REGISTERS: &[Register] =
                 OWNER
             ]
         ),
+        // The state of a product over its life, named and not guessed from its orders
+        // (PRS-000 Section 49.3).
+        register!(
+            "product-life",
+            "product_life",
+            "productlife",
+            "Product lifecycle",
+            "product lifecycle",
+            "Product",
+            true,
+            &[
+                "introduction",
+                "ramp_up",
+                "steady_production",
+                "end_of_life_notice",
+                "service_only",
+                "withdrawn"
+            ],
+            "The state of each product from its introduction to its withdrawal, how long it is served and what it costs over its life.",
+            [
+                t("customer", "Customer"),
+                t("successor", "Successor"),
+                t("last_order", "Last order accepted until (YYYY-MM-DD)"),
+                t("served_until", "Spare parts and service until (YYYY-MM-DD)"),
+                OWNER,
+                t("due", "Next review (YYYY-MM-DD)"),
+                n("cost_development", "Cost of development and tooling"),
+                n("cost_production", "Cost of production over the life"),
+                n("cost_support", "Cost of service and spare parts"),
+                n("cost_end", "Cost of ending it"),
+                t("basis", "Basis of the costs")
+            ]
+        ),
         register!(
             "supplier",
             "supplier",
@@ -2178,7 +3093,11 @@ pub const MENU_REGISTERS: &[Register] =
                 n("labour", "Work"),
                 n("machine", "Machine"),
                 n("overhead", "Overheads"),
-                n("price", "Price")
+                n("price", "Price"),
+                n("fixed", "Fixed costs and tooling"),
+                n("volume", "Pieces planned"),
+                t("basis", "Basis (prices, rates, assumptions)"),
+                DATE
             ]
         ),
         register!(

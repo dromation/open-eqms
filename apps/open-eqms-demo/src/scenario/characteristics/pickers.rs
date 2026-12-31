@@ -1,9 +1,10 @@
 //! Forms that ask for a key (a customer, a production order, an order of a customer, a PESTEL
-//! factor, an item of a product BOM) offer the records to pick from, named in words, instead of a field in which an id
+//! factor, an item of a product BOM, a study of a gauge) offer the records to pick from, named in words, instead of a field in which an id
 //! has to be typed. The tables behind keep their keys; the form shows what a person knows.
 
 use super::*;
 use crate::design_model::DESIGN_BOM_TYPE;
+use crate::msa_model::{MSA_STUDY_TYPE, TYPE1_STUDY_TYPE};
 use crate::operations_model::{CUSTOMER_TYPE, PRODUCTION_ORDER_TYPE, SALES_ORDER_TYPE};
 use crate::strategy_model::ANALYSIS_ITEM_TYPE;
 use crate::view_model::{ActionForm, FieldArg, FieldKind, FormArg};
@@ -17,12 +18,19 @@ impl DemoApp {
                     if field.arg == FieldArg::Option(match option {
                         "customer" => "customer",
                         "order" => "order",
+                        "study" => "study",
                         _ => "from",
                     }) && matches!(field.kind, FieldKind::Text))
             })
         };
         let bom = if wants(&form, "from") && form.verb == "add-process-bom-item" {
             self.product_bom_choices()?
+        } else {
+            Vec::new()
+        };
+        // Optional: "(none)" stays first, and emptying it in a correction takes it away.
+        let studies = if wants(&form, "study") {
+            self.study_choices()?
         } else {
             Vec::new()
         };
@@ -59,6 +67,7 @@ impl DemoApp {
                 FieldArg::Option("order") => &production,
                 FieldArg::Option("from") if form.verb == "add-process-bom-item" => &bom,
                 FieldArg::Option("from") => &pestel,
+                FieldArg::Option("study") => &studies,
                 _ => continue,
             };
             if choices.is_empty() {
@@ -189,6 +198,21 @@ impl DemoApp {
                 (order.id, label)
             })
             .collect())
+    }
+
+    fn study_choices(&mut self) -> Result<Vec<(String, String)>, String> {
+        let mut choices = Vec::new();
+        for (type_name, kind) in [(MSA_STUDY_TYPE, "Gage R&R"), (TYPE1_STUDY_TYPE, "type 1")] {
+            for study in rows(&self.query_quality(type_name, None, None)?) {
+                let title = study.text("title").unwrap_or_default();
+                let label = format!("{} {kind}: {title}", study.id);
+                choices.push((study.id, label));
+            }
+        }
+        if !choices.is_empty() {
+            choices.insert(0, (String::new(), "(none)".to_owned()));
+        }
+        Ok(choices)
     }
 
     fn pestel_choices(&mut self) -> Result<Vec<(String, String)>, String> {

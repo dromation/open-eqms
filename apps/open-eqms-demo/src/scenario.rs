@@ -63,6 +63,7 @@ pub type DemoTransactionEngine = TransactionEngine<
     DemoCryptographicProvider,
 >;
 mod characteristics;
+mod database;
 mod history_view;
 mod statistics;
 
@@ -97,6 +98,8 @@ pub struct DemoApp {
     /// type, so that the pages it counts do not read it again.
     reads: std::cell::RefCell<Option<BTreeMap<String, open_eqms_query_engine::QueryResult>>>,
     clock: DeterministicClock,
+    /// The day taken as today when it is not the machine's.
+    today: Option<String>,
     metadata_registered: bool,
     registration_transactions_by_asset: BTreeMap<ObjectId, TransactionId>,
     appended_events: BTreeSet<(String, String)>,
@@ -107,9 +110,20 @@ pub struct DemoApp {
     documents_folder: Option<String>,
     /// While the documents of one part are made: the records that belong to it.
     document_scope: Option<std::collections::BTreeSet<String>>,
+    /// While something is made to be sent: who it is for (ADR-0016).
+    sent: Option<characteristics::Sent>,
 }
 
 /// Every Object Type the quality content registers.
+pub use characteristics::{recipient_form, Sent};
+pub(crate) use characteristics::{Hidden, AI_CLEARANCE, MARK_TYPE};
+
+/// The recipients something can be made for, the widest first (ADR-0016): the name and what
+/// that one is given, as the window says it.
+pub fn recipients() -> [(&'static str, &'static str); 4] {
+    characteristics::RECIPIENTS
+}
+
 pub(crate) fn all_quality_definitions() -> Vec<open_eqms_object_runtime::types::ObjectTypeDefinition>
 {
     quality_object_type_definitions()
@@ -206,6 +220,7 @@ impl DemoApp {
             quality_policy_cache: std::cell::RefCell::new(None),
             history: History::new(),
             ai_lead: false,
+            sent: None,
             documents_folder: None,
             document_scope: None,
             last_transaction: None,
@@ -213,6 +228,7 @@ impl DemoApp {
             view_position: None,
             reads: std::cell::RefCell::new(None),
             clock: DeterministicClock::demo(),
+            today: None,
             metadata_registered: false,
             registration_transactions_by_asset: BTreeMap::new(),
             appended_events: BTreeSet::new(),

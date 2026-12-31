@@ -17,36 +17,56 @@ mod attribute;
 mod catalog;
 mod charts;
 mod claims;
+mod claimtimeline;
 mod command_center;
 mod controls;
 mod customers;
 mod department_docs;
 mod design;
+mod design_sheets;
 mod documents;
+mod due;
 mod elements;
 mod evidence;
+mod flow_sheets;
 mod fmea;
 mod fmea_extra;
 mod graph;
+mod guide_sheet;
 mod guidelines;
 mod insights;
 mod inventory;
+mod knowhow;
 mod kpi;
+mod lab_validation;
 mod layouts;
+mod lessons;
+mod lifecycle;
 mod meetings;
+mod method_sheets;
+mod metrology;
 mod msa;
+mod objecttimeline;
+mod oee;
 mod operations;
 mod overviews;
 mod ppap;
 mod predictions;
 mod problem_solving;
+mod problemsolving;
 mod process_flow;
+mod process_validation;
 mod project;
+mod project_folder;
+mod qualification_state;
 mod records;
 mod register_insights;
 mod registers;
+mod resilience;
+mod software;
 mod spc;
 mod strategy;
+mod system_validation;
 mod type1;
 mod waste;
 
@@ -411,6 +431,25 @@ charts: Vec::new(),
             ("charts", select) => self.page_charts(select)?,
             ("layouts", select) => self.page_layouts(select)?,
             ("analyses", select) => self.page_analyses(select)?,
+            ("software", select) => self.page_software(select)?,
+            ("lessons", select) => self.page_lessons(select)?,
+            ("claimtimeline", select) => self.page_claim_timeline(select)?,
+            ("objecttimeline", select) => self.page_object_timeline(select)?,
+            ("methodvalidation", select) => self.page_method_validation(select)?,
+            ("qualification", select) => self.page_qualification(select)?,
+            ("oee", select) => self.page_oee(select)?,
+            ("systemvalidation", select) => self.page_system_validation(select)?,
+            ("processvalidation", select) => self.page_process_validation(select)?,
+            ("cleaningvalidation", select) => self.page_cleaning_validation(select)?,
+            ("problemsolving", select) => self.page_problem_solving(select)?,
+            ("resilience", _) => self.page_resilience()?,
+            ("duedates", select) => self.page_due_dates(select)?,
+            ("knowhow", select) => self.page_know_how(select)?,
+            ("productlife", select) => self.page_product_life(select)?,
+            ("uncertainty", select) => self.page_uncertainty(select)?,
+            ("acceptancesampling", select) => self.page_acceptance_sampling(select)?,
+            ("stagegates", select) => self.page_stage_gates(select)?,
+            ("projectfolder", select) => self.page_project_folder(select)?,
             ("graph", select) => self.page_graph(select)?,
             ("predictions", select) => self.page_predictions(select)?,
             ("msa", select) => self.page_msa(select)?,

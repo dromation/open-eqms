@@ -5,6 +5,7 @@
 
 use super::fmea::is_calendar_date;
 use super::reports::{dash, draw_page, file_name, pair};
+use super::sending::recipient_field;
 use super::workspace::{field, fixed, form};
 use super::*;
 use crate::attribute_model::{judgements, ATTRIBUTE_STUDY_TYPE};
@@ -624,6 +625,7 @@ impl DemoApp {
                     &preset,
                     true,
                 ),
+                recipient_field("owner"),
             ],
         ))
     }
@@ -651,6 +653,7 @@ impl DemoApp {
                     &latest,
                     true,
                 ),
+                recipient_field("owner"),
             ],
         ))
     }

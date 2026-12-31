@@ -207,6 +207,8 @@ pub enum ValidationError {
     InvalidTemporalRange,
     /// Predicate branch must contain at least one predicate.
     EmptyPredicateBranch,
+    /// A containment predicate must say what text is looked for.
+    EmptyContainsText,
     /// Projection field token must be non-empty.
     EmptyProjectionField,
     /// Sort field token must be non-empty.
@@ -301,6 +303,7 @@ impl fmt::Display for ValidationError {
                 formatter.write_str("temporal range lower bound must not sort after upper bound")
             }
             Self::EmptyPredicateBranch => formatter.write_str("predicate branch must not be empty"),
+            Self::EmptyContainsText => formatter.write_str("containment text must not be empty"),
             Self::EmptyProjectionField => formatter.write_str("projection field must not be empty"),
             Self::EmptySortField => formatter.write_str("sort field must not be empty"),
             Self::EmptyGroupField => formatter.write_str("group field must not be empty"),

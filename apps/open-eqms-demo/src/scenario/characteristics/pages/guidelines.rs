@@ -78,6 +78,7 @@ fn written_steps(page: &str) -> &'static [&'static str] {
             "Record the gauge that measures it (New gauge).",
             "Pick the characteristic and press Measure: type the part or batch and the reading, then Enter.",
             "Read the chart and what it found; look into every point outside the limits.",
+            "Pick the chart that fits: subgroups of 3 to 5 (Xbar-R), larger ones (Xbar-S), counts of defects (c chart), and, with Out of filled in when the value is recorded, p, np or u charts.",
             "Press PDF report, or Batch report for one batch.",
         ],
         "msa" => &[
@@ -93,6 +94,12 @@ fn written_steps(page: &str) -> &'static [&'static str] {
             "Press New view, pick the layout and the page, and, if you want only some records, a filter (a column and the value it contains); the view is saved and laid out anew from the records every time.",
             "Press PDF report to make the layout a document: a record sheet or a checklist for a review, a summary for a meeting.",
         ],
+        "software" => &[
+            "Press Use the programs found to take in the programs installed on this computer (CAD, spreadsheet, calculation, electronics), or New program, its kind, and Choose... the file that starts yours (in the browser type its full path). It is kept as a record; the paths are those of this computer.",
+            "Press Open <program> to start it: on Windows its window is placed on the right of the screen and this window on the left (docking), so the documentation stays open here and the drawing or the spreadsheet opens there. Set Place beside this window to no in the record to keep the windows where they are. Open-EQMS only starts the program; it does not read its files.",
+            "Enter a file in the record to have it opened with the program, or give another file: program-open <record> <file>. What the program saves goes to the subfolder of its kind in the project folder.",
+            "An AI connected to the program can start a program you have chosen but cannot add or change one.",
+        ],
         "analyses" => &[
             "Open any page with at least three records and press Analyses: it is worked out at once with the first method that suits the table, with the other methods below.",
             "Click another method to work the same records out with it: describe the numbers, try two columns against each other, compare groups, follow a result over several columns, find the main effects of a two-level experiment, weigh requirements against characteristics (QFD), stack tolerances, rank options on weighted criteria, make a Pareto, see how concentrated the shares are.",
@@ -106,6 +113,91 @@ fn written_steps(page: &str) -> &'static [&'static str] {
             "Press New chart, pick the columns and give it a name to keep it; it is drawn anew from the records every time.",
             "Click a box of a diagram to read its record.",
         ],
+        "uncertainty" => &[
+            "Press New uncertainty component for each source: name the measurement it belongs to and how its value is given (certificate, limits, resolution, repeatability).",
+            "Enter the tolerance width on one component to see what is left of it.",
+            "Read the shares: reduce the largest component first.",
+        ],
+        "acceptancesampling" => &[
+            "Press New sampling plan: what is inspected, the pieces taken and the most that may be defective.",
+            "Enter the share of defective that is good and the share that is poor, to see how often each is accepted.",
+            "Where a plan lets poor lots through, look at the smallest plan beside it.",
+        ],
+        "kano" => &[
+            "Ask each respondent two questions about a feature: how they take it if the product has it, and if it lacks it.",
+            "Press New Kano answer for each pair of answers; name the feature the same way every time.",
+            "Read the category, then better and worse: what must be there comes before what delights.",
+        ],
+        "conceptselection" => &[
+            "Choose one concept as the datum and list the criteria that matter.",
+            "Press New concept score for each concept and criterion: better, the same or worse than the datum.",
+            "Look at what a leading concept is worse at before choosing it: the sum hides it.",
+        ],
+        "makebuy" => &[
+            "Press New make-or-buy case with the cost per piece and the fixed cost of both ways.",
+            "Enter the pieces expected to see the two totals.",
+            "Capacity, quality, supply risk and know-how are not in the figure: decide with them in view.",
+        ],
+        "linebalancing" => &[
+            "Press New work element for each piece of work: its line, station and seconds.",
+            "Give the takt time on one element of the line to see the stations that are over it.",
+            "Move work from the slowest station and watch the balance.",
+        ],
+        "classification" => &[
+            "Press New classification: give the id of the record and its level. Choose the level by who may be sent it.",
+            "A record with no classification counts as internal: it is in nothing made for a partner or an outside party.",
+            "Every report, document and export asks who it is for: owner, inside, partner or outside.",
+        ],
+        "markets" => &[
+            "Press New market for each market you are in or want to enter.",
+            "On the compliance page, say for each requirement which market it applies to and name the evidence.",
+            "Read the gaps: requirements of a market with no evidence, or not marked compliant.",
+        ],
+        "voc" => &[
+            "Press New customer need and write it in the customer's words, with its importance from 1 to 5.",
+            "Turn each need into a requirement and say how it is measured; the page lists those that are not.",
+            "Weigh requirements against characteristics on the Analyses page (QFD).",
+        ],
+        "valueanalysis" => &[
+            "Press New function and its cost for each function of the product, with its importance and cost.",
+            "Read the value index: below 1 the function costs more than its share of importance.",
+            "Ask of each such function how it could be provided for less, or whether it is needed.",
+        ],
+        "dvpr" => &[
+            "Press New verification test for each requirement: the test, its acceptance criterion and samples.",
+            "Press Status of the verification test as it runs; name the report with Correct record.",
+            "A test past its due date appears on Due and overdue.",
+        ],
+        "standardprofiles" => &[
+            "Press New standard profile with its designation, stock length, mass and price.",
+            "Name the source and date of the figures: a price without them is listed.",
+            "Design from these before asking for a special section.",
+        ],
+        "profilecutting" => &[
+            "Press New part cut from a profile: the profile, the length of one piece and the pieces.",
+            "Enter the cut width to allow for the saw.",
+            "Read the stock lengths to buy, the offcut and the cost.",
+        ],
+        "kanban" => &[
+            "Press New kanban loop with the demand per day, the days to replenish and the container.",
+            "Enter the cards in use to see loops with too few or too many.",
+            "Reduce the replenishment time before adding cards.",
+        ],
+        "criticality" => &[
+            "Press New criticality rating for each piece of equipment.",
+            "Say what its failure does to safety, quality and delivery, and whether something can take over.",
+            "Analyse the class A equipment first on the Reliability-centred maintenance page.",
+        ],
+        "rcm" => &[
+            "Press New RCM item for one machine and one way it fails.",
+            "Answer the questions; the page proposes a kind of task.",
+            "Write the task and its interval with Correct record; a person decides.",
+        ],
+        "guides" => &[
+            "Find the work instruction of your function in the table at the foot of the page: its steps, the evidence and when each is done.",
+            "Press New instruction step for each attempt at a step: the program, the instruction, the step number and its evidence.",
+            "When an attempt fails, add the next one: the earlier ones stay as the record of the loop.",
+        ],
         "calibration" => &[
             "Check which gauge is due; the page lists the next date of each.",
             "Press Calibration to record the result and when the next one is due.",
@@ -118,6 +210,96 @@ fn written_steps(page: &str) -> &'static [&'static str] {
             "Press Issue notice to tell the line, and Record decision for the claims team.",
             "Press 8D when the problem needs a full analysis.",
             "Close the claim when the answer is given and the lessons are written down.",
+        ],
+        "lessons" => &[
+            "Press New claim when a problem is reported and close it with what was learned.",
+            "Press New lesson and give the claim id: add the escape point, containment, other lines checked, documents updated, the check that it worked and where it applies.",
+            "Before new work, look at Seen before and at the lessons of the same defect.",
+            "Set the status as the actions go on; make an outdated lesson obsolete.",
+        ],
+        "productlife" => &[
+            "Press New product lifecycle for each product and name it as the orders, service cases and claims name it.",
+            "Move its status as it goes on: introduction, ramp up, steady production, end of life notice, service only, withdrawn.",
+            "At the notice write until when an order is taken and until when spare parts and service are given.",
+            "Read what is still open before a product is withdrawn.",
+        ],
+        "stagegates" => &[
+            "Enter the cost model of the product first, on Product & process costing.",
+            "At each gate press New gate review: the gate, the decision and the cost model it was taken on.",
+            "The figures of that day are kept; read where they have moved since and whether the decision still holds.",
+        ],
+        "knowhow" => &[
+            "Press New know-how record: the problem, the cause, the action, the evidence and where it applies; name the lesson or claim it came from and the skill it takes.",
+            "Move its status as it is proven: observation, hypothesis, evidence, confirmed cause, verified action, lesson learned, reusable.",
+            "Rate people in the skills matrix, so the page can say who can apply it and what depends on one person.",
+            "Each time it is used again, add a reuse of know-how and say whether it worked.",
+            "Mark it superseded when something better replaces it.",
+        ],
+        "methodvalidation" => &[
+            "Press New analytical method and enter what the method has to meet.",
+            "Press New method result for each value measured: the test, the amount taken and what was found.",
+            "Read the verdicts; too few values means that nothing is said yet.",
+        ],
+        "cleaningvalidation" => &[
+            "Press New cleaning limit for a change from one product to the next on the same equipment.",
+            "Press New cleaning swab for what each swab found.",
+            "Click a changeover to see its swabs.",
+        ],
+        "qualification" => &[
+            "Press New qualification for each stage done: the equipment or process, the kind, DQ, IQ, OQ or PQ, the date and the outcome.",
+            "Read in the second table where each subject stands, and what happened since it last passed.",
+        ],
+        "processvalidation" => &[
+            "Press New process, then on Critical attributes & parameters name what is critical and the characteristic measured for it.",
+            "Enter each run on Qualification batches; the values recorded for the characteristics are read here by themselves.",
+        ],
+        "processparameters" => &[
+            "Press New critical item for each critical quality attribute and process parameter of a process.",
+            "Name the characteristic as it is entered, so that its recorded values are followed on Process validation.",
+        ],
+        "qualificationbatches" => &[
+            "Press New qualification batch for each run, with its date and outcome.",
+            "The batches passed one after another are counted on Process validation.",
+        ],
+        "systemvalidation" => &[
+            "Press New system for each digital system that touches a regulated process, and rate its impact.",
+            "Enter what was tested and checked on System assurance records; then read here what each system still lacks.",
+        ],
+        "systemassurance" => &[
+            "Press New assurance record for each test, check, approval or change of a system, with its date, outcome and evidence.",
+            "The state of each system is on Computerized system validation.",
+        ],
+        "oee" => &[
+            "Press New shift time and cycle time for each machine: the shift length, the breaks and the ideal cycle time, per product where it differs.",
+            "On Production report each shift with the pieces made, scrap with its date, and on Maintenance the stops; then read here day by day.",
+        ],
+        "objecttimeline" => &[
+            "Click a product, line, work order or machine in the first table.",
+            "Click a lane to see it alone, and an event to see what else happened that day.",
+            "Events tied to the same thing did not for that reason cause each other.",
+        ],
+        "claimtimeline" => &[
+            "Pick the claim: the page gathers what the records tie to it by work order, line, product and machine.",
+            "Give production orders, material issues, stops, shifts and measurements their work order, line and date, so they can be found.",
+            "Pick a lane to see one field of work alone; pick an event to see why it is there and what else happened that day.",
+            "Treat what came before as something to check, not as the cause.",
+        ],
+        "problemsolving" => &[
+            "Press New problem, choose the method, and write what is seen, where and on which day.",
+            "Press New step entry and write what was found, naming the step as the table names it.",
+            "Add the possible causes and how each is tested.",
+            "Pick a related record and accept it as evidence, saying for or against which cause.",
+            "Set a cause to confirmed only when evidence supports it, then mark the reviews of FMEA, control plan and instructions, and close.",
+        ],
+        "resilience" => &[
+            "Rate people in the skills matrix, name the skill of each know-how, enter purchase orders with their material and production orders with their machine.",
+            "Read what stands alone first: nothing or only one.",
+            "Plan the second: a training need, a knowledge transfer, another supplier or machine.",
+        ],
+        "duedates" => &[
+            "Give records a date (due, next, review by) and somebody responsible.",
+            "Work the overdue list from the top, the oldest first; open the record on its page and set its status.",
+            "Write page duedates 2026-12-31 in the command box to see how things will stand on a day.",
         ],
         "eightd" => &[
             "Press New 8D for the failure mode or claim.",

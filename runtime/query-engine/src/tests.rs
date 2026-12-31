@@ -506,6 +506,48 @@ fn predicate_projection_sort_group_and_aggregation_structures_validate() {
 }
 
 #[test]
+fn containment_finds_part_of_a_text_and_nothing_else() {
+    let mut found = record("r1", "open", 1.0);
+    found.fields.insert(
+        "note".to_owned(),
+        PropertyValue::Text {
+            value: "Edge TORN at the die".to_owned(),
+            language: Some("en".to_owned()),
+        },
+    );
+    let contains = |field: &str, text: &str| {
+        query().with_predicate(Predicate::Contains {
+            field: field.to_owned(),
+            text: text.to_owned(),
+        })
+    };
+    for (field, text, expected) in [
+        ("note", "torn at", true),
+        ("note", "crack", false),
+        ("status", "open", false),
+        ("missing", "torn", false),
+    ] {
+        let predicate = contains(field, text).predicate;
+        assert_eq!(
+            crate::execution::predicate_matches(&found, predicate.as_ref()).unwrap(),
+            expected,
+            "{field} {text}"
+        );
+    }
+    assert!(matches!(
+        validate_query_definition(&contains("note", "")),
+        Err(QueryEngineError::MalformedQuery {
+            failure: ValidationError::EmptyContainsText
+        })
+    ));
+    assert!(validate_query_definition_against_schema(&contains("note", "x"), &schema()).is_err());
+    assert_ne!(
+        canonical_query_bytes(&contains("status", "a")),
+        canonical_query_bytes(&contains("status", "b"))
+    );
+}
+
+#[test]
 fn source_capabilities_accept_supported_query() {
     let provider = SyntheticSource::new(SourceCapabilities::all());
     let mut projection = BTreeSet::new();
