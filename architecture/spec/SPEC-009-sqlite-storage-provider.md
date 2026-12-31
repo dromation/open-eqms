@@ -1,7 +1,10 @@
 # SPEC-009 — SQLite Storage Provider
 
-Status: Draft — Gate 0 requirements and architecture proposal only. Authorizes no code.
-Depends on ADR-0006 (Proposed). Submitted for owner / Project Manager review.
+Status: Implementation started 2026-12-22, when the owner approved ADR-0006. The SPEC itself
+was not reviewed point by point; the differences found while implementing are listed under
+"Found while implementing".
+
+Depends on ADR-0006 (Accepted).
 
 Date: 2026-11-26
 
@@ -217,3 +220,28 @@ are only ever inserted.
 Repository-grounded technical design: exact crate layout, `Cargo.lock` additions with
 licences and the `THIRD_PARTY_NOTICES.md` update, SQL DDL, the conformance-suite exposure
 proposal, the error mapping table, and the measured footprint and speed of a spike.
+
+## Found while implementing
+
+1. **Requirement 2.** A Unit of Work is collected in memory and written in one SQLite
+   transaction at commit; `begin` does not issue `BEGIN IMMEDIATE`. With one connection, rows
+   written at staging would be visible to that connection's own reads, and an independent
+   write made while the unit is open would be committed or rolled back with it. The existing
+   contract suite forbids both. The commit is still one physical transaction (ADR-0002 point 6).
+2. **Data Model.** A value also needs a `blob` column (binary values), and `objects` an
+   `attachments_ref` column.
+3. **Requirement 10.** SQLite keeps no "not a number" and may lose the sign of zero in a
+   `REAL` column, so both are noted in the value's text column.
+4. **Non-Goals.** One public function was added to the Transaction Engine,
+   `finalize_prepared_transaction`, so that a store outside the crate numbers and hashes as
+   Requirement 4 says (owner's approval 2026-12-22). No engine behavior changed.
+5. **Added: loading a snapshot.** `SqliteStore::load` writes an existing state, with its
+   numbers and hashes, into a database without records, in one transaction.
+
+## Figures (2026-12-22, one Windows development machine)
+
+- 1,000 Objects written with one commit each: 3.0 s (release build); all read back: 10 ms.
+- `export-database` of a project with 1,057 Objects, 1,157 Events and 1,157 Transactions:
+  0.8 s including reading back and comparing; the file is 1.9 MB.
+- Not measured: the demo's 60-process scenario running on the provider (no application runs
+  on it yet), and Linux or macOS.

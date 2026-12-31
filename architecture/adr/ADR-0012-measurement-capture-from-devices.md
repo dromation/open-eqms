@@ -37,6 +37,8 @@ outside the Runtime process (rule 12) and avoid speculative dependencies (rule 1
   converted. The rules of the format follow published open-source readers, not the Q-DAS manual;
   values with an attribute other than 0 and attribute characteristics are left out and counted.
   The `.dfd`/`.dfx` pair, events, operator, machine and gauge numbers of the file are not read.
+- **To be done later (owner, 2026-12-22).** The connections to measuring systems, gauges and
+  other devices are general ways of connecting equipment and come at the end of the work, not now.
 - **Live protocols are not decided here.** MTConnect, OPC UA, GigE Vision, USB3 Vision, DMIS
   and I++ DME each need their own decision: a connector runs outside the Runtime, as its own
   process, and reaches the application only through commands.

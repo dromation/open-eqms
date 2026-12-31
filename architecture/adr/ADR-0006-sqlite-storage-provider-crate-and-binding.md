@@ -1,6 +1,12 @@
 # ADR-0006: SQLite Storage Provider Crate and SQLite Binding Dependency
 
-Status: Proposed. Drafted 2026-11-26 together with SPEC-009. Not approved; authorizes no code.
+Status: Accepted. Drafted 2026-11-26 together with SPEC-009; approved by the owner on
+2026-12-22 ("potrjujem ADR-0006"), with the dependency in point 2.
+
+Added at implementation (2026-12-22): the default features of `rusqlite` are switched off and
+`bundled` and `cache` are used; the default ones only add a build for WebAssembly and its
+crates. The locked versions are `rusqlite` 0.44.0 and `libsqlite3-sys` 0.41.0 (SQLite 3.55.0),
+ten new third-party crates in all.
 
 Date: 2026-11-26
 
