@@ -291,7 +291,8 @@ impl DemoApp {
                     .filter(|item| item.available)
                     .map(|item| item.id)
                     .collect::<Vec<_>>();
-                if pages.is_empty() || pages == ["home"] {
+                // The dashboard shows this page's figures: counting it here would ask for itself.
+                if pages.is_empty() || pages == ["home"] || pages == ["dashboard"] {
                     continue;
                 }
                 let mut findings = 0;

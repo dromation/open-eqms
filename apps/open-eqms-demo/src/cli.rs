@@ -1312,6 +1312,7 @@ pub fn split_command_line(line: &str) -> Result<Vec<String>, String> {
 pub fn help_text() -> String {
     [
         PRE_ALPHA_BANNER,
+        crate::brand::COPYRIGHT,
         "Commands:",
         "  add-equipment <name> [--class=machine] [--location=..] [--maker=..] [--model=..] [--serial=..]",
         "  register-asset [--field=value]",

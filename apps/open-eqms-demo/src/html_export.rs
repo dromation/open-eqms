@@ -84,6 +84,8 @@ th{background:var(--panel2);color:var(--muted);font-weight:600;font-size:12.5px}
 .finding{color:#e07a7a}li{color:var(--muted)}\
 svg text{fill:var(--muted)}\
 details{margin-top:8px}summary{cursor:pointer;color:var(--accent)}\
+.kpis{margin:10px 0}section.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:0 0 16px;overflow:hidden}.ch{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}.main .ch h2{margin:0;font-size:14px}.ch .n{margin-left:auto;color:var(--muted2);font-size:12px}section.card .scroll{overflow-x:auto}section.card table{border:0;margin:0;width:100%}section.card>p{padding:0 14px}\
+@media (prefers-color-scheme:light){:root{--bg:#f3f5f8;--panel:#ffffff;--panel2:#eef2f6;--panel3:#e6ecf2;--line:#d5dde6;--line2:#bfcad6;--text:#1b2531;--muted:#4f5d6e;--muted2:#6a7887;--accent:#1c6a9e;--accentdim:#2a7ab0}}\
 @media print{.nav,.ctx,.top{display:none}.app{display:block;height:auto}.page{display:block}body{background:#fff;color:#000}}\
 ";
 

@@ -1627,7 +1627,7 @@ fn object_runtime_query_source_traverses_object_relations_through_the_query_engi
     );
 }
 
-const QUALITY_SCENARIO: &str = r#"define-level System 1
+pub(crate) const QUALITY_SCENARIO: &str = r#"define-level System 1
 define-level Process 2
 define-level Step 3
 add-subject "Cooling line" System
@@ -16381,4 +16381,81 @@ fn a_time_line_across_areas_follows_a_line_a_product_a_work_order_and_a_machine(
     assert!(app
         .page("objecttimeline", Some(&format!("{}~weather", id("line"))))
         .is_err());
+}
+
+#[test]
+fn a_shipment_is_judged_by_its_readings_validations_and_decision() {
+    let mut app = DemoApp::new();
+    run_ok(
+        &mut app,
+        "add-record shipment \"Lot 7\" --route=North --packaging=\"Box 30\"",
+    );
+    let shipment = app.page("transport", None).unwrap().tables[0].rows[0]
+        .id
+        .clone();
+    let line = |app: &mut DemoApp| {
+        let page = app.page("coldchain", None).unwrap();
+        page.tables
+            .iter()
+            .find(|table| table.title == "Each shipment")
+            .unwrap()
+            .rows[0]
+            .cells
+            .iter()
+            .map(crate::view_model::Cell::plain)
+            .collect::<Vec<_>>()
+    };
+    let reading = |app: &mut DemoApp, name: &str, measured: &str, hours: &str| {
+        run_ok(
+            app,
+            &format!("add-record transport-condition {name} --shipment={shipment} --lower=2 --upper=8 --measured={measured} --hours={hours}"),
+        );
+    };
+    reading(&mut app, "R1", "5", "1");
+    assert_eq!(line(&mut app)[1], "[within limits]");
+    assert_eq!(
+        line(&mut app)[7],
+        "packaging not validated; route not validated"
+    );
+    run_ok(&mut app, "add-record transport-validation \"box 30\" --kind=packaging_qualification --date=2026-01-10 --outcome=passed --hours=24");
+    run_ok(&mut app, "add-record transport-validation North --kind=route_risk --date=2026-01-10 --outcome=passed --next=2000-01-01");
+    reading(&mut app, "R2", "11.5", "30");
+    assert_eq!(
+        line(&mut app),
+        [
+            "Lot 7",
+            "[excursion: decide]",
+            "2",
+            "1",
+            "5",
+            "11.5",
+            "30",
+            "longer than the packaging is validated for (24 h); route validation out of date",
+        ]
+    );
+    run_ok(
+        &mut app,
+        &format!("add-record excursion-assessment A1 --shipment={shipment} --decision=release"),
+    );
+    assert_eq!(line(&mut app)[1], "[excursion, released]");
+    let page = app.page("coldchain", None).unwrap();
+    assert!(page
+        .findings
+        .iter()
+        .any(|finding| finding.title == "Released without a reason or who decided"));
+}
+
+#[test]
+fn the_dashboard_counts_what_the_pages_of_the_records_show() {
+    let mut app = DemoApp::new();
+    run_ok(
+        &mut app,
+        "add-claim \"Soft parts\" --customer=C-1 --received=2026-10-01",
+    );
+    let page = app.page("dashboard", None).unwrap();
+    let records = &page.charts[0];
+    let claims = records.labels.iter().position(|label| label == "Claims");
+    assert_eq!(records.bars[0].values[claims.unwrap()], 1.0);
+    assert_eq!(records.bars[1].values[claims.unwrap()], 0.0);
+    assert_eq!(page.kpis, app.page("home", None).unwrap().kpis);
 }

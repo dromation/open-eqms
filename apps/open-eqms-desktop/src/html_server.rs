@@ -26,7 +26,7 @@ use open_eqms_demo::view_model::{
     render_command_html, render_easy_html, render_form_html_in, render_measure_html,
     render_settings_html, render_start_html, render_study_html, render_workspace_html,
     starts_a_study, ActionForm, ContainerLinks, EasyHtml, FindBox, FormArg, HistoryLinks,
-    HtmlCommands, SettingsHtml, EASY_AREAS, IMPORTS, MEASURE_VERB,
+    HtmlCommands, SettingsHtml, EASY_AREAS, IMPORTS, MEASURE_VERB, THEME_BACK,
 };
 use open_eqms_demo::view_model::{
     render_connections_html, render_recipient_html, render_report_choice_html, ConnectionsHtml,
@@ -76,6 +76,8 @@ pub struct HtmlServer {
     pub notice: Option<(String, bool)>,
     /// The cartoon panel put at the bottom left of each page, when there is one.
     pub panel: Option<String>,
+    /// `light` or `dark` when the person chose one; else the browser follows the computer.
+    theme: Option<&'static str>,
     /// The application's settings, kept current by it.
     pub settings: Settings,
     /// Waiting for the application to do; no further request is answered before it.
@@ -87,6 +89,29 @@ fn panel_for(panel: &str, next: &str, back: &str) -> String {
     panel
         .replace("__SKEC_NEXT__", next)
         .replace("__SKEC_BACK__", back)
+}
+
+/// The page in the chosen theme, with the place its theme buttons come back to.
+fn themed(body: Vec<u8>, theme: Option<&str>, back: &str) -> Vec<u8> {
+    let mut text = match String::from_utf8(body) {
+        Ok(text) => text,
+        Err(error) => return error.into_bytes(),
+    };
+    if let Some(theme) = theme {
+        text = text.replacen(
+            "<html lang=\"en\">",
+            &format!("<html lang=\"en\" class=\"theme-{theme}\">"),
+            1,
+        );
+    }
+    // `back` is one of this server's own addresses: no quote or angle bracket can be in it.
+    let back = back.replace('&', "&amp;").replace('"', "&quot;");
+    text.replacen(
+        &format!("value=\"{THEME_BACK}\""),
+        &format!("value=\"{back}\""),
+        1,
+    )
+    .into_bytes()
 }
 
 /// The page with the panel before the end of its body; unchanged when it has none.
@@ -206,6 +231,8 @@ enum Route {
     AiLead,
     Tool,
     NextCartoon,
+    /// `theme`: light, dark or as the computer (POST only).
+    Theme,
     /// `export`: the shared container as JSON, to download (GET).
     Export,
     /// `export-html`: every page and the container as one HTML file, to download (GET).
@@ -413,6 +440,7 @@ impl HtmlServer {
             ai_token: random_token(),
             notice: None,
             panel: None,
+            theme: None,
             settings: Settings {
                 level: friendliness::DEFAULT,
                 cartoons: true,
@@ -541,6 +569,7 @@ impl HtmlServer {
             "ai-lead" => return Some((Route::AiLead, None)),
             "tool" => return Some((Route::Tool, None)),
             "next-cartoon" => return Some((Route::NextCartoon, None)),
+            "theme" => return Some((Route::Theme, None)),
             "export" => return Some((Route::Export, None)),
             "export-html" => return Some((Route::ExportHtml, None)),
             "journal" => return Some((Route::JournalFile, None)),
@@ -715,6 +744,14 @@ impl HtmlServer {
             && reply.download.is_none()
             && reply.content_type.is_none()
             && reply.location.is_none();
+        if is_page {
+            let back = if request.method == "GET" {
+                self.safe_back(&request.path)
+            } else {
+                self.home(None)
+            };
+            reply.body = themed(reply.body, self.theme, &back);
+        }
         if let Some(panel) = self.panel.as_deref().filter(|_| is_page) {
             let back = if request.method == "GET" {
                 self.safe_back(&request.path)
@@ -940,6 +977,14 @@ impl HtmlServer {
                 let tool = pair(&pairs, "tool").parse::<usize>().ok();
                 self.asked = tool.filter(|tool| *tool < TOOLS.len()).map(Asked::Tool);
                 Reply::redirect(self.settings_path())
+            }
+            Some((Route::Theme, _)) => {
+                self.theme = match pair(&pairs, "theme") {
+                    "light" => Some("light"),
+                    "dark" => Some("dark"),
+                    _ => None,
+                };
+                Reply::redirect(self.safe_back(pair(&pairs, "back")))
             }
             Some((Route::NextCartoon, _)) => {
                 self.asked = Some(Asked::NextCartoon);
@@ -1928,6 +1973,43 @@ add-failure-mode q-0004 "Temperature too high" --effect="Soft <parts>" --effect-
             let html = body.split("\r\n\r\n").nth(1).unwrap_or_default();
             std::fs::write(format!("{dir}/{page}.html"), html).unwrap();
         }
+    }
+
+    #[test]
+    fn the_header_menus_lead_somewhere_and_the_theme_is_kept() {
+        let mut app = app();
+        let mut server = HtmlServer::start().unwrap();
+        let token = server.token.clone();
+        let page = get(
+            &mut server,
+            &mut app,
+            &format!("/{token}/now/p/dashboard/-"),
+        );
+        assert!(page.contains("Records open and finished"), "{page}");
+        for verb in [
+            "add-claim",
+            "add-record_nonconformity",
+            "add-record_capa",
+            "add-record_audit",
+            "add-record_project",
+        ] {
+            let path = format!("/{token}/now/f/dashboard/-/{verb}");
+            assert!(page.contains(&path), "{path}");
+            let form = get(&mut server, &mut app, &path);
+            assert!(
+                form.contains("<form") && !form.contains("has no form"),
+                "{form}"
+            );
+        }
+        let chosen = themed(
+            b"<html lang=\"en\"><input value=\"__THEME_BACK__\">".to_vec(),
+            Some("light"),
+            "/a/now/",
+        );
+        assert_eq!(
+            chosen,
+            b"<html lang=\"en\" class=\"theme-light\"><input value=\"/a/now/\">"
+        );
     }
 
     #[test]

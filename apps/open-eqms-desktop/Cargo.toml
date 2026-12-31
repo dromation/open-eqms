@@ -1,6 +1,6 @@
 [package]
 name = "open-eqms-desktop"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Pre-alpha Open-EQMS native desktop renderer (ADR-0007): draws the demo's View Models"
 license = "GPL-2.0-only"

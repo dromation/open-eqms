@@ -4,7 +4,7 @@
 # development packages FLTK needs, and dpkg-deb for the .deb.
 set -euo pipefail
 
-VERSION="${1:-${VERSION:-0.1.0-alpha}}"
+VERSION="${1:-${VERSION:-0.2.0-alpha}}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
@@ -36,7 +36,7 @@ exec "$here/open-eqms-desktop" "$@"
 LAUNCHER
 chmod 0755 "$TREE/bin/open-eqms"
 
-install -m 0644 LICENSE THIRD_PARTY_NOTICES.md docs/USER_GUIDE.md "$TREE/share/doc/open-eqms/"
+install -m 0644 LICENSE NOTICE THIRD_PARTY_NOTICES.md docs/USER_GUIDE.md "$TREE/share/doc/open-eqms/"
 sed "s/@VERSION@/$VERSION/" packaging/README-install.txt > "$TREE/share/doc/open-eqms/README.txt"
 install -m 0644 apps/open-eqms-demo/assets/open-eqms-logo-256.png \
   "$TREE/share/icons/hicolor/256x256/apps/open-eqms.png"
@@ -77,8 +77,8 @@ Description: Open-EQMS pre-alpha demo
  Native desktop demo of the Open-EQMS quality management system (GPL-2.0-only).
  Pre-alpha: not production-ready, not certified or compliant.
 CONTROL
-  dpkg-deb --root-owner-group --build "$DEB" "$OUT/open-eqms_${VERSION//-/\~}_amd64.deb"
-  echo "Package: $OUT/open-eqms_${VERSION//-/\~}_amd64.deb"
+  dpkg-deb --root-owner-group --build "$DEB" "$OUT/open-eqms_${VERSION}_amd64.deb"
+  echo "Package: $OUT/open-eqms_${VERSION}_amd64.deb"
 else
   echo "warning: dpkg-deb not found: no .deb made" >&2
 fi

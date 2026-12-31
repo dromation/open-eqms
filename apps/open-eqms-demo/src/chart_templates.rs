@@ -195,6 +195,7 @@ const fn same(a: &str, b: &str) -> bool {
 /// included: drawing it would never end.
 const fn no_source(page: &str) -> bool {
     same(page, "home")
+        || same(page, "dashboard")
         || same(page, "charts")
         || same(page, "graph")
         || same(page, "guidelines")
@@ -203,8 +204,8 @@ const fn no_source(page: &str) -> bool {
         || same(page, "analyses")
 }
 
-const fn sources() -> [&'static str; AVAILABLE_PAGES.len() - 7] {
-    let mut found = [""; AVAILABLE_PAGES.len() - 7];
+const fn sources() -> [&'static str; AVAILABLE_PAGES.len() - 8] {
+    let mut found = [""; AVAILABLE_PAGES.len() - 8];
     let (mut at, mut free) = (0, 0);
     while at < AVAILABLE_PAGES.len() {
         if !no_source(AVAILABLE_PAGES[at]) {
@@ -217,7 +218,7 @@ const fn sources() -> [&'static str; AVAILABLE_PAGES.len() - 7] {
 }
 
 /// The pages whose tables can be drawn.
-pub const SOURCES: [&str; AVAILABLE_PAGES.len() - 7] = sources();
+pub const SOURCES: [&str; AVAILABLE_PAGES.len() - 8] = sources();
 
 pub fn template_of(id: &str) -> Option<&'static Template> {
     TEMPLATES.iter().find(|template| template.id == id)

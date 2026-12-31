@@ -212,7 +212,7 @@ fn written_steps(page: &str) -> &'static [&'static str] {
             "Close the claim when the answer is given and the lessons are written down.",
         ],
         "lessons" => &[
-            "Press New claim when a problem is reported and close it with what was learned.",
+            "Record a reported problem on Claims and close it with what was learned.",
             "Press New lesson and give the claim id: add the escape point, containment, other lines checked, documents updated, the check that it worked and where it applies.",
             "Before new work, look at Seen before and at the lessons of the same defect.",
             "Set the status as the actions go on; make an outdated lesson obsolete.",
@@ -248,6 +248,18 @@ fn written_steps(page: &str) -> &'static [&'static str] {
         "qualification" => &[
             "Press New qualification for each stage done: the equipment or process, the kind, DQ, IQ, OQ or PQ, the date and the outcome.",
             "Read in the second table where each subject stands, and what happened since it last passed.",
+        ],
+        "coldchain" => &[
+            "Press New transport reading for each condition measured on a shipment, with the allowed range.",
+            "Read in the second table where each shipment stands and which excursion still needs a decision.",
+        ],
+        "transportvalidation" => &[
+            "Press New validation for each packaging qualification, temperature mapping or route validation.",
+            "Name the packaging or route as the shipments name it, so that they are checked against it.",
+        ],
+        "excursions" => &[
+            "Press New assessment after an excursion, with the decision, the reason and who decided.",
+            "The latest assessment of a shipment is shown on Transport conditions & cold chain.",
         ],
         "processvalidation" => &[
             "Press New process, then on Critical attributes & parameters name what is critical and the characteristic measured for it.",
@@ -286,7 +298,7 @@ fn written_steps(page: &str) -> &'static [&'static str] {
         ],
         "problemsolving" => &[
             "Press New problem, choose the method, and write what is seen, where and on which day.",
-            "Press New step entry and write what was found, naming the step as the table names it.",
+            "On Problem steps write what was found, naming the step as the table names it.",
             "Add the possible causes and how each is tested.",
             "Pick a related record and accept it as evidence, saying for or against which cause.",
             "Set a cause to confirmed only when evidence supports it, then mark the reviews of FMEA, control plan and instructions, and close.",
@@ -361,7 +373,7 @@ fn written_steps(page: &str) -> &'static [&'static str] {
             "Add leads and quotations and keep their status up to date.",
             "When they order, press Make a customer.",
         ],
-        _ => &[],
+        _ => super::guide_steps::steps(page),
     }
 }
 
@@ -604,8 +616,66 @@ fn all_guidelines() -> Page {
                 &["Id", "Page", "Section", "Area"],
                 pages,
             ),
+            table(
+                "About",
+                &["Program", "Terms"],
+                vec![TableRow {
+                    id: "about:1".to_owned(),
+                    cells: vec![
+                        Cell::text("Open-EQMS"),
+                        Cell::text(crate::brand::COPYRIGHT),
+                    ],
+                }],
+            ),
         ],
         detail: None,
         findings: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_page_has_its_own_steps_and_names_only_its_buttons() {
+        let mut app = DemoApp::new();
+        for line in crate::tests::QUALITY_SCENARIO.lines() {
+            crate::cli::run_command(&mut app, &crate::cli::split_command_line(line).unwrap());
+        }
+        let mut wrong = Vec::new();
+        for item in navigation().into_iter().flat_map(|section| section.items) {
+            if item.id == "guidelines" {
+                continue;
+            }
+            let steps = written_steps(item.id);
+            if steps.is_empty() {
+                wrong.push(format!("{}: no steps", item.id));
+                continue;
+            }
+            let Ok(page) = app.page(item.id, None) else {
+                continue;
+            };
+            // Some buttons only come with a picked record.
+            let mut actions = page.actions.clone();
+            if let Some(Ok(picked)) = page.first_row().map(|row| app.page(item.id, Some(&row))) {
+                actions.extend(picked.actions);
+            }
+            for step in steps {
+                for (at, _) in step.match_indices("Press ") {
+                    let named = &step[at + 6..];
+                    // These two come only once a study, view or program is picked.
+                    let known = ["PDF report", "Open <program>"]
+                        .iter()
+                        .copied()
+                        .chain(actions.iter().map(|action| action.label.as_str()))
+                        .any(|label| named.starts_with(label));
+                    if !known {
+                        wrong.push(format!("{}: Press {named}", item.id));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

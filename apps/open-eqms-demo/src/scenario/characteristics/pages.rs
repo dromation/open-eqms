@@ -21,6 +21,7 @@ mod claimtimeline;
 mod command_center;
 mod controls;
 mod customers;
+mod dashboard;
 mod department_docs;
 mod design;
 mod design_sheets;
@@ -33,6 +34,7 @@ mod fmea;
 mod fmea_extra;
 mod graph;
 mod guide_sheet;
+mod guide_steps;
 mod guidelines;
 mod insights;
 mod inventory;
@@ -67,6 +69,7 @@ mod software;
 mod spc;
 mod strategy;
 mod system_validation;
+mod transport_validation;
 mod type1;
 mod waste;
 
@@ -428,6 +431,7 @@ charts: Vec::new(),
             ("guidelines", select) => self.page_guidelines(select)?,
             ("projectdocs", select) => self.page_project_documents(select)?,
             ("kpi", select) => self.page_kpi(select)?,
+            ("dashboard", _) => self.page_dashboard()?,
             ("charts", select) => self.page_charts(select)?,
             ("layouts", select) => self.page_layouts(select)?,
             ("analyses", select) => self.page_analyses(select)?,
@@ -440,6 +444,7 @@ charts: Vec::new(),
             ("oee", select) => self.page_oee(select)?,
             ("systemvalidation", select) => self.page_system_validation(select)?,
             ("processvalidation", select) => self.page_process_validation(select)?,
+            ("coldchain", select) => self.page_transport_conditions(select)?,
             ("cleaningvalidation", select) => self.page_cleaning_validation(select)?,
             ("problemsolving", select) => self.page_problem_solving(select)?,
             ("resilience", _) => self.page_resilience()?,

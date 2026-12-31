@@ -1,63 +1,76 @@
 # Open-EQMS
 
-Open-EQMS is an open-source project for enterprise quality management and related business processes.
+Open-source quality management on your own computer: requirements, FMEA, control plan, SPC,
+measurement system analysis, calibration, PPAP, claims and 8D, validations, operations,
+documents and reports. Record something once, and every document and figure that needs it
+reads the same record.
 
-## Current Project
+**Status: pre-alpha.** It is not production-ready, certified, validated or compliant, and it is
+not suitable for regulated use. It helps you keep records and see gaps; it does not take the
+decisions of a quality function.
 
-Open-EQMS Next Generation is the deterministic Business Runtime Platform defined by Architecture Baseline v1.0.
+## Download
 
-The active implementation target is a native Runtime that executes declarative Content Packages while preserving deterministic behavior, offline-first operation, auditability, localization, and a clear Runtime / Content Package / Plugin boundary.
+| You want | Where |
+|---|---|
+| A package for Windows (installer or zip), Linux (`.deb` or `.tar.gz`) or macOS (`.dmg`) | [Releases](https://github.com/dromation/open-eqms/releases) |
+| The source code of a release (zip or tar.gz) | the same release page |
+| The latest source code | `git clone https://github.com/dromation/open-eqms` |
 
-The authoritative architecture is maintained in `architecture/Open-EQMS_Architecture_Baseline_v1.0.md`.
+The packages are not signed, so Windows and macOS warn before the first start.
 
-The mandatory product north star is maintained in `architecture/product/PRS-000-master-product-vision.md`. It defines required product direction and decision principles, but it does not authorize implementation by itself; implementation remains governed by the Architecture Baseline, approved ADRs, approved SPECs, and repository reality.
+## Build from source
 
-## Historical Prototype
+You need [Rust](https://rustup.rs), a C and C++ compiler and CMake (MSVC on Windows, gcc or
+clang on Linux and macOS): the desktop window compiles FLTK and the storage provider compiles
+SQLite from source. On Debian or Ubuntu also:
 
-The previous Python/Kivy/Lua-era prototype is preserved under `legacy/python-kivy-prototype/` for history and reference.
-
-The prototype is not the active implementation and must not be used as the architectural foundation for the new Runtime. No compatibility between the prototype and the new Runtime is currently guaranteed.
-
-## Status
-
-The repository is in architecture and governance transition. The new Runtime is not yet implemented, certified, compliant, or production-ready.
-
-## Building
-
-Rust with a C and C++ compiler and CMake (MSVC on Windows, gcc or clang on Linux and macOS):
-the desktop window compiles FLTK and the storage provider compiles SQLite from source.
-
-## Pre-Alpha Demo
-
-`apps/open-eqms-demo` is a local, single-process reference application for the VS-001 traceable asset registration slice. It is user-facing demo code built on top of the Runtime crates, not an `examples/` API snippet.
-
-Run the full deterministic scenario with:
-
-```powershell
-cargo run -p open-eqms-demo -- run-demo
+```sh
+sudo apt-get install cmake g++ pkg-config libx11-dev libxext-dev libxft-dev libxinerama-dev \
+  libxcursor-dev libxrender-dev libxfixes-dev libpango1.0-dev libgl1-mesa-dev libglu1-mesa-dev
 ```
 
-Available commands:
+Then:
 
-- `register-asset [--field=value]`
-- `record-calibration [--field=value]`
-- `show-asset <asset-id>`
-- `show-timeline <asset-id>`
-- `run-demo`
+```sh
+cargo run --release -p open-eqms-desktop
+cargo test --workspace
+```
 
-The scripted path registers one traceable asset, appends `asset.registered`, records an accepted calibration through `asset.calibration_performed` and `asset.calibration_accepted`, commits the accepted calibration Object update together with its Level2 Transaction, then prints the current asset and timeline.
+## What the program has
 
-Important boundaries and limitations:
+- A desktop window and a view of the same records in your web browser, on your computer only,
+  without scripts.
+- Six interface levels, from a terminal only (0) to a very friendly view (5).
+- A shell (`cargo run -p open-eqms-demo -- help`) that does what the window does.
+- Works offline; no account and no cloud service are needed. An external AI model can be
+  connected, and the program works without one.
+- A history that is kept: a wrong record is corrected, and the old entry stays.
 
-- The demo is pre-alpha, local, in-memory, and non-production. It is not certified, compliant, or suitable for regulated use.
-- Each CLI invocation starts a fresh in-process store. Use `run-demo` for the complete end-to-end path in one process.
-- The demo composes `open-eqms-object-runtime`, `open-eqms-event-engine`, and `open-eqms-transaction-engine`; it does not depend on `open-eqms-query-engine`.
-- Registration writes a Level1 Transaction with no prior reference. Accepted calibration writes a Level2 Transaction with `prior_reference` pointing to the registration Transaction and no caller-supplied prior hash. No Level3 transaction fields are populated.
-- Event appends are independent and are not staged in a Unit of Work. If a later Object/Transaction step fails, the structured outcome reports the immutable Event records already created and recovery guidance.
-- `show-timeline` uses direct Event Engine append-sequence reads and Transaction Engine append-index reads, then filters by asset in the application layer. This is temporary orchestration pending Query Engine execution; it is not Query Engine execution.
-- The demo cryptographic provider is deterministic and non-cryptographic. It exists only to exercise the Transaction Engine hash boundary.
-- The demo implements no delete, undo, Security Engine, authorization contract, or `ConsistencyBoundary`.
+How to use it: [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md). Packaging:
+[`packaging/README.md`](packaging/README.md).
+
+## Architecture
+
+Open-EQMS Next Generation is the deterministic Business Runtime Platform defined by
+Architecture Baseline v1.0: a native Runtime that executes declarative Content Packages while
+preserving deterministic behavior, offline-first operation, auditability, localization and a
+clear Runtime / Content Package / Plugin boundary.
+
+- Authoritative architecture: `architecture/Open-EQMS_Architecture_Baseline_v1.0.md`.
+- Product north star: `architecture/product/PRS-000-master-product-vision.md`. It gives product
+  direction and does not authorize implementation by itself; that stays governed by the
+  Baseline, approved ADRs and approved SPECs.
+
+The Runtime crates are in `runtime/`. The application in `apps/` is a demo built on them; not
+everything it does goes through the Runtime yet, and the Runtime is not finished.
+
+The previous Python/Kivy/Lua prototype is kept under `legacy/python-kivy-prototype/` for
+history. It is not the active implementation and nothing is compatible with it.
 
 ## License
 
-Open-EQMS remains licensed under GPL-2.0. See `LICENSE`.
+Copyright (C) 2022-2026 Dromation.
+
+Open-EQMS is free software under the GNU General Public License, version 2 only (GPL-2.0-only),
+without any warranty. See `LICENSE` and `NOTICE`.

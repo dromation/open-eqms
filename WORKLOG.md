@@ -116,7 +116,7 @@ cargo fmt -p <crate>
 
 ### Checks (run 2026-12-31, Rust 1.97, Windows)
 
-- `cargo test --workspace` passes: demo 428 (+8 ignored), storage-sqlite 11 (+1 ignored), desktop 44 (+5 ignored),
+- `cargo test --workspace` passes: demo 431 (+8 ignored), storage-sqlite 11 (+1 ignored), desktop 45 (+5 ignored),
   event-engine 26, object-runtime 30, process-engine 16, query-engine 67,
   runtime-contracts 15, security 20, transaction-engine 22.
 - `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --all-features
@@ -127,16 +127,12 @@ cargo fmt -p <crate>
 
 ### Git
 
-- `origin/main` is at `914cfb8` (pushed 2026-12-18 on the owner's request: five commits
-  f4c5dc0..2556e43 and the WORKLOG commit, as dromation, checked with `git ls-remote`; no tag;
+- `origin/main` is at `8ffe136` (pushed 2026-12-31 on the owner's request "ok, pushaj": the
+  eight local commits up to b5cb664 and two new ones, as dromation; no tag;
   `training_project/` is in `.gitignore` and is never committed).
-- Local `main` is 7 commits ahead of `origin/main` (e22663b..8e879f4, 2026-12-19): PRS-000
-  v1.12 to v1.16 (Sections 50 to 53, Appendix C FALCON). They change the vision only and are
-  **not pushed**.
-- **The code since `914cfb8` is uncommitted** (18 changed and 4 new files: project folder,
-  software programs and docking, the experiment method, the removed HTML version entry).
-- Commit and push are the owner's call. The 2026-12-18 commit and push was that one request;
-  wait for another before committing or pushing again. Do not ask.
+- Work after `8ffe136` (transport and cold chain, PRS-000 40.6; instructions for every page;
+  copyright notice; Dashboard and the new look of the browser view) is uncommitted.
+- Commit and push are the owner's call: each was one request. Do not ask.
 
 ### To be done later (owner, 2026-12-22)
 
@@ -148,7 +144,7 @@ cargo fmt -p <crate>
 ### What the application has
 
 - Pre-alpha demo: a shell (CLI), a native FLTK window and a script-free local HTML view that
-  offers the same commands. One journal of commands, replayed on open. 245 pages, every entry
+  offers the same commands. One journal of commands, replayed on open. 254 pages, every entry
   of the menu built. The window has a terminal view, a full view and a simple view
   (friendliness levels 0 to 5).
 - Quality: PFMEA and DFMEA, Control Plan, 8D, claims, PPAP, audits and the other registers,
@@ -3038,3 +3034,21 @@ open under the task bar.
 - Verified: demo 428, desktop 44, other suites, clippy `-D warnings`, fmt, `window_fits`, build, window picture of the page.
 - Owner to confirm: the defaults (3 batches, Cpk 1.33, 100 values as on the SPC pages).
 - Not done: verification reads all recorded values, not only those after qualification (values are not split by date); no link of a batch to measured values; 40.6 cold chain not extended.
+
+### 2026-12-31 - Claude - push, then transport and cold chain (PRS-000 40.6; owner: "ok, pushaj", "vrzi se nazaj na programiranje")
+- Did: committed the working tree in two commits (architecture records; runtime and apps) and pushed `main` to `8ffe136` after a scan of the outgoing changes for keys, e-mail addresses, company names and local paths.
+- Did: registers `transport-validation` (page `transportvalidation`) and `excursion-assessment` (page `excursions`) (253 pages); optional fields `packaging` on a shipment and `hours` on a transport reading; on `coldchain` the table "Each shipment" (readings outside their limits, decision on the goods, packaging and route validation) and findings.
+- Verified: see Current state.
+- Not done: duration of an excursion is not computed from the readings; temperature mappings are recorded but not tied to a storage place; no import of sensor files (connectors stay for the end).
+
+### 2026-12-31 - Claude - instructions for every page (owner: "ok, dodaj se navodila notri")
+- Did: 187 pages that only had steps made up from their button names now have their own (`pages/guide_steps.rs`); two older entries that named a button of another page reworded; `tests` and `QUALITY_SCENARIO` made visible to the crate so a test can check that every page of the menu has steps and that each "Press ..." names a button of that page.
+- Verified: demo 430, desktop 44, other suites, clippy `-D warnings`, fmt, `window_fits`, build.
+
+### 2026-12-31 - Claude - copyright notice, Dashboard, light theme and the browser view (owner: "This View, Live Data moraš izboljšati", "dodaj malo več buttnov, screenow, dropdown", "naredi da je tudi light version")
+- Did: copyright holder Dromation, 2022-2026 (`NOTICE`, `README.md`, `brand::COPYRIGHT` shown in help, home status line and the all-guidelines page; NOTICE added to the packages).
+- Did: page `dashboard` (254 pages): the command center figures, three charts counted from other pages and buttons that record the usual things. It is left out of the command center's per-area count and of chart sources, because it reads them: keep it so, or the pages call each other without end.
+- Did: browser view laid out like the earlier design: application bar with fold-out menus New, Container and Theme (no script), tabs to the main screens, figure cards, tables and charts as cards, picked record at the side, marked menu entry, "Open" links in place of command text, light and dark theme (`POST /<token>/theme`, kept while the program runs; default follows the computer). The single HTML export follows the computer's theme. The window already uses the system's light colours.
+- Did: rebuilt the release and the Windows zip (`target/installers/`); the new executable no longer refers to `open_eqms.html` (the old mockup). The zip of 2026-12-07 in `target/package/` still holds the old screen: do not hand it out.
+- Verified: demo 431, desktop 45, other suites, clippy `-D warnings`, fmt, `window_fits`; looked at in the browser (wide and 800 px, both themes) and at a picture of the window.
+- Not done: no installer (Inno Setup is not installed); the theme choice is not saved between runs; Linux and macOS packages not rebuilt; nothing committed.

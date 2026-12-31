@@ -389,6 +389,9 @@ pub fn page_icon(page: &str) -> &'static str {
         "suppliers" => "truck",
         "inventory" => "count",
         "coldchain" => "hot",
+        "dashboard" => "chart",
+        "transportvalidation" => "shield",
+        "excursions" => "hot",
         // Finance and cost.
         "finance" | "costs" => "coin",
         "budgets" => "pie",
@@ -428,6 +431,7 @@ pub fn area_icon(area: &str) -> &'static str {
         "Finance" => "coin",
         "Cost management" => "pie",
         "Compliance" => "quality",
+        "Dashboard" => "chart",
         "Supply Chain" | "Logistics" | "Transport" => "truck",
         "Improvement methods" => "action",
         "Education & Training" => "training",

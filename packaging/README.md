@@ -24,7 +24,7 @@ CARTOONS_DIR=/path/to/cartoons-pack ./packaging/package-linux.sh
 ```
 
 Without it the installer is built without pictures and the home page simply shows no cartoon.
-Set `REQUIRE_CARTOONS=1` to make the script fail instead (the CI does this for releases).
+Set `REQUIRE_CARTOONS=1` to make the script fail instead.
 
 Where the program finds the pictures once installed (first folder that has the picture wins):
 
@@ -42,13 +42,16 @@ The journal (`open-eqms-demo.journal`) and the settings (`open-eqms-desktop.sett
 written in the working folder. The installed launchers start the program in
 `Documents/Open-EQMS` (created on first start), never inside the program folder.
 
-## CI
+## CI and releases
 
-`.github/workflows/installers.yml` builds all three on GitHub's runners (run it by hand from
-the Actions tab, or push a `v*` tag). The picture pack is fetched from the release asset
-`cartoons-pack.zip` of the release tagged `cartoons-pack`; upload it there once (or change the
-step to wherever the owner decides to keep it). The installers are unsigned: Windows
-SmartScreen and macOS Gatekeeper will warn until a signing certificate exists.
+`.github/workflows/installers.yml` builds all three on GitHub's runners.
 
-Only the Windows zip is tested by hand on the development machine; the Linux and macOS
-scripts and the Inno Setup installer are first exercised by the CI.
+- Push a tag `vX.Y.Z...`: the packages are built and, when all three succeed, published as a
+  pre-release with the text of `packaging/RELEASE_NOTES.md`.
+- Push a branch `ci/<name>`, or run the workflow by hand from the Actions tab: the packages are
+  built as workflow artifacts and nothing is published.
+
+The picture pack is fetched from the release asset `cartoons-pack.zip` of the release tagged
+`cartoons-pack` when there is one; publishing the pictures is the owner's decision. Without it
+the packages have no cartoons. The installers are unsigned: Windows SmartScreen and macOS
+Gatekeeper will warn until a signing certificate exists.

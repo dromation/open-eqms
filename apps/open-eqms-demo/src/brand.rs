@@ -2,6 +2,9 @@
 //! scaled down, of the project's logo without a background (`OEQMS_logo.png`, transparent
 //! inside the ring too); the drawing itself is unchanged.
 
+/// Who holds the rights and under what terms; shown by the program (GPL-2.0, section 2c).
+pub const COPYRIGHT: &str = "Open-EQMS, Copyright (C) 2022-2026 Dromation. Free software under GPL-2.0-only, without any warranty.";
+
 /// For window icons and larger uses, 256 x 256.
 pub const LOGO: &[u8] = include_bytes!("../assets/open-eqms-logo-256.png");
 

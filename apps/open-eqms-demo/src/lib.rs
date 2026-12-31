@@ -89,4 +89,4 @@ pub mod view_model;
 pub mod workbook_import;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

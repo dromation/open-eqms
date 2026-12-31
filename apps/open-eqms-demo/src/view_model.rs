@@ -385,7 +385,8 @@ impl NavSection {
 }
 
 /// Page identities the demo can build: every entry of the menu, in its order.
-pub const AVAILABLE_PAGES: [&str; 251] = [
+pub const AVAILABLE_PAGES: [&str; 254] = [
+    "dashboard",
     "processvalidation",
     "processparameters",
     "qualificationbatches",
@@ -612,6 +613,8 @@ pub const AVAILABLE_PAGES: [&str; 251] = [
     "transport",
     "delivery",
     "coldchain",
+    "transportvalidation",
+    "excursions",
     "finance",
     "budgets",
     "investments",
@@ -665,6 +668,7 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
         "Workplace",
         &[
             ("Home", &[("home", "Command center")]),
+            ("Dashboard", &[("dashboard", "Dashboard")]),
             ("Guidelines", &[("guidelines", "Guidelines")]),
             ("Due and overdue", &[("duedates", "Due and overdue")]),
             ("Project documents", &[("projectdocs", "Project documents")]),
@@ -1092,6 +1096,8 @@ const M1_NAVIGATION: &[(&str, &[NavArea])] = &[
                     ("transport", "Shipments, routes & carriers"),
                     ("delivery", "Delivery evidence & transport deviations"),
                     ("coldchain", "Transport conditions & cold chain"),
+                    ("transportvalidation", "Transport validation"),
+                    ("excursions", "Excursion assessments"),
                 ],
             ),
         ],
@@ -2037,7 +2043,7 @@ fn tone_css(tone: Tone) -> &'static str {
     }
 }
 
-const HTML_STYLE: &str = ":root{--bg:#12161c;--panel:#1a2029;--panel2:#212a35;--panel3:#28323f;--line:#2c3745;--line2:#374556;--text:#dfe6ee;--muted:#8b98a8;--muted2:#6b7684;--accent:#4ea3c9;--accentdim:#2f6a86;--ok:#4bb377;--warn:#d9a441;--bad:#d15b5b}\
+const HTML_STYLE: &str = ":root{--bg:#12161c;--panel:#1a2029;--panel2:#212a35;--panel3:#28323f;--line:#2c3745;--line2:#374556;--text:#dfe6ee;--muted:#8b98a8;--muted2:#6b7684;--accent:#4ea3c9;--accentdim:#2f6a86;--ok:#4bb377;--warn:#d9a441;--bad:#d15b5b;--picked:#24384a;--warnbg:#2b2417;--okbg:#17261f;--badbg:#2a1b1d}\
 body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;margin:0;color:var(--text);background:var(--bg);font-size:14px;line-height:1.45}\
 a{color:var(--accent)}\
 header{background:linear-gradient(180deg,var(--panel2),var(--panel));border-bottom:1px solid var(--line);color:var(--text);padding:10px 18px}header a{color:var(--accent);text-decoration:none}header a:hover{text-decoration:underline}\
@@ -2057,17 +2063,29 @@ details.menu{display:inline-block;margin-left:14px;vertical-align:middle}details
 form.find input{padding:5px 9px;border:1px solid var(--line);border-radius:6px;font:inherit;background:var(--bg);color:var(--text)}details.menu>summary{cursor:pointer;border:1px solid var(--line2);border-radius:6px;padding:1px 10px}\
 details.menu>div{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:flex-start;background:var(--panel2);color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:10px 14px;margin-top:8px;max-width:94vw;max-height:75vh;overflow:auto}\
 details.menu section{min-width:190px}details.menu h3{font-size:12px;margin:6px 0 2px;color:var(--muted2)}details.menu section a{display:block;color:var(--text);text-decoration:none;font-size:13px;padding:1px 0}details.menu section a:hover{text-decoration:underline}details.menu section details>summary{cursor:pointer;font-size:13px}details.menu section details>a{padding-left:14px}\
-.notice{padding:8px 12px;border-radius:6px;white-space:pre-wrap;border:1px solid #2f6a4a;background:#17261f}.notice.bad{border-color:#7a3b3b;background:#2a1b1d}\
+.notice{padding:8px 12px;border-radius:6px;white-space:pre-wrap;border:1px solid var(--ok);background:var(--okbg)}.notice.bad{border-color:var(--bad);background:var(--badbg)}\
 label.inline{display:inline}label.level{font-weight:400;max-width:900px}.areas .btn,.tasks .btn{padding:7px 14px}.areas img,.tasks img{vertical-align:middle}\
 .btn.on{background:var(--accentdim);border-color:var(--accent);color:#fff;font-weight:600}.btn.off{color:var(--muted2);border-color:var(--line);cursor:default;background:transparent}.btn.off:hover{background:transparent;color:var(--muted2);border-color:var(--line)}\
-tr.picked td{background:#24384a}tr:hover td{background:var(--panel2)}form.past{background:#2b2417;border:1px solid var(--warn);border-radius:6px;padding:6px 10px;margin:6px 0}form.past input{width:6em;font:inherit}\
+tr.picked td{background:var(--picked)}tr:hover td{background:var(--panel2)}form.past{background:var(--warnbg);border:1px solid var(--warn);border-radius:6px;padding:6px 10px;margin:6px 0}form.past input{width:6em;font:inherit}\
 svg{background:#fff;border-radius:6px;max-width:100%}\
 nav.side{display:none}nav.side h3{font-size:11px;letter-spacing:.3px;text-transform:uppercase;margin:14px 0 3px;color:var(--muted2)}nav.side a{display:block;color:var(--muted);text-decoration:none;font-size:13px;padding:5px 8px;border-radius:6px}nav.side a:hover{background:var(--panel2);color:var(--text)}nav.side details>summary{cursor:pointer;font-size:13px;padding:5px 8px;color:var(--muted)}nav.side details>a{padding-left:20px}\
 @media(min-width:1000px){.shell{display:flex;align-items:flex-start}nav.side{display:block;flex:0 0 232px;position:sticky;top:0;height:calc(100vh - 46px);overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:6px 8px 20px}.shell>main{flex:1;min-width:0}header.full details.menu{display:none}.cols.ws{flex-wrap:nowrap;flex-direction:row-reverse}.cols.ws>div:first-child{flex:0 0 300px}.cols.ws>div:last-child{flex:1;min-width:0}}\
 div.term{position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line2);padding:4px 12px 6px;margin:12px -18px 0}div.term form{margin:0}div.term b{font-size:12px;color:var(--muted);margin-right:8px}\
 div.timeline{margin:12px 0;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:2px 12px}div.timeline>div{display:flex;flex-wrap:wrap;gap:6px;padding:6px 0}a.dot{width:12px;height:12px;border-radius:50%;display:inline-block}a.dot.now{outline:2px solid var(--warn);outline-offset:2px}\
 form.find-list{margin:8px 0}form.find-list input[name=text]{min-width:260px}label{display:block;margin:8px 0 2px;font-weight:600}\
-input:not([type]),input[type=text],input[type=password],input[type=search],input[type=number],input[type=date],textarea,select{padding:5px 8px;min-width:320px;font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:6px}input:focus,select:focus{outline:none;border-color:var(--accent)}.cmd input[type=text],.cmd input[type=password]{min-width:520px}";
+input:not([type]),input[type=text],input[type=password],input[type=search],input[type=number],input[type=date],textarea,select{padding:5px 8px;min-width:320px;font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:6px}input:focus,select:focus{outline:none;border-color:var(--accent)}.cmd input[type=text],.cmd input[type=password]{min-width:520px}\
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;min-height:46px;padding:8px 18px}header .brand{display:flex;align-items:center;gap:8px}header .brand b{font-size:15px}header form.find{margin:0 auto}header form.find input{min-width:300px}header .acts{display:flex;gap:6px;margin-left:auto}header .acts a{padding:5px 11px;border:1px solid var(--line2);border-radius:6px;background:var(--panel3);color:var(--text)}header .acts a:hover{border-color:var(--accent);text-decoration:none}header details.menu{margin:0}\
+h2.title{font-size:20px;font-weight:650;margin:2px 0 2px}.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin:12px 0}.kpis .kpi{margin:0;min-width:0;display:block;padding:14px}.kpis .kpi b{font-size:28px}\
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin:10px 0 14px}.bar p{margin:0}.bar form{margin:0}.bar label{display:inline;margin:0 6px 0 0}.bar input:not([type]),.bar input[type=text]{min-width:200px}\
+.work{display:block}.content{min-width:0}section.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:0 0 16px;overflow:hidden}.ch{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}.ch h2{margin:0}.ch .n{margin-left:auto;color:var(--muted2);font-size:12px;border:1px solid var(--line);border-radius:10px;padding:0 8px}section.card .scroll{overflow-x:auto}section.card table{border:0;margin:0;width:100%}section.card td,section.card th{padding:8px 14px}section.card>p{padding:0 14px}\
+aside.context{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 16px}aside.context h3{margin:0 0 6px;font-size:12px;color:var(--muted);font-weight:600}aside.context h2{margin:4px 0 8px}aside.context table{width:100%;border:0;background:transparent}aside.context th{background:transparent;width:40%}aside.context td{word-break:break-word}\
+@media(min-width:1280px){.work{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}aside.context{position:sticky;top:8px;max-height:calc(100vh - 80px);overflow:auto}}\
+nav.side a.on{background:var(--panel3);color:var(--text);box-shadow:inset 2px 0 0 var(--accent)}\
+details.drop{position:relative;display:inline-block}details.drop>summary{cursor:pointer;list-style:none;padding:5px 11px;border:1px solid var(--line2);border-radius:6px;background:var(--panel3)}details.drop>summary::after{content:' \\25BE';color:var(--muted)}details.drop>summary:hover{border-color:var(--accent)}\
+details.drop>div{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:220px;background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:5px;box-shadow:0 10px 30px rgba(0,0,0,.25)}header .acts details.drop>div a,details.drop>div button{display:block;width:100%;text-align:left;margin:0;padding:7px 10px;border:0;border-radius:5px;background:transparent;color:var(--text);box-sizing:border-box}header .acts details.drop>div a:hover,details.drop>div button:hover{background:var(--panel3);color:var(--text)}details.drop form{margin:0}\
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:16px;margin:0 0 16px}section.chart{margin:0;padding:0 12px 12px}section.chart h3{margin:10px 2px}section.chart svg{display:block;width:100%;height:auto;border-radius:6px}\
+nav.screens{display:flex;flex-wrap:wrap;gap:2px;padding:4px 14px;background:var(--panel);border-bottom:1px solid var(--line)}nav.screens a{padding:5px 12px;border-radius:6px;color:var(--muted);text-decoration:none;font-size:13px}nav.screens a:hover{background:var(--panel2);color:var(--text)}nav.screens a.on{background:var(--accentdim);color:#fff}\
+:root{color-scheme:dark}:root.theme-light{color-scheme:light;--bg:#f3f5f8;--panel:#ffffff;--panel2:#eef2f6;--panel3:#e6ecf2;--line:#d5dde6;--line2:#bfcad6;--text:#1b2531;--muted:#4f5d6e;--muted2:#6a7887;--accent:#1c6a9e;--accentdim:#2a7ab0;--ok:#1f7d49;--warn:#96630a;--bad:#b83737;--picked:#d7e9f7;--warnbg:#fdf3da;--okbg:#e6f4ec;--badbg:#fbe8e8}@media (prefers-color-scheme:light){:root:not(.theme-dark){color-scheme:light;--bg:#f3f5f8;--panel:#ffffff;--panel2:#eef2f6;--panel3:#e6ecf2;--line:#d5dde6;--line2:#bfcad6;--text:#1b2531;--muted:#4f5d6e;--muted2:#6a7887;--accent:#1c6a9e;--accentdim:#2a7ab0;--ok:#1f7d49;--warn:#96630a;--bad:#b83737;--picked:#d7e9f7;--warnbg:#fdf3da;--okbg:#e6f4ec;--badbg:#fbe8e8}}";
 
 /// A table cell. An identity or a date is one word and is not broken at its hyphens.
 fn html_td(cell: &Cell, inner: &str) -> String {
@@ -2097,12 +2115,16 @@ fn html_cell(cell: &Cell, href: HtmlHref) -> String {
 
 /// A table; `row_href` turns a row's record id into the link its first cell follows.
 fn html_table(table: &Table, href: HtmlHref, row_href: &dyn Fn(&str) -> String) -> String {
-    let mut output = format!("<h2>{}</h2>", html_escape(&table.title));
+    let mut output = format!(
+        "<section class=\"card\"><div class=\"ch\"><h2>{}</h2><span class=\"n\">{}</span></div>",
+        html_escape(&table.title),
+        table.rows.len()
+    );
     if table.rows.is_empty() {
-        output.push_str("<p class=\"muted\">(none)</p>");
+        output.push_str("<p class=\"muted\">(none)</p></section>");
         return output;
     }
-    output.push_str("<table><tr>");
+    output.push_str("<div class=\"scroll\"><table><tr>");
     for column in &table.columns {
         let _ = write!(output, "<th>{}</th>", html_escape(column));
     }
@@ -2121,6 +2143,10 @@ fn html_table(table: &Table, href: HtmlHref, row_href: &dyn Fn(&str) -> String) 
         for (index, cell) in row.cells.iter().enumerate() {
             // The link that names the row itself does what picking the row does.
             let text = match cell {
+                // The row says which page it leads to; the link does it.
+                Cell::Text(text) if crate::actions::page_link(text).is_some() => {
+                    html_link(&row_href(&row.id), "Open")
+                }
                 Cell::Text(text) if pick == Some(index) => html_link(&row_href(&row.id), text),
                 Cell::Link(id) if index == 0 || *id == row.id => html_link(&row_href(id), id),
                 _ => html_cell(cell, href),
@@ -2129,7 +2155,7 @@ fn html_table(table: &Table, href: HtmlHref, row_href: &dyn Fn(&str) -> String) 
         }
         output.push_str("</tr>");
     }
-    output.push_str("</table>");
+    output.push_str("</table></div></section>");
     output
 }
 
@@ -2149,9 +2175,9 @@ fn html_shell(title: &str, home: &str, body: &str, side: bool) -> String {
     format!(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title>\
          <link rel=\"icon\" href=\"{logo}\"><style>{HTML_STYLE}</style></head><body><header class=\"{}\">\
-         <img src=\"{logo}\" alt=\"Open-EQMS logo\" width=\"24\" height=\"24\" \
-         style=\"vertical-align:middle\"> <b>Open-EQMS</b> \
-         <span class=\"muted\">object workspace, HTML view</span> | {} | {} | {} | {} | {}{}</header>\
+         <span class=\"brand\"><img src=\"{logo}\" alt=\"Open-EQMS logo\" width=\"24\" height=\"24\"> \
+         <b>Open-EQMS</b> <span class=\"muted\">object workspace, HTML view</span></span>\
+         <span class=\"acts\">{}{}{}{}{}{}</span>{}</header>{}\
          <div class=\"shell\">{}<main>{body}</main></div></body></html>",
         html_escape(title),
         if side { "full" } else { "easy" },
@@ -2160,13 +2186,88 @@ fn html_shell(title: &str, home: &str, body: &str, side: bool) -> String {
         view,
         html_link(&format!("{home}settings"), "Settings"),
         html_link(&format!("{home}p/guidelines/-"), "Guide"),
+        html_dropdowns(home),
         format_args!(
             "{}{}",
             if side { html_menu(home) } else { String::new() },
             html_search(home)
         ),
+        if side { html_tabs(home) } else { String::new() },
         if side { html_side_menu(home) } else { String::new() }
     )
+}
+
+/// The screens most often looked at, as a row of tabs under the header.
+const MAIN_SCREENS: [(&str, &str); 9] = [
+    ("home", "Command center"),
+    ("dashboard", "Dashboard"),
+    ("kpi", "KPIs"),
+    ("duedates", "Due"),
+    ("riskmatrix", "Risk matrix"),
+    ("processflow", "Process flow"),
+    ("spc", "SPC"),
+    ("claims", "Claims"),
+    ("documents", "Documents"),
+];
+
+/// What can be recorded from anywhere: the words and the form of the dashboard they open.
+const QUICK_NEW: [(&str, &str); 5] = [
+    ("Claim", "add-claim"),
+    ("Nonconformity", "add-record_nonconformity"),
+    ("CAPA", "add-record_capa"),
+    ("Audit", "add-record_audit"),
+    ("Project", "add-record_project"),
+];
+
+/// The place a choice of theme comes back to; the server puts it in.
+pub const THEME_BACK: &str = "__THEME_BACK__";
+
+fn server_root(home: &str) -> String {
+    let token = home
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    format!("/{token}")
+}
+
+/// The menus that fold out of the header: what to record, what to take out and how it looks.
+/// Folding out needs no script.
+fn html_dropdowns(home: &str) -> String {
+    let root = html_escape(&server_root(home));
+    // What is recorded is recorded now, also from a page that shows a past state.
+    let now = format!("{}/now/", server_root(home));
+    let mut new = String::new();
+    for (label, verb) in QUICK_NEW {
+        new.push_str(&html_link(&format!("{now}f/dashboard/-/{verb}"), label));
+    }
+    let take = [
+        ("report/management/all", "Management report (PDF)"),
+        ("report/slides/all", "Slides (PDF)"),
+        ("export", "Download the container"),
+        ("export-html", "Everything as one HTML file"),
+        ("journal", "Download the journal"),
+        ("connections", "Connections"),
+    ]
+    .into_iter()
+    .map(|(path, label)| html_link(&format!("{}/{path}", server_root(home)), label))
+    .collect::<String>();
+    format!(
+        "<details class=\"drop\" name=\"drop\"><summary>New</summary><div>{new}</div></details>\
+         <details class=\"drop\" name=\"drop\"><summary>Container</summary><div>{take}</div></details>\
+         <details class=\"drop\" name=\"drop\"><summary>Theme</summary><div>\
+         <form method=\"post\" action=\"{root}/theme\"><input type=\"hidden\" name=\"back\" value=\"{THEME_BACK}\">\
+         <button name=\"theme\" value=\"light\">Light</button><button name=\"theme\" value=\"dark\">Dark</button>\
+         <button name=\"theme\" value=\"auto\">As the computer</button></form></div></details>"
+    )
+}
+
+fn html_tabs(home: &str) -> String {
+    let tabs = MAIN_SCREENS
+        .iter()
+        .map(|(id, label)| html_link(&format!("{home}p/{id}/-"), label))
+        .collect::<String>();
+    format!("<nav class=\"screens\" aria-label=\"Screens\">{tabs}</nav>")
 }
 
 /// The window's Search box: a form to the server's own address.
@@ -2526,7 +2627,20 @@ pub(crate) fn html_escape_text(text: &str) -> String {
     html_escape(text)
 }
 
+/// A page as the browser lays it out: title, figures, what it shows, and the picked record.
+struct PageParts {
+    head: String,
+    figures: String,
+    content: String,
+    context: String,
+}
+
 fn html_page_body(page: &Page, href: HtmlHref, row_href: &dyn Fn(&str) -> String) -> String {
+    let parts = html_page_parts(page, href, row_href);
+    parts.head + &parts.figures + &parts.content + &parts.context
+}
+
+fn html_page_parts(page: &Page, href: HtmlHref, row_href: &dyn Fn(&str) -> String) -> PageParts {
     // The picture of the page in the owner's icon set, when it has one: as in the desktop.
     let picture = crate::pictures::page_picture(&page.id)
         .and_then(|name| crate::pictures::data_uri(&name))
@@ -2534,14 +2648,15 @@ fn html_page_body(page: &Page, href: HtmlHref, row_href: &dyn Fn(&str) -> String
             format!("<img src=\"{src}\" alt=\"\" width=\"28\" height=\"28\" style=\"vertical-align:middle\"> ")
         })
         .unwrap_or_default();
-    let mut body = format!(
-        "<h2>{picture}{}</h2><p class=\"muted\">{}</p>",
+    let head = format!(
+        "<h2 class=\"title\">{picture}{}</h2><p class=\"muted\">{}</p>",
         html_escape(&page.title),
         html_escape(&page.description)
     );
+    let mut figures = String::new();
     for kpi in &page.kpis {
         let _ = write!(
-            body,
+            figures,
             "<span class=\"kpi\">{}<b style=\"color:{}\">{}</b><span class=\"muted\">{}</span></span>",
             html_escape(&kpi.label),
             tone_css(kpi.tone),
@@ -2549,31 +2664,46 @@ fn html_page_body(page: &Page, href: HtmlHref, row_href: &dyn Fn(&str) -> String
             html_escape(&kpi.foot)
         );
     }
+    if !figures.is_empty() {
+        figures = format!("<div class=\"kpis\">{figures}</div>");
+    }
+    let mut body = String::new();
+    let mut drawn = String::new();
     for chart in &page.charts {
         match &chart.graph {
             Some(graph) => body.push_str(&html_graph(&chart.title, graph, row_href)),
-            None => body.push_str(&html_chart(chart)),
+            None => {
+                let _ = write!(
+                    drawn,
+                    "<section class=\"card chart\">{}</section>",
+                    html_chart(chart)
+                );
+            }
         }
+    }
+    if !drawn.is_empty() {
+        let _ = write!(body, "<div class=\"charts\">{drawn}</div>");
     }
     for table in &page.tables {
         body.push_str(&html_table(table, href, row_href));
     }
+    let mut context = String::new();
     if let Some(detail) = &page.detail {
-        let _ = write!(body, "<h2>{}</h2><table>", html_escape(&detail.title));
+        let _ = write!(context, "<h2>{}</h2><table>", html_escape(&detail.title));
         for (label, value) in &detail.fields {
             let _ = write!(
-                body,
+                context,
                 "<tr><th>{}</th><td>{}</td></tr>",
                 html_escape(label),
                 html_cell(value, href)
             );
         }
-        body.push_str("</table>");
+        context.push_str("</table>");
         for action in &page.actions {
             if let Some(id) = action.command.strip_prefix("workspace ") {
                 if !id.starts_with('<') {
                     let _ = write!(
-                        body,
+                        context,
                         "<p>{}</p>",
                         html_link(&href(id, None, None), &action.label)
                     );
@@ -2597,7 +2727,12 @@ fn html_page_body(page: &Page, href: HtmlHref, row_href: &dyn Fn(&str) -> String
         }
         body.push_str("</ul>");
     }
-    body
+    PageParts {
+        head,
+        figures,
+        content: body,
+        context,
+    }
 }
 
 /// What the HTML view needs to let a browser do what the window does: follow the action
@@ -3790,19 +3925,19 @@ pub fn render_start_html(
         },
         _ => href(id, None, None),
     };
-    let mut body = html_page_body(page, href, &row_href);
+    let parts = html_page_parts(page, href, &row_href);
     // The window shows the picked record beside the page; here a link leads to it.
     let card = shown
         .and(picked)
         .filter(|id| id.starts_with("q-") || id.starts_with("asset-"));
+    let mut body = parts.head;
     if let Some(id) = card {
-        let at = body.find("</p>").map_or(0, |end| end + 4);
         let link = html_link(&href(id, None, None), &format!("Open the card of {id}"));
-        body.insert_str(at, &format!("<p>Picked: {link}</p>"));
+        let _ = write!(body, "<p>Picked: {link}</p>");
     }
+    let mut tools = String::new();
     if let Some(commands) = commands {
-        // The title and description come first, then what can be done, then the rest.
-        let split = body.find("</p>").map_or(0, |end| end + 4);
+        body.push_str(&html_notice(commands));
         // The guidelines of the page shown, as the window's Guide button does.
         let guide = match &commands.shown {
             Some((shown, _)) if shown != "guidelines" => format!(
@@ -3814,25 +3949,71 @@ pub fn render_start_html(
             ),
             _ => String::new(),
         };
-        let head = format!(
-            "{guide}{}{}{}{}{}",
+        tools = format!(
+            "<div class=\"bar\">{guide}{}{}{}{}</div>",
             commands
                 .history
                 .as_ref()
                 .map(html_history)
                 .unwrap_or_default(),
-            html_notice(commands),
             html_actions(page, commands),
             html_forms(commands),
             commands.find.as_ref().map(html_find).unwrap_or_default()
         );
-        body.insert_str(split, &head);
+    }
+    body.push_str(&parts.figures);
+    body.push_str(&tools);
+    let context = if parts.context.is_empty() {
+        "<p><b>Nothing selected</b></p><p class=\"muted\">Click an identity or the first words of a row to see the record.</p>".to_owned()
+    } else {
+        parts.context
+    };
+    let _ = write!(
+        body,
+        "<div class=\"work\"><div class=\"content\">{}</div><aside class=\"context\"><h3>Context</h3>{context}</aside></div>",
+        parts.content
+    );
+    if let Some(commands) = commands {
         if let Some(links) = &commands.history {
             body.push_str(&html_timeline(&commands.recent, links));
         }
         body.push_str(&html_command_box(commands));
     }
-    html_document("Open-EQMS", home, &body)
+    let document = html_document("Open-EQMS", home, &body);
+    match shown {
+        Some((_, (route, _))) => mark_current(document, home, route),
+        None => document,
+    }
+}
+
+/// Marks the entry of the page shown in the menu at the side, and opens the area it is in.
+fn mark_current(mut document: String, home: &str, page: &str) -> String {
+    let tab = format!("<a href=\"{}\">", html_escape(&format!("{home}p/{page}/-")));
+    if let Some(row) = document.find("<nav class=\"screens\"") {
+        let end = document[row..]
+            .find("</nav>")
+            .map_or(row, |found| row + found);
+        if let Some(at) = document[row..end].find(&tab) {
+            document.insert_str(row + at + 2, " class=\"on\"");
+        }
+    }
+    let Some(menu) = document.find("<nav class=\"side\"") else {
+        return document;
+    };
+    let entry = format!("<a href=\"{}\">", html_escape(&format!("{home}p/{page}/-")));
+    let Some(at) = document[menu..].find(&entry).map(|found| menu + found) else {
+        return document;
+    };
+    document.insert_str(at + 2, " class=\"on\"");
+    if let Some(folded) = document[menu..at]
+        .rfind("<details>")
+        .map(|found| menu + found)
+    {
+        if !document[folded..at].contains("</details>") {
+            document.insert_str(folded + "<details".len(), " open");
+        }
+    }
+    document
 }
 
 /// An object workspace as one HTML document: the same View Model the native window draws,

@@ -1,7 +1,7 @@
 # Windows x64: builds the release program, stages it with the pictures, makes a zip and,
 # when Inno Setup (iscc) is installed, a Setup.exe. Output: target\installers
 param(
-    [string]$Version = "0.1.0-alpha",
+    [string]$Version = "0.2.0-alpha",
     [string]$CartoonsDir = $env:CARTOONS_DIR
 )
 $ErrorActionPreference = "Stop"
@@ -18,7 +18,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory -Force $stage | Out-Null
 
 Copy-Item "target\release\open-eqms-desktop.exe" $stage
-Copy-Item "LICENSE", "THIRD_PARTY_NOTICES.md", "docs\USER_GUIDE.md" $stage
+Copy-Item "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "docs\USER_GUIDE.md" $stage
 (Get-Content "packaging\README-install.txt" -Raw).Replace("@VERSION@", $Version) |
     Set-Content (Join-Path $stage "README.txt") -Encoding utf8
 

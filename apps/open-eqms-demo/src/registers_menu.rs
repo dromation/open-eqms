@@ -2939,7 +2939,8 @@ pub const MENU_REGISTERS: &[Register] =
                 t("route", "Route"),
                 DATE,
                 t("delivery_note", "Delivery note"),
-                n("packages", "Packages")
+                n("packages", "Packages"),
+                t("packaging", "Packaging")
             ]
         ),
         register!(
@@ -2972,7 +2973,69 @@ pub const MENU_REGISTERS: &[Register] =
                     RegisterKind::Number(-1000.0, 1000.0),
                     true
                 ),
-                t("unit", "Unit")
+                t("unit", "Unit"),
+                n("hours", "Hours after loading")
+            ]
+        ),
+        register!(
+            "transport-validation",
+            "transport_validation",
+            "transportvalidation",
+            "Transport validation",
+            "validation",
+            "Packaging, store or route",
+            false,
+            &[],
+            "Packaging qualification, temperature mapping and route risk validation.",
+            [
+                ch(
+                    "kind",
+                    "Kind",
+                    &[
+                        "packaging_qualification",
+                        "temperature_mapping",
+                        "route_risk"
+                    ]
+                ),
+                DATE,
+                ch("outcome", "Outcome", OUTCOME),
+                field(
+                    "lower",
+                    "Lowest held",
+                    RegisterKind::Number(-1000.0, 1000.0),
+                    false
+                ),
+                field(
+                    "upper",
+                    "Highest held",
+                    RegisterKind::Number(-1000.0, 1000.0),
+                    false
+                ),
+                n("hours", "Hours validated for"),
+                NEXT,
+                t("report", "Report")
+            ]
+        ),
+        register!(
+            "excursion-assessment",
+            "excursion_assessment",
+            "excursions",
+            "Excursion assessments",
+            "assessment",
+            "Assessment",
+            false,
+            &[],
+            "What was decided about goods whose conditions went outside the limits.",
+            [
+                of("shipment", "Shipment", "shipment"),
+                DATE,
+                ch(
+                    "decision",
+                    "Decision",
+                    &["pending", "release", "reject", "return"]
+                ),
+                t("reason", "Reason"),
+                t("by", "Decided by")
             ]
         ),
         // Finance and cost.

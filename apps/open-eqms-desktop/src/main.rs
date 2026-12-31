@@ -1258,9 +1258,12 @@ fn fill_page(
                 &page,
                 state.page_select.as_deref(),
             );
-            ui.status.set_label(
-                "Click a row to inspect its record; a row that names a page opens that page.",
-            );
+            // The page the program starts on says whose it is and under what terms.
+            ui.status.set_label(if id == "home" {
+                open_eqms_demo::brand::COPYRIGHT
+            } else {
+                "Click a row to inspect its record; a row that names a page opens that page."
+            });
         }
         Err(error) => {
             ui.title.set_label("This page cannot be shown");

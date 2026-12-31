@@ -1,4 +1,4 @@
-# Open-EQMS 0.1.0-alpha: user guide
+# Open-EQMS 0.2.0-alpha: user guide
 
 Open-EQMS is a pre-alpha demo. It is not production-ready, certified or compliant. Use it to
 look, try and give feedback, not to keep records you depend on.
@@ -153,6 +153,23 @@ The window starts in the **easy view**. The top bar has:
 | **Container** | Save the data as a copy, or open another copy. |
 | **Browser** | Shows the same data in your web browser, on your computer only, and does the same things: the same buttons, the same forms and the same command box as the window. |
 | **Search**, **Past state** (full view) | Find a record by its identity or by words written in it (every word must be there, in any case); look at how things were at an earlier point in the history. |
+
+**Dashboard** (in the menu under Workplace) shows the figures of the command center with three
+charts - records open and finished, FMEA lines by risk level, indicators by state - and buttons
+that record a claim, nonconformity, CAPA, audit or project. It only counts what the other pages
+show.
+
+The view in the browser has, besides the same pages and buttons:
+
+- a row of tabs to the screens used most (Command center, Dashboard, KPIs, Due, Risk matrix,
+  Process flow, SPC, Claims, Documents);
+- menus that fold out of the top: **New** (record something from anywhere), **Container**
+  (management report and slides as PDF, the container and the journal to download, Connections)
+  and **Theme** (Light, Dark, or as the computer is set). The choice of theme is kept until the
+  program is closed;
+- on a wide screen the picked record beside the page.
+
+The window itself follows the colours of the system.
 
 The window opens no larger than the screen it opens on. When it is narrower than 1500 pixels
 (a small or enlarged screen), the buttons at the top show their pictures without words (rest
@@ -751,6 +768,26 @@ add-record qualification-batch B1 --process=<id> --date=2026-03-01 --outcome=pas
 **Verified** means these three show nothing to look at; whether the process is validated is for
 your quality function to decide. The **stage** of a process (the status button) is what a person
 sets; a process set to verification before the earlier stages are complete is listed.
+
+## Transport and cold chain
+
+*Supply Chain > Transport*. A shipment can name its packaging and route; a reading on
+*Transport conditions & cold chain* gives the value measured, the lowest and highest allowed,
+and if wanted the hours since loading. The table **Each shipment** on that page shows the number
+of readings and how many are outside, the lowest and highest value, and the state:
+
+- **within limits**: no reading is outside;
+- **excursion: decide**: a reading is outside and nobody has decided about the goods;
+- **excursion, released / rejected / returned**: the latest record on *Excursion assessments*.
+
+On *Transport validation* enter packaging qualifications, temperature mappings and route risk
+validations, each with its date, outcome, the hours it holds for and the next date. A
+shipment's packaging and route are looked up there by name, and the column **Packaging and
+route** says when one is not validated, failed, out of date, or was on the way longer than it
+is validated for. Temperature mappings are recorded and not checked against shipments.
+
+The program does not work out how long a value stayed outside and does not decide whether the
+goods may be used.
 
 ## OEE (overall equipment effectiveness)
 

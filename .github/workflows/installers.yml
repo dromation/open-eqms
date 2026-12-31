@@ -1,5 +1,6 @@
 # Builds the installers for Windows, Linux and macOS (see packaging/README.md).
-# Run it by hand (Actions tab) or push a tag such as v0.1.0-alpha.
+# Push a tag such as v0.2.0-alpha to build them and publish them as a release; run it by hand
+# (Actions tab) or push a branch ci/<name> to try the build without publishing anything.
 name: installers
 
 on:
@@ -7,16 +8,17 @@ on:
     inputs:
       version:
         description: "Version label for the file names"
-        default: "0.1.0-alpha"
+        default: "0.2.0-alpha"
       require_cartoons:
         description: "Fail when the cartoon pack is missing"
         type: boolean
-        default: true
+        default: false
   push:
     tags: ["v*"]
+    branches: ["ci/**"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   installers:
@@ -32,11 +34,30 @@ jobs:
             label: macos
     runs-on: ${{ matrix.os }}
     env:
-      VERSION: ${{ inputs.version || github.ref_name }}
-      REQUIRE_CARTOONS: ${{ (github.event_name == 'push' || inputs.require_cartoons) && '1' || '0' }}
+      # The owner has not decided that the pictures may be published, so their absence is no
+      # failure; a release without the "cartoons-pack" asset has none.
+      REQUIRE_CARTOONS: ${{ inputs.require_cartoons && '1' || '0' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Version of the files (a tag v1.2.3 gives 1.2.3)
+        shell: bash
+        env:
+          ASKED: ${{ inputs.version }}
+        run: |
+          version="$ASKED"
+          if [ -z "$version" ] && [ "$GITHUB_REF_TYPE" = "tag" ]; then version="${GITHUB_REF_NAME#v}"; fi
+          echo "VERSION=${version:-0.0.0-test}" >> "$GITHUB_ENV"
+
+      - name: Inno Setup (Windows)
+        if: matrix.label == 'windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+              choco install innosetup -y --no-progress
+          }
 
       - name: Linux build packages
         if: matrix.label == 'linux'
@@ -61,18 +82,51 @@ jobs:
       - name: Package (Windows)
         if: matrix.label == 'windows'
         shell: pwsh
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./packaging/package-windows.ps1 -Version "$env:VERSION"
+        run: |
+          $ErrorActionPreference = "Continue"
+          ./packaging/package-windows.ps1 -Version "$env:VERSION" *>&1 | Tee-Object -FilePath build.log
 
       - name: Package (Linux)
         if: matrix.label == 'linux'
-        run: ./packaging/package-linux.sh "$VERSION"
+        shell: bash
+        run: ./packaging/package-linux.sh "$VERSION" 2>&1 | tee build.log
 
       - name: Package (macOS)
         if: matrix.label == 'macos'
-        run: ./packaging/package-macos.sh "$VERSION"
+        shell: bash
+        run: ./packaging/package-macos.sh "$VERSION" 2>&1 | tee build.log
+
+      - name: Say what failed
+        if: failure()
+        shell: bash
+        run: |
+          [ -f build.log ] || exit 0
+          grep -a -E -A6 '^(error|warning: build failed)|iscc failed|: fatal ' build.log | head -40 |
+            while IFS= read -r line; do echo "::error::$line"; done
 
       - uses: actions/upload-artifact@v4
         with:
           name: open-eqms-${{ matrix.label }}
           path: target/installers/*
           if-no-files-found: error
+
+  release:
+    needs: installers
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: open-eqms-*
+          merge-multiple: true
+          path: dist
+      - name: Publish the release
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --prerelease \
+            --title "Open-EQMS ${GITHUB_REF_NAME#v} (pre-alpha)" \
+            --notes-file packaging/RELEASE_NOTES.md
