@@ -127,12 +127,12 @@ cargo fmt -p <crate>
 
 ### Git
 
-- `origin/main` is at `8ffe136` (pushed 2026-12-31 on the owner's request "ok, pushaj": the
-  eight local commits up to b5cb664 and two new ones, as dromation; no tag;
-  `training_project/` is in `.gitignore` and is never committed).
-- Work after `8ffe136` (transport and cold chain, PRS-000 40.6; instructions for every page;
-  copyright notice; Dashboard and the new look of the browser view) is uncommitted.
-- Commit and push are the owner's call: each was one request. Do not ask.
+- Release `v0.2.0-alpha` (2026-12-31, on the owner's request): `main` pushed and tagged; the
+  workflow `installers` builds Windows (zip and Setup.exe), Linux (`.deb`, `.tar.gz`) and macOS
+  arm64 (`.dmg`, `.zip`) and publishes a pre-release. All three built on the test branch first.
+- The packages carry no cartoons: the owner chose so for this release. `training_project/` is in
+  `.gitignore` and is never committed.
+- Commit, push and tag are the owner's call: each was one request. Do not ask to commit.
 
 ### To be done later (owner, 2026-12-22)
 
@@ -3052,3 +3052,9 @@ open under the task bar.
 - Did: rebuilt the release and the Windows zip (`target/installers/`); the new executable no longer refers to `open_eqms.html` (the old mockup). The zip of 2026-12-07 in `target/package/` still holds the old screen: do not hand it out.
 - Verified: demo 431, desktop 45, other suites, clippy `-D warnings`, fmt, `window_fits`; looked at in the browser (wide and 800 px, both themes) and at a picture of the window.
 - Not done: no installer (Inno Setup is not installed); the theme choice is not saved between runs; Linux and macOS packages not rebuilt; nothing committed.
+
+### 2026-12-31 - Claude - release 0.2.0-alpha (owner: "zgradi jih, setup ... da se lahko downloada ... v index.html, prikaze nivojev")
+- Did: version 0.2.0; README with download and build; `packaging/RELEASE_NOTES.md`; workflow takes the version from the tag, installs Inno Setup, publishes a pre-release, and `ci/<name>` branches try the build without publishing; package scripts made executable.
+- Did (outside the repository, `marketing/publish-2026-12/site/index.html`): downloads, the six interface levels with pictures and what each holds, the capability levels of PRS-000 section 14 marked works/partly/planned, all 254 pages, new screenshots. The site is not uploaded anywhere.
+- Verified: test build on GitHub succeeded for all three systems; local Windows zip.
+- Not done: Linux and macOS packages have not been run on a real machine; nothing is signed; no cartoons in the release.
