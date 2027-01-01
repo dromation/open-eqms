@@ -12,6 +12,7 @@
 //! Nothing here draws anything. `render_text` is the renderer the command line uses; a native
 //! desktop renderer (ADR-0007, proposed) would draw the same structures.
 
+use crate::diagram::Drawing;
 use crate::gage_session::GageSession;
 use std::fmt::Write;
 
@@ -250,6 +251,18 @@ pub struct Graph {
     pub nodes: Vec<GraphNode>,
     /// Indexes into `nodes`.
     pub edges: Vec<(usize, usize)>,
+    pub shape: GraphShape,
+}
+
+/// How the nodes of a graph are to be drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GraphShape {
+    /// Records in columns, joined where they name each other.
+    Columns,
+    /// The causes of a problem on the bones of a fish (`diagram`).
+    Fishbone,
+    /// Suppliers, inputs, process, outputs, customers (`diagram`).
+    Sipoc,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1332,6 +1345,12 @@ fn render_chart(output: &mut String, chart: &Chart) {
     const MOST_POINTS: usize = 60;
     let _ = writeln!(output, "  {}", chart.title);
     if let Some(graph) = &chart.graph {
+        if graph.shape != GraphShape::Columns {
+            for line in graph.outline() {
+                let _ = writeln!(output, "    {line}");
+            }
+            return;
+        }
         for &(a, b) in &graph.edges {
             if let (Some(a), Some(b)) = (graph.nodes.get(a), graph.nodes.get(b)) {
                 let _ = writeln!(output, "    {} {} -- {} {}", a.id, a.title, b.id, b.title);
@@ -2542,8 +2561,64 @@ fn html_chart(chart: &Chart) -> String {
     body
 }
 
+/// A diagram as a picture; every box and word leads to its record.
+fn html_drawing(title: &str, drawing: &Drawing, row_href: &dyn Fn(&str) -> String) -> String {
+    let (width, height) = (drawing.width + 4.0, drawing.height + 4.0);
+    let mut body = format!(
+        "<h3>{}</h3><div style=\"overflow:auto\"><svg viewBox=\"-2 -2 {width} {height}\" width=\"{width}\" height=\"{height}\" role=\"img\" aria-label=\"{}\" style=\"background:#fff;border:1px solid #ccd;max-width:100%;height:auto\">",
+        html_escape(title),
+        html_escape(title)
+    );
+    for stroke in &drawing.strokes {
+        let _ = write!(
+            body,
+            "<line x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#667\" stroke-width=\"{}\"/>",
+            stroke.from.0,
+            stroke.from.1,
+            stroke.to.0,
+            stroke.to.1,
+            if stroke.heavy { "2.5" } else { "1" }
+        );
+    }
+    for frame in &drawing.boxes {
+        let _ = write!(
+            body,
+            "<a href=\"{}\"><title>{}</title><rect x=\"{:.1}\" y=\"{:.1}\" width=\"{}\" height=\"{}\" rx=\"5\" fill=\"{}\" stroke=\"{}\" stroke-width=\"1.5\"/>\
+             <text x=\"{:.1}\" y=\"{:.1}\" font-size=\"11\" text-anchor=\"middle\" font-weight=\"{}\" fill=\"#111\">{}</text></a>",
+            html_escape(&row_href(&frame.id)),
+            html_escape(&frame.full),
+            frame.x,
+            frame.y,
+            frame.width,
+            frame.height,
+            if frame.head { "#eef2f8" } else { "#fff" },
+            tone_css(frame.tone),
+            frame.x + frame.width / 2.0,
+            frame.y + frame.height / 2.0 + 4.0,
+            if frame.head { "bold" } else { "normal" },
+            html_escape(&frame.text)
+        );
+    }
+    for word in &drawing.words {
+        let _ = write!(
+            body,
+            "<a href=\"{}\"><title>{}</title><text x=\"{:.1}\" y=\"{:.1}\" font-size=\"11\" fill=\"#111\">{}</text></a>",
+            html_escape(&row_href(&word.id)),
+            html_escape(&word.full),
+            word.x,
+            word.y,
+            html_escape(&word.text)
+        );
+    }
+    body.push_str("</svg></div>");
+    body
+}
+
 /// The graph as a picture; every box leads to its record.
 fn html_graph(title: &str, graph: &Graph, row_href: &dyn Fn(&str) -> String) -> String {
+    if let Some(drawing) = graph.drawing() {
+        return html_drawing(title, &drawing, row_href);
+    }
     const BOX: f64 = 190.0;
     const GAP: f64 = 56.0;
     const HIGH: f64 = 34.0;

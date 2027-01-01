@@ -375,11 +375,34 @@ impl DemoApp {
             }
         });
 
+        let charts = analyses
+            .select(select)?
+            .map(|report| {
+                let bones = six_m()
+                    .map(|kind| {
+                        let causes = analyses
+                            .of(report, kind)
+                            .iter()
+                            .map(|entry| field(Some(entry), "text").to_owned())
+                            .collect();
+                        (title_case(kind), causes)
+                    })
+                    .collect::<Vec<(String, Vec<String>)>>();
+                crate::diagram::fishbone(
+                    &format!("Fishbone of 8D {}", report.id),
+                    &report.id,
+                    &field(Some(report), "title"),
+                    &bones,
+                )
+            })
+            .into_iter()
+            .collect();
+
         let mut columns = ["ID", "Title", "Status"].map(str::to_owned).to_vec();
         columns.extend(six_m().map(title_case));
         columns.push("Categories".to_owned());
         Ok(Page {
-charts: Vec::new(),
+            charts,
             id: "ishikawa".to_owned(),
             title: "Ishikawa / 6M".to_owned(),
             description: "Possible causes of each 8D problem by category: man, machine, method, material, measurement, environment.".to_owned(),

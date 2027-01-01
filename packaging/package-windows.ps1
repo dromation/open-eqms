@@ -1,7 +1,7 @@
 # Windows x64: builds the release program, stages it with the pictures, makes a zip and,
 # when Inno Setup (iscc) is installed, a Setup.exe. Output: target\installers
 param(
-    [string]$Version = "0.2.0-alpha",
+    [string]$Version = "0.2.1-alpha",
     [string]$CartoonsDir = $env:CARTOONS_DIR
 )
 $ErrorActionPreference = "Stop"

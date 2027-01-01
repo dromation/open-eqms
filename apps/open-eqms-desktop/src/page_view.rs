@@ -15,6 +15,7 @@ use fltk::{
     prelude::*,
     widget::Widget,
 };
+use open_eqms_demo::diagram::{Drawing, WORD_WIDE};
 use open_eqms_demo::icons;
 use open_eqms_demo::spc_model::figure;
 use open_eqms_demo::view_model::{chart_range, Chart, Graph, GraphNode, Page, Tone, FEW_POINTS};
@@ -396,6 +397,98 @@ fn graph_widget(graph: &Graph, sender: app::Sender<Msg>) -> Widget {
     canvas
 }
 
+/// A diagram, made smaller when the window is narrow; a click on a box or a word goes to
+/// its record.
+fn drawing_widget(drawing: Drawing, sender: app::Sender<Msg>) -> Widget {
+    const EDGE: f64 = 6.0;
+    let scale = |drawing: &Drawing, wide: i32| {
+        ((f64::from(wide) - 2.0 * EDGE) / drawing.width).clamp(0.4, 1.0)
+    };
+    let mut canvas = Widget::default();
+    canvas.set_tooltip("Click a box or a word to see its record");
+    let drawn = drawing.clone();
+    canvas.draw(move |canvas| {
+        let (x, y, width, height) = (canvas.x(), canvas.y(), canvas.w(), canvas.h());
+        draw::draw_box(FrameType::BorderBox, x, y, width, height, Color::White);
+        draw::push_clip(x + 1, y + 1, width - 2, height - 2);
+        let factor = scale(&drawn, width);
+        let at = |left: f64, top: f64| {
+            (
+                x + (EDGE + left * factor) as i32,
+                y + (EDGE + top * factor) as i32,
+            )
+        };
+        let size = ((11.0 * factor).round() as i32).max(8);
+        for stroke in &drawn.strokes {
+            draw::set_draw_color(muted());
+            draw::set_line_style(draw::LineStyle::Solid, if stroke.heavy { 3 } else { 1 });
+            let (from, to) = (
+                at(stroke.from.0, stroke.from.1),
+                at(stroke.to.0, stroke.to.1),
+            );
+            draw::draw_line(from.0, from.1, to.0, to.1);
+        }
+        draw::set_line_style(draw::LineStyle::Solid, 1);
+        for frame in &drawn.boxes {
+            let (left, top) = at(frame.x, frame.y);
+            let wide = (frame.width * factor) as i32;
+            let high = (frame.height * factor) as i32;
+            draw::draw_rect_fill(left, top, wide, high, Color::White);
+            draw::set_draw_color(tone_colour(frame.tone));
+            draw::draw_rect(left, top, wide, high);
+            draw::push_clip(left + 2, top + 1, wide - 4, high - 2);
+            draw::set_draw_color(Color::Foreground);
+            let font = if frame.head {
+                Font::HelveticaBold
+            } else {
+                Font::Helvetica
+            };
+            draw::set_font(font, size);
+            draw::draw_text2(&frame.text, left, top, wide, high, Align::Center);
+            draw::pop_clip();
+        }
+        draw::set_draw_color(Color::Foreground);
+        draw::set_font(Font::Helvetica, size);
+        for word in &drawn.words {
+            let (left, top) = at(word.x, word.y);
+            draw::draw_text(&word.text, left, top);
+        }
+        draw::pop_clip();
+    });
+    canvas.handle(move |canvas, event| {
+        if event != Event::Push {
+            return false;
+        }
+        let factor = scale(&drawing, canvas.w());
+        let (event_x, event_y) = app::event_coords();
+        let left = (f64::from(event_x - canvas.x()) - EDGE) / factor;
+        let top = (f64::from(event_y - canvas.y()) - EDGE) / factor;
+        let within = |x: f64, y: f64, wide: f64, high: f64| {
+            (x..x + wide).contains(&left) && (y..y + high).contains(&top)
+        };
+        let hit = drawing
+            .boxes
+            .iter()
+            .find(|frame| within(frame.x, frame.y, frame.width, frame.height))
+            .map(|frame| frame.id.clone())
+            .or_else(|| {
+                drawing
+                    .words
+                    .iter()
+                    .find(|word| within(word.x, word.y - 11.0, WORD_WIDE, 15.0))
+                    .map(|word| word.id.clone())
+            });
+        match hit {
+            Some(id) => {
+                sender.send(Msg::GraphNode(id));
+                true
+            }
+            None => false,
+        }
+    });
+    canvas
+}
+
 /// Adds the charts to the layout, one under the other, and returns the height they take.
 /// The first chart is the one to read; the spread chart beneath it can be flatter.
 pub fn charts(root: &mut Flex, sender: app::Sender<Msg>, charts: &[Chart]) -> i32 {
@@ -427,6 +520,13 @@ fn charts_with_room(root: &mut Flex, sender: app::Sender<Msg>, charts: &[Chart],
     for (index, chart) in charts.iter().enumerate() {
         let heading = section(&chart.title);
         root.fixed(&heading, 18);
+        if let Some(drawing) = chart.graph.as_ref().and_then(Graph::drawing) {
+            let tall = drawing.height as i32 + 12;
+            let canvas = drawing_widget(drawing, sender);
+            root.fixed(&canvas, tall);
+            height += 18 + tall;
+            continue;
+        }
         if let Some(graph) = &chart.graph {
             let canvas = graph_widget(graph, sender);
             let tall = graph.rows() as i32 * (NODE_HIGH + NODE_BETWEEN) + NODE_BETWEEN;

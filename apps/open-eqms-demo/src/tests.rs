@@ -3582,6 +3582,30 @@ fn process_flow_page_lists_the_structure_in_order_with_its_coverage() {
 }
 
 #[test]
+fn a_sipoc_process_map_is_drawn_and_a_turtle_is_not() {
+    let mut app = DemoApp::new();
+    run_ok(&mut app, r#"add-record business-process "Moulding""#);
+    let process = app.page("processes", None).unwrap().tables[0].rows[0]
+        .id
+        .clone();
+    run_ok(
+        &mut app,
+        &format!(r#"add-record process-map "Turtle" --kind=turtle --process={process}"#),
+    );
+    assert!(app.page("processmapping", None).unwrap().charts.is_empty());
+    run_ok(
+        &mut app,
+        &format!(
+            r#"add-record process-map "Moulding" --kind=sipoc --process={process} --suppliers="Resin supplier; Tool shop" --inputs="Granulate, drawing""#
+        ),
+    );
+    let text = run_ok(&mut app, "page processmapping");
+    assert!(text.contains(
+        "    Suppliers: Resin supplier; Tool shop\n    Inputs: Granulate; drawing\n    Process: Moulding\n    Outputs: -\n    Customers: -\n"
+    ), "{text}");
+}
+
+#[test]
 fn five_why_and_ishikawa_pages_read_the_8d_analysis() {
     // fmea_app: failure mode q-0016, cause q-0017 (S7 O6 D8, AP H).
     let mut app = fmea_app();
@@ -3630,6 +3654,9 @@ fn five_why_and_ishikawa_pages_read_the_8d_analysis() {
         "    Man: none\n    Machine: Pump wear; Worn impeller\n    Method: No flow check\n"
     ));
     assert!(ishikawa.contains("    Root cause: q-0017 Cooling pump failure\n"));
+    assert!(ishikawa.contains(
+        "  Fishbone of 8D q-0018\n    Problem: Soft parts at customer\n    Man: -\n    Machine: Pump wear; Worn impeller\n"
+    ));
     assert!(ishikawa
         .contains("FINDING: 1 open 8D reports without a 6M entry:\n    q-0025 Low hardness lot\n"));
 

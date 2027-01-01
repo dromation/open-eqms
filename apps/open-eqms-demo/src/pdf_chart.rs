@@ -1,6 +1,7 @@
 //! A chart of a page drawn into a report: the same `Chart` the window and the browser draw,
 //! as lines, bars or boxes. Nothing about the data is decided here.
 
+use crate::diagram::Drawing;
 use crate::pdf::{Document, Ink};
 use crate::spc_model::figure;
 use crate::view_model::{chart_range, Chart, Graph, GraphNode, Tone};
@@ -192,7 +193,57 @@ fn draw_values(doc: &mut Document, chart: &Chart) {
     }
 }
 
+/// A diagram, made as large as the page allows but not larger than it was laid out.
+fn draw_drawing(doc: &mut Document, title: &str, drawing: &Drawing) {
+    let (_, width) = doc.body();
+    let scale = (width / drawing.width as f32).min(1.0);
+    let tall = drawing.height as f32 * scale + 8.0;
+    doc.keep(tall + 40.0);
+    doc.heading(title);
+    let (left, _) = doc.body();
+    let top = doc.canvas(tall) + 4.0;
+    let at = |x: f64, y: f64| (left + x as f32 * scale, top + y as f32 * scale);
+    let size = (11.0 * scale).max(5.5);
+    for stroke in &drawing.strokes {
+        let thick = if stroke.heavy { 1.4 } else { 0.6 };
+        doc.stroke(
+            &[
+                at(stroke.from.0, stroke.from.1),
+                at(stroke.to.0, stroke.to.1),
+            ],
+            GREY,
+            thick,
+            false,
+        );
+    }
+    for frame in &drawing.boxes {
+        let (x, y) = at(frame.x, frame.y);
+        let (wide, high) = (frame.width as f32 * scale, frame.height as f32 * scale);
+        doc.area(
+            &[(x, y), (x + wide, y), (x + wide, y + high), (x, y + high)],
+            Ink(1.0, 1.0, 1.0),
+        );
+        doc.frame(x, y, wide, high, ink(frame.tone), 0.8);
+        doc.label(
+            x + 3.0,
+            y + (high - size) / 2.0,
+            &fit(&frame.full, wide - 6.0, frame.head),
+            size,
+            frame.head,
+            BLACK,
+        );
+    }
+    for word in &drawing.words {
+        let (x, y) = at(word.x, word.y);
+        doc.label(x, y - size, &word.text, size, false, BLACK);
+    }
+}
+
 fn draw_graph(doc: &mut Document, title: &str, graph: &Graph) {
+    if let Some(drawing) = graph.drawing() {
+        draw_drawing(doc, title, &drawing);
+        return;
+    }
     const GAP: f32 = 16.0;
     const HIGH: f32 = 26.0;
     const BETWEEN: f32 = 6.0;

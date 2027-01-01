@@ -213,7 +213,11 @@ impl DemoApp {
             bars: Vec::new(),
             labels: Vec::new(),
             forecast: Vec::new(),
-            graph: Some(Graph { nodes, edges }),
+            graph: Some(Graph {
+                nodes,
+                edges,
+                shape: crate::view_model::GraphShape::Columns,
+            }),
             across: Vec::new(),
         }];
         page.tables = vec![Table {

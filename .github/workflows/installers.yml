@@ -1,5 +1,5 @@
 # Builds the installers for Windows, Linux and macOS (see packaging/README.md).
-# Push a tag such as v0.2.0-alpha to build them and publish them as a release; run it by hand
+# Push a tag such as v0.2.1-alpha to build them and publish them as a release; run it by hand
 # (Actions tab) or push a branch ci/<name> to try the build without publishing anything.
 name: installers
 
@@ -8,7 +8,7 @@ on:
     inputs:
       version:
         description: "Version label for the file names"
-        default: "0.2.0-alpha"
+        default: "0.2.1-alpha"
       require_cartoons:
         description: "Fail when the cartoon pack is missing"
         type: boolean

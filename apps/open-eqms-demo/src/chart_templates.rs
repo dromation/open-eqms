@@ -1007,6 +1007,7 @@ pub fn draw(
             left_out(&mut drawn, table.rows.len() - row_at);
             drawn.columns = vec![head(by), head(name)];
             drawn.chart.graph = Some(Graph {
+                shape: crate::view_model::GraphShape::Columns,
                 nodes: boxes.nodes,
                 edges: boxes.edges,
             });
@@ -1048,6 +1049,7 @@ pub fn draw(
             }
             drawn.columns = vec![by.map_or_else(|| "Step".to_owned(), &head), head(name)];
             drawn.chart.graph = Some(Graph {
+                shape: crate::view_model::GraphShape::Columns,
                 nodes: boxes.nodes,
                 edges: boxes.edges,
             });
@@ -1091,6 +1093,7 @@ pub fn draw(
             drawn.used = vec![said("Group", by), said("Second", second)];
             drawn.columns = vec![head(by), head(second), "Records".to_owned()];
             drawn.chart.graph = Some(Graph {
+                shape: crate::view_model::GraphShape::Columns,
                 nodes: boxes.nodes,
                 edges: boxes.edges,
             });

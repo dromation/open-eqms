@@ -127,6 +127,7 @@ cargo fmt -p <crate>
 
 ### Git
 
+- Release `v0.2.1-alpha` (2027-01-01, on the owner's request): the drawn fishbone and SIPOC.
 - Release `v0.2.0-alpha` (2026-12-31, on the owner's request): `main` pushed and tagged; the
   workflow `installers` builds Windows (zip and Setup.exe), Linux (`.deb`, `.tar.gz`) and macOS
   arm64 (`.dmg`, `.zip`) and publishes a pre-release. All three built on the test branch first.
@@ -3058,3 +3059,20 @@ open under the task bar.
 - Did (outside the repository, `marketing/publish-2026-12/site/index.html`): downloads, the six interface levels with pictures and what each holds, the capability levels of PRS-000 section 14 marked works/partly/planned, all 254 pages, new screenshots. The site is not uploaded anywhere.
 - Verified: test build on GitHub succeeded for all three systems; local Windows zip.
 - Not done: Linux and macOS packages have not been run on a real machine; nothing is signed; no cartoons in the release.
+
+### 2026-12-31 - Claude - website: ways of use (owner: "ali kot terminal ... desktop ... browser ... se bolj izboljsan UI")
+- Release `v0.2.0-alpha` is published with six packages, checksums and source; all eight download links of the site answered 200. The test branch `ci/installers` was deleted.
+- Did (outside the repository, `marketing/publish-2026-12/site/`): a script-free tabbed section Terminal / Desktop window / In the browser / Improved interface with pictures and real command examples; the separate list of screens went into it. The site is not uploaded anywhere.
+- Seen while taking the examples, not fixed: a claim value of zero shows as "-0" in "Claims by pattern", and the long label "Nonconformities" shifts its bar in the text charts.
+
+### 2026-12-31 - Claude - website: why it was made, vision, documents read, methods with pictures
+- Done outside the repository (`marketing/publish-2026-12/site/`): sections "Why it was made" and "Vision" (after PRS-000, sections 1-2), "What it solves", "It reads the documents you already have", "What you need" (packages need no Rust; building needs cargo) and "Methods it contains", with 19 pictures of the browser view filled with invented records. Methods are split into those the program calculates and those worked through or kept as records.
+- In the browser view Ishikawa and SIPOC show as tables, not as drawn diagrams. The methodology catalogue page is empty until methods are entered.
+
+### 2027-01-01 - Claude - fishbone and SIPOC drawn (owner: "da naredi")
+- New `diagram.rs`: the fishbone of the picked 8D (page `ishikawa`) and the SIPOC of the picked process map of kind `sipoc` (page `processmapping`). `Graph` got a `shape`; positions are computed once and drawn by the window, the browser and the PDF; the shell prints the outline. A click on a box or a cause opens the record.
+- Tests: geometry (2) and pages (SIPOC drawn, turtle not; fishbone lines). Workspace tests (demo 434, desktop 45), clippy `-D warnings`, fmt and `window_fits` pass. Both looked at in the window, the browser and a PDF. User guide section "Fishbone and SIPOC".
+- Not committed. The published `v0.2.0-alpha` packages do not have the diagrams; the site says so under the pictures.
+
+### 2027-01-01 - Claude - release 0.2.1-alpha (owner: "da")
+- Versions of both applications, package scripts, workflow default, user guide and release notes raised to 0.2.1. Committed, pushed to `main` and tagged `v0.2.1-alpha` so the workflow builds and publishes the packages.

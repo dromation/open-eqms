@@ -141,7 +141,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "open-eqms-demo"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "open-eqms-event-engine",
  "open-eqms-object-runtime",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "open-eqms-desktop"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "fltk",
  "open-eqms-demo",

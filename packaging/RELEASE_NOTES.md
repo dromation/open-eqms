@@ -23,6 +23,7 @@ automatically and have had less trying than the Windows ones.
   validations, operations, documents and PDF reports.
 - Six interface levels, from a terminal only to a very friendly view.
 - A Dashboard, and light and dark themes in the browser view.
+- New in 0.2.1: a drawn fishbone for Ishikawa and a drawn SIPOC diagram, in the window, the browser and PDF.
 
 These packages carry no cartoon pictures.
 

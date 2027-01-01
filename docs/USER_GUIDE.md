@@ -1,4 +1,4 @@
-# Open-EQMS 0.2.0-alpha: user guide
+# Open-EQMS 0.2.1-alpha: user guide
 
 Open-EQMS is a pre-alpha demo. It is not production-ready, certified or compliant. Use it to
 look, try and give feedback, not to keep records you depend on.
@@ -474,6 +474,18 @@ and the *u* chart (defects per unit), record the count and fill in *Out of* with
 sample (`record-value <assignment> 3 --of=100`). Values without a size are left out and counted in a
 note. When the samples differ in size, each point is judged with the limits of its own size and the
 lines drawn are those of the average size.
+
+## Fishbone and SIPOC
+
+Two methods are drawn as well as listed, in the window, in the browser and in a PDF report; the shell
+prints them as lines.
+
+- **Ishikawa / 6M** draws the fishbone of the picked 8D: the problem at the head, the six categories on
+  the bones, and on each bone what was entered with *Add entry*. A long cause is cut short in the picture;
+  the table beside it, and the tip in the browser, have all of it.
+- **SIPOC, BPMN & Turtle diagrams** draws a process map of the kind *sipoc*: suppliers, inputs, process,
+  outputs and customers. Write several items in one field with commas or semicolons between them. Turtle
+  and BPMN maps are kept as entries and are not drawn.
 
 ## Lessons learned: have we seen this before
 

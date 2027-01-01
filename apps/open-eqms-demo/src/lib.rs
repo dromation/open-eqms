@@ -26,6 +26,7 @@ pub mod crypto;
 #[cfg(test)]
 mod damaged_files;
 pub mod design_model;
+pub mod diagram;
 pub mod docking;
 pub mod docs_model;
 pub mod document_import;

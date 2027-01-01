@@ -235,6 +235,7 @@ impl DemoApp {
                 "market" => self.market_gaps(&all, &mut result)?,
                 "profile-use" => self.cutting(&all, &mut result)?,
                 "criticality" => self.criticality_classes(&all, &mut result)?,
+                "process-map" => sipoc_of(&all, select, &named, &mut result),
                 _ => {}
             }
         } else {
@@ -320,4 +321,40 @@ fn capital(text: &str) -> String {
         .next()
         .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
         .unwrap_or_default()
+}
+
+/// The SIPOC drawn for the picked process map, or for the first one that is a SIPOC.
+fn sipoc_of(all: &[Row], select: Option<&str>, named: &BTreeMap<String, String>, page: &mut Page) {
+    let is_sipoc = |row: &&Row| field(Some(row), "kind") == "sipoc";
+    let picked = select.or_else(|| all.iter().find(is_sipoc).map(|row| row.id.as_str()));
+    let Some(row) = all
+        .iter()
+        .filter(is_sipoc)
+        .find(|row| Some(row.id.as_str()) == picked)
+    else {
+        return;
+    };
+    let items = |name: &str| crate::diagram::items(&field(Some(row), name));
+    let process = field(Some(row), "process");
+    // The process is written by its name, without its identity.
+    let process = named.get(&process).map_or_else(
+        || field(Some(row), "name").to_owned(),
+        |shown| {
+            shown
+                .split_once(' ')
+                .map_or(shown.as_str(), |(_, name)| name)
+                .to_owned()
+        },
+    );
+    page.charts.push(crate::diagram::sipoc(
+        &format!("SIPOC {}: {}", row.id, field(Some(row), "name")),
+        &row.id,
+        [
+            items("suppliers"),
+            items("inputs"),
+            vec![process],
+            items("outputs"),
+            items("customers"),
+        ],
+    ));
 }

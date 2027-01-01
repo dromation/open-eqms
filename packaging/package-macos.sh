@@ -3,7 +3,7 @@
 # makes a .dmg and a .zip. Output: target/installers. Unsigned (Gatekeeper will warn).
 set -euo pipefail
 
-VERSION="${1:-${VERSION:-0.2.0-alpha}}"
+VERSION="${1:-${VERSION:-0.2.1-alpha}}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
